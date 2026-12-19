@@ -36,7 +36,7 @@ pub enum Step {
     Call(Call),
     /// A row of the call table, with its arguments and where its result goes.
     System(Row, Vec<Passed>, Home),
-    /// Gives fresh zeroed memory of the size and puts its address in the home.
+    /// Gives fresh zeroed memory of the size and puts its address in the home, or null past the heap's limit.
     Grow(Passed, Home),
     /// The word, or nothing when the result went by address.
     Return(Option<Word>),
@@ -153,8 +153,11 @@ fn switch(
 }
 
 /// The heap grows up from H in EVM offsets, so n bytes at H start at the words address
-/// `B + 1 - (H + n)`. Scratch may have dirtied them, so they are zeroed.
+/// `B + 1 - (H + n)`. Scratch may have dirtied them, so they are zeroed. A size that would pass B
+/// leaves H as it was and gives null, as a refused mapping does.
 fn grow(code: &mut Code, size: Passed, home: Home) -> Result<(), Refused> {
+    let refused = code.label();
+    let given = code.label();
     code.heap_end();
     passed(code, size)?;
     code.op(Opcode::Dup1);
@@ -164,7 +167,7 @@ fn grow(code: &mut Code, size: Passed, home: Home) -> Result<(), Refused> {
     code.op(Opcode::Dup1);
     code.push(B as u128);
     code.op(Opcode::Lt);
-    code.abort_if();
+    code.jump_if(refused);
 
     code.op(Opcode::Dup1);
     code.push(HEAP_SLOT as u128);
@@ -180,5 +183,14 @@ fn grow(code: &mut Code, size: Passed, home: Home) -> Result<(), Refused> {
     code.op(Opcode::Swap2);
     code.op(Opcode::Pop);
     code.op(Opcode::Pop);
+    code.jump(given);
+
+    code.mark(refused);
+    code.op(Opcode::Pop);
+    code.op(Opcode::Pop);
+    code.op(Opcode::Pop);
+    code.push(0);
+
+    code.mark(given);
     store_top_64(code, &Word::Below(home.depth))
 }
