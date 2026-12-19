@@ -1,0 +1,72 @@
+-- Copyright 2026 The Ratelix Authors
+-- SPDX-License-Identifier: Apache-2.0
+
+from Prim.Native.Nat use ℕ, ◌+◌, ◌-◌, ◌<◌
+from RattleGenerated.Prelude use Some
+from native.Bool use leb, leb-eq-false_iff, ltb
+from std.Bool use Bool, and-eq-true_iff, cond, false, not, true, true≢false, ◌&&◌
+from std.List use List, []
+from std.Logic use inl, inr, ◌⊎◌
+from std.Path use ap, refl, subst, sym, ◌∙◌, ◌≡◌
+from Rattle.curve.specs.Model use
+    Book, Outcome, Reachable, Step, Terms, after, after_buy, after_sell, at_init, buy, buy_accepted, claim_fees,
+    graduating, sell, sell_accepted, step, trading
+from Rattle.curve.crate.proofs.Outcomes use accepted_as, book_of, bought_outcome, claimed_outcome, sold_outcome
+from Rattle.curve.crate.proofs.Goals use below-threshold
+
+-- A curve is closed, or has raised less than its threshold.
+abbrev Below : Terms → Book → Type 0
+Below terms book = (book.closed ≡ true) ⊎ (book.raised_wei < terms.threshold_wei)
+
+-- A buy that reaches the threshold closes the curve; one that does not stays below it.
+bought_below : (terms : Terms) (book : Book) (paid_wei : ℕ) (graduates : Bool)
+    → leb terms.threshold_wei (after_buy terms book paid_wei).raised_wei ≡ graduates
+    → Below terms (book_of
+        (cond graduates
+          (graduating terms (after_buy terms book paid_wei))
+          (trading (after_buy terms book paid_wei) [])))
+bought_below _ _ _ true _ = inl refl
+bought_below terms book paid_wei false short =
+    inr ((leb-eq-false_iff terms.threshold_wei (after_buy terms book paid_wei).raised_wei).0 short)
+
+-- A sale only lowers what was raised, and it is refused once the curve is closed.
+sold_below : (terms : Terms) (book : Book) (tokens min_wei : ℕ) → Below terms book
+    → sell_accepted terms book tokens min_wei ≡ true → Below terms (after_sell terms book tokens)
+sold_below _ book _ _ (inl closed) accepted =
+    let parts = (and-eq-true_iff _ _).0 accepted in
+    let first_four = (and-eq-true_iff _ _).0 parts.0 in
+    let first_three = (and-eq-true_iff _ _).0 first_four.0 in
+    let still_open : not book.closed ≡ true = ((and-eq-true_iff _ _).0 first_three.0).0 in
+    absurd (true≢false (sym still_open ∙ ap not closed))
+sold_below _ _ _ _ (inr below) _ = inr (omega (below))
+
+below_after : (terms : Terms) (book : Book) (call : Step) (outcome : Outcome)
+    → Below terms book → step terms book call ≡ Some outcome → Below terms outcome.book
+below_after terms book (buy _ paid_wei min_tokens) outcome _ stepped =
+    let (_, is_outcome) =
+      accepted_as (buy_accepted terms book paid_wei min_tokens) (bought_outcome terms book paid_wei) outcome stepped in
+    let graduates = leb terms.threshold_wei (after_buy terms book paid_wei).raised_wei in
+    subst (λ (it : Outcome). Below terms (book_of it)) is_outcome
+      (bought_below terms book paid_wei graduates refl)
+below_after terms book (sell seller tokens min_wei) outcome below stepped =
+    let (accepted, is_outcome) =
+      accepted_as (sell_accepted terms book tokens min_wei) (sold_outcome terms book seller tokens) outcome stepped in
+    subst (λ (it : Outcome). Below terms (book_of it)) is_outcome
+      (sold_below terms book tokens min_wei below accepted)
+below_after terms book claim_fees outcome below stepped =
+    let (_, is_outcome) = accepted_as (ltb 0 book.fees_owed_wei) (claimed_outcome terms book) outcome stepped in
+    subst (λ (it : Outcome). Below terms (book_of it)) is_outcome below
+
+below_when_reached : (terms : Terms) (book : Book) → Reachable terms book → Below terms book
+below_when_reached terms _ at_init = inr terms.sound.2
+below_when_reached terms _ (after before call outcome earlier stepped) =
+    below_after terms before call outcome (below_when_reached terms before earlier) stepped
+
+-- Promise, graduation can't be captured (1 of 3): a curve still trading is below its threshold, so it graduates in
+-- the very buy that reaches it, whoever makes that buy.
+pub below_threshold : below-threshold
+below_threshold terms book reachable still_open =
+    elim (below_when_reached terms book reachable) [
+    | inl closed ↦ absurd (true≢false (sym closed ∙ still_open))
+    | inr below ↦ below
+    ]

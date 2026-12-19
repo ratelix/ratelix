@@ -1,0 +1,14 @@
+A buy graduates only above the threshold, so a curve that reaches it exactly keeps trading at it.
+below_threshold must fail in bought_below: a buy that does not graduate may leave the threshold reached.
+
+--- a/programs/curve/specs/Model.antt
++++ b/programs/curve/specs/Model.antt
+@@ -127,7 +127,7 @@
+ abbrev pub step : Terms → Book → Step → Option Outcome
+ step terms book (buy _ paid_wei min_tokens) =
+     cond (buy_accepted terms book paid_wei min_tokens)
+-        (Some (cond (leb terms.threshold_wei (after_buy terms book paid_wei).raised_wei)
++        (Some (cond (ltb terms.threshold_wei (after_buy terms book paid_wei).raised_wei)
+             (graduating terms (after_buy terms book paid_wei))
+             (trading (after_buy terms book paid_wei) [])))
+         None
