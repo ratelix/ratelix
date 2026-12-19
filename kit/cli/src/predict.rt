@@ -1,7 +1,8 @@
 // Copyright 2026 The Ratelix Authors
 // SPDX-License-Identifier: Apache-2.0
 
-//! Where the factory will put a launch's token and curve, known before the launch: CREATE2 addresses per EIP-1014.
+//! Where contracts will be, known before they are created: a deployment's CREATE address per the Yellow Paper's
+//! section 7, and a launch's token and curve at CREATE2 addresses per EIP-1014.
 
 use abi::{Address, Word};
 use text::address::show as address_text;
@@ -19,12 +20,41 @@ pub struct Launch {
     pub curve_code: String,
 }
 
+pub struct LaunchAddresses {
+    pub token: Address,
+    pub curve: Address,
+}
+
 /// The token's and the curve's addresses, one per line.
 pub fn predict(launch: &Launch) -> Result<String, CliError> {
-    let salt = launch_salt(launch.creator, &launch.salt);
-    let token = create2_address(launch.factory, &salt, &files::read_code(&launch.token_code)?);
-    let curve = create2_address(launch.factory, &salt, &files::read_code(&launch.curve_code)?);
-    Ok(format!("token {}\ncurve {}", address_text(token), address_text(curve)))
+    let token_code = files::read_code(&launch.token_code)?;
+    let curve_code = files::read_code(&launch.curve_code)?;
+    let addresses = launch_addresses(launch.factory, launch.creator, &launch.salt, &token_code, &curve_code);
+    Ok(format!("token {}\ncurve {}", address_text(addresses.token), address_text(addresses.curve)))
+}
+
+/// Where `factory` puts the token and the curve of the launch `creator` makes with `salt`.
+pub fn launch_addresses(
+    factory: Address,
+    creator: Address,
+    salt: &Word,
+    token_code: &[u8],
+    curve_code: &[u8],
+) -> LaunchAddresses {
+    let salt = launch_salt(creator, salt);
+    LaunchAddresses {
+        token: create2_address(factory, &salt, token_code),
+        curve: create2_address(factory, &salt, curve_code),
+    }
+}
+
+/// The last 20 bytes of keccak(rlp([deployer, nonce])).
+pub fn create_address(deployer: Address, nonce: u64) -> Address {
+    Address::from_word_end(&keccak::keccak256(&create_preimage(deployer, nonce)))
+}
+
+fn create_preimage(deployer: Address, nonce: u64) -> Vec<u8> {
+    rlp::encode_list(&[rlp::encode_bytes(&deployer.to_bytes()), rlp::encode_integer(u128::from(nonce))])
 }
 
 /// keccak(creator's word ++ salt), so a salt one creator picks cannot take another creator's addresses.
@@ -41,4 +71,41 @@ fn create2_address(deployer: Address, salt: &Word, init_code: &[u8]) -> Address 
     packed.extend_from_slice(salt);
     packed.extend_from_slice(&keccak::keccak256(init_code));
     Address::from_word_end(&keccak::keccak256(&packed))
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    const SENDER: &str = "0x6ac7ea33f8831ea9dcc53393aaa88b25a785dbf0";
+
+    fn sender() -> Address {
+        text::address::parse(SENDER).ok().unwrap()
+    }
+
+    fn preimage_of(nonce: u64) -> String {
+        hex::encode(&create_preimage(sender(), nonce))
+    }
+
+    // The rule is the Yellow Paper's section 7; these answers for the first two nonces are the ones published on
+    // Ethereum Stack Exchange's "How is the address of an Ethereum contract computed?".
+    #[test]
+    fn creates_at_the_yellow_paper_address() {
+        assert_eq!(address_text(create_address(sender(), 0)), "0xcd234a471b72ba2f1ccf0a70fcaba648a5eecd8d");
+        assert_eq!(address_text(create_address(sender(), 1)), "0x343c43a37d37dff08ae8c4a11544c718abb4fcf8");
+    }
+
+    #[test]
+    fn writes_the_nonce_in_its_shortest_rlp_form() {
+        let address = &SENDER[2..];
+        assert_eq!(preimage_of(0), format!("0xd694{address}80"));
+        assert_eq!(preimage_of(0x7f), format!("0xd694{address}7f"));
+        assert_eq!(preimage_of(0x80), format!("0xd794{address}8180"));
+    }
+
+    #[test]
+    fn creates_at_eip_1014s_first_example() {
+        let address = create2_address(Address::zero(), &[0u8; abi::WORD_BYTES], &[0x00]);
+        assert_eq!(address_text(address), "0x4d1a2e2bb4f88f0250f26ffff098b0b30b26bf38");
+    }
 }
