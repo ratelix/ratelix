@@ -1,0 +1,71 @@
+// SPDX-License-Identifier: Apache-2.0
+
+//! Calls to other contracts, logs, and what a call gave back. A callee may run any code, this contract's included.
+
+use abi::{Address, Word};
+use alloc::vec::Vec;
+
+/// Calls `to` with `value` wei and `input`, and says whether it succeeded. What it returned is left for `return_data`.
+#[partial]
+#[unconfined]
+pub fn call(to: Address, value: &Word, input: &[u8]) -> bool
+    ensures {
+        specs.Made (specs.request "call" [ length input.now, 0 ] [ to, value.now, input.now ]) [ [] ] (specs.flag result)
+    }
+    panics_only_if { ⊥ }
+    spec { λ run. limited_to (λ _ _ _ _. call_named "call") this-clauses run }
+{
+    let account = to.to_bytes();
+    // Safety: each pointer covers its stated size and lives across the call; an output of size 0 is never written.
+    let status = unsafe {
+        super::table::call(&raw const account, value as *const Word, input.as_ptr(), input.len(), 0 as *mut u8, 0)
+    };
+    status == 1
+}
+
+/// Calls `to` with `input` in a context where nothing may change state, and says whether it succeeded.
+#[partial]
+#[unconfined]
+pub fn static_call(to: Address, input: &[u8]) -> bool
+    ensures { specs.Made (specs.request "staticcall" [ length input.now, 0 ] [ to, input.now ]) [ [] ] (specs.flag result) }
+    panics_only_if { ⊥ }
+    spec { λ run. limited_to (λ _ _ _. call_named "staticcall") this-clauses run }
+{
+    let account = to.to_bytes();
+    // Safety: each pointer covers its stated size and lives across the call; an output of size 0 is never written.
+    let status = unsafe {
+        super::table::staticcall(&raw const account, input.as_ptr(), input.len(), 0 as *mut u8, 0)
+    };
+    status == 1
+}
+
+/// What the last call returned, or reverted with.
+#[partial]
+#[unconfined]
+pub fn return_data() -> Vec<u8>
+    ensures { specs.ReadBack result }
+    panics_only_if { ⊥ }
+    spec { λ run. limited_to (λ _. call_named "returndatasize" ∪ call_named "returndatacopy") this-clauses run }
+{
+    // Safety: the call takes no pointer.
+    let size = unsafe { super::table::returndatasize() } as usize;
+    let mut data = alloc::vec![0u8; size];
+    // Safety: `data` holds exactly `size` bytes, and the call writes no more than that.
+    unsafe { super::table::returndatacopy(data.as_mut_ptr(), 0, size) };
+    data
+}
+
+/// Records a log with up to 4 topics and `data`.
+#[partial]
+#[unconfined]
+pub fn log(topics: &[Word], data: &[u8])
+    requires { length topics.now ≤ 4 }
+    ensures {
+        specs.Answered (specs.request "log" [ length topics.now, length data.now ] [ specs.joined topics.now, data.now ]) []
+    }
+    panics_only_if { ⊥ }
+    spec { λ run. limited_to (λ _ _ _. call_named "log") this-clauses run }
+{
+    // Safety: `topics` holds its length of 32-byte words and `data` its length of bytes; the call only reads them.
+    unsafe { super::table::log(topics.as_ptr(), topics.len(), data.as_ptr(), data.len()) };
+}

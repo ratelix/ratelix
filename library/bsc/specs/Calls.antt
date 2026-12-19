@@ -1,0 +1,34 @@
+-- SPDX-License-Identifier: Apache-2.0
+
+-- What the wrappers in `raw` say of a system call. The call table of `spec/bsc` says what each call may answer.
+
+from Prim.Native.String use String
+from RattleGenerated.Prelude use Bool, List, cond, length, pos, ℕ, ℤ, ◌++◌, ◌≡◌
+from RatelixBsc.Calls use Exchange, IsCall, SystemRequest
+from std.List use [], ◌∷◌
+
+-- A request names its call, gives its numbers and sizes, and the bytes each pointer it passes points to.
+abbrev pub request : (name : String) (arguments : List ℕ) (sent : List (List ℕ)) → SystemRequest
+request name arguments sent = record { name = name; arguments = arguments; sent = sent }
+
+-- The call was made, wrote these bytes into its buffers in order, and gave this result.
+abbrev pub Made : SystemRequest → (received : List (List ℕ)) (result : ℤ) → Type 0
+Made asked received result =
+    (call : Exchange) × IsCall asked call × (call.received ≡ received) × (call.result ≡ result)
+
+-- As `Made`, for a call whose result the table fixes and the wrapper does not read.
+abbrev pub Answered : SystemRequest → (received : List (List ℕ)) → Type 0
+Answered asked received = (call : Exchange) × IsCall asked call × (call.received ≡ received)
+
+abbrev pub flag : Bool → ℤ
+flag b = pos (cond b 1 0)
+
+abbrev pub joined : List (List ℕ) → List ℕ
+joined [] = []
+joined (part ∷ rest) = part ++ joined rest
+
+-- What the last call gave back: its size, then a copy of all of it.
+abbrev pub ReadBack : List ℕ → Type 0
+ReadBack data =
+    Made (request "returndatasize" [] []) [] (pos (length data))
+    × Answered (request "returndatacopy" [ 0, length data ] []) [ data ]

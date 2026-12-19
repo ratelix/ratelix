@@ -1,6 +1,16 @@
 // SPDX-License-Identifier: Apache-2.0
 
 //! The crate's only `unsafe` code: the call table, and a safe wrapper for each call that the rest of the crate makes.
-//! Each wrapper passes pointers to its own buffers or its arguments, and returns what the call wrote.
+//! Each wrapper passes pointers to its own buffers or its arguments, and returns what the call wrote. `return`,
+//! `revert`, `create2` and `gas` have no wrapper: the entry's runtime makes the first two, and no contract needs the rest.
 
+mod compute;
+mod context;
+mod outside;
+mod state;
 mod table;
+
+pub use compute::{keccak, u256};
+pub use context::{balance, call_value, caller, chain_id, number, self_balance, this, timestamp};
+pub use outside::{call, log, return_data, static_call};
+pub use state::{sload, sstore, tload, tstore};
