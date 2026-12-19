@@ -3,6 +3,8 @@
 
 load("@rattle//bazel:rules.bzl", "rattle_library")
 
+exports_files(["tests/vectors.json"])
+
 rattle_library(
     name = "keccak",
     deps = ["@rattle//library/std"],

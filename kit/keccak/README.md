@@ -8,3 +8,6 @@ so it builds for any target.
 |---|---|
 | `keccak256(&[u8]) -> [u8; 32]` | The digest of a message |
 | `keccak_f(&mut [u64; 25])` | The permutation Keccak-f[1600] of FIPS 202 Sections 3.2 to 3.4, lane (x, y) at x + 5y |
+
+`tests/vectors.json` holds known digests with their sources: the Keccak team's known-answer tests and the two event
+topics every BEP-20 tool matches.

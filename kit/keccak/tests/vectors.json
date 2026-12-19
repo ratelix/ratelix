@@ -1,0 +1,40 @@
+{
+  "function": "keccak256",
+  "format": "Each case is a message and its Keccak-256 digest, both 0x-prefixed hex. A message of 136 bytes or more crosses a block of the sponge.",
+  "sources": {
+    "kat": "The Keccak team's known-answer tests for Keccak[r=1088, c=512], ShortMsgKAT_256.txt, from the Keccak reference package submitted to the NIST SHA-3 competition (round 3). Case names give its Len in bits.",
+    "abi": "Event topics of EIP-20's Transfer and Approval, as every BEP-20 explorer and wallet matches them."
+  },
+  "cases": [
+    {
+      "name": "kat_len_0",
+      "source": "kat",
+      "message": "0x",
+      "digest": "0xc5d2460186f7233c927e7db2dcc703c0e500b653ca82273b7bfad8045d85a470"
+    },
+    {
+      "name": "kat_len_8",
+      "source": "kat",
+      "message": "0xcc",
+      "digest": "0xeead6dbfc7340a56caedc044696a168870549a6a7f6f56961e84a54bd9970b8a"
+    },
+    {
+      "name": "kat_len_16",
+      "source": "kat",
+      "message": "0x41fb",
+      "digest": "0xa8eaceda4d47b3281a795ad9e1ea2122b407baf9aabcb9e18b5717b7873537d2"
+    },
+    {
+      "name": "transfer_topic",
+      "source": "abi",
+      "message": "0x5472616e7366657228616464726573732c616464726573732c75696e7432353629",
+      "digest": "0xddf252ad1be2c89b69c2b068fc378daa952ba7f163c4a11628f55a4df523b3ef"
+    },
+    {
+      "name": "approval_topic",
+      "source": "abi",
+      "message": "0x417070726f76616c28616464726573732c616464726573732c75696e7432353629",
+      "digest": "0x8c5be1e5ebec7d5bd14f71427d1e84f3dd0314c0f7b2291e5b200ac8c7c3b925"
+    }
+  ]
+}
