@@ -1,5 +1,5 @@
 //! The folder table: every tracked file has a row, each manifest uses only what its row allows, nothing names a path
-//! outside the repository, and browser and shell scripts stay in `web/`, one at most.
+//! outside the repository, one browser script at most stays in `web/`, and strict Bash stays where Rattle is built.
 
 mod json;
 mod manifest;
@@ -17,10 +17,14 @@ const DESIGN: &str = "docs/design.md";
 const ANTT_PROJECT: &str = "antt-project.json";
 const BAZEL_BUILD: &str = "BUILD.bazel";
 const CARGO_MANIFEST: &str = "Cargo.toml";
-const SCRIPT_FOLDER: &str = "web/";
-const MOST_SCRIPTS: usize = 1;
-const SCRIPT_EXTENSIONS: [&str; 9] = ["sh", "bash", "zsh", "js", "mjs", "cjs", "ts", "jsx", "tsx"];
-const SHEBANG: &[u8] = b"#!";
+const BROWSER_SCRIPT_FOLDER: &str = "web/";
+const MOST_BROWSER_SCRIPTS: usize = 1;
+const BROWSER_SCRIPT_EXTENSIONS: [&str; 6] = ["js", "mjs", "cjs", "ts", "jsx", "tsx"];
+const SHELL_SCRIPT_FOLDERS: [&str; 2] = ["toolchain/", "compiler/export/"];
+const SHELL_SCRIPT_EXTENSIONS: [&str; 3] = ["sh", "bash", "zsh"];
+const SHEBANG: &str = "#!";
+const BASH: &str = "bash";
+const STRICT_MODE: &str = "set -euo pipefail";
 const JUDGED_EXTENSIONS: [&str; 2] = ["antt", "rt"];
 
 /// Runs the check against the table of the design page.
@@ -46,22 +50,61 @@ fn unlisted(table: &Table, files: &[String]) -> Vec<Finding> {
         .collect()
 }
 
+#[derive(Debug, PartialEq, Eq)]
+enum Script {
+    Browser,
+    Shell,
+}
+
 fn scripts(repository: &Repository) -> Vec<Finding> {
-    let scripts: Vec<&String> = repository.files().iter().filter(|path| is_script(repository, path)).collect();
-    let in_web = scripts.iter().filter(|path| path.starts_with(SCRIPT_FOLDER)).count();
-    let mut refused: Vec<Finding> = scripts
-        .iter()
-        .filter(|path| !path.starts_with(SCRIPT_FOLDER))
-        .map(|path| Finding::new(path.as_str(), "a browser or shell script outside web/"))
-        .collect();
-    if in_web > MOST_SCRIPTS {
-        refused.push(Finding::new(SCRIPT_FOLDER, format!("{in_web} scripts; at most {MOST_SCRIPTS}")));
+    let mut refused = Vec::new();
+    let mut browser_scripts = 0;
+    for path in repository.files() {
+        let bytes = match repository.read(path) {
+            Ok(bytes) => bytes,
+            Err(error) => {
+                refused.push(Finding::new(path, format!("can't be read: {error}")));
+                continue;
+            }
+        };
+        let text = String::from_utf8_lossy(&bytes);
+        match script_kind(path, &text) {
+            Some(Script::Browser) if path.starts_with(BROWSER_SCRIPT_FOLDER) => browser_scripts += 1,
+            Some(Script::Browser) => refused.push(Finding::new(path, "a browser script outside web/")),
+            Some(Script::Shell) => {
+                refused.extend(shell_problem(path, &text).map(|problem| Finding::new(path, problem)));
+            }
+            None => {}
+        }
+    }
+    if browser_scripts > MOST_BROWSER_SCRIPTS {
+        let problem = format!("{browser_scripts} browser scripts; at most {MOST_BROWSER_SCRIPTS}");
+        refused.push(Finding::new(BROWSER_SCRIPT_FOLDER, problem));
     }
     refused
 }
 
-fn is_script(repository: &Repository, path: &str) -> bool {
-    SCRIPT_EXTENSIONS.contains(&extension(path)) || repository.read(path).is_ok_and(|bytes| bytes.starts_with(SHEBANG))
+fn script_kind(path: &str, text: &str) -> Option<Script> {
+    let extension = extension(path);
+    if BROWSER_SCRIPT_EXTENSIONS.contains(&extension) {
+        Some(Script::Browser)
+    } else if SHELL_SCRIPT_EXTENSIONS.contains(&extension) || text.starts_with(SHEBANG) {
+        Some(Script::Shell)
+    } else {
+        None
+    }
+}
+
+fn shell_problem(path: &str, text: &str) -> Option<String> {
+    if !SHELL_SCRIPT_FOLDERS.iter().any(|folder| path.starts_with(folder)) {
+        return Some(format!("a shell script outside {}", SHELL_SCRIPT_FOLDERS.join(" and ")));
+    }
+    let shebang = text.lines().next().filter(|line| line.starts_with(SHEBANG));
+    if shebang.is_some_and(|line| !line.trim_end().ends_with(BASH)) {
+        return Some("a shell script whose shebang does not run Bash".to_owned());
+    }
+    let strict = text.lines().any(|line| line.trim() == STRICT_MODE);
+    (!strict).then(|| format!("a shell script without the line `{STRICT_MODE}`"))
 }
 
 /// AnTT and Rattle files with no project file or build file above them, so their dependencies can't be read.
@@ -163,6 +206,28 @@ mod tests {
     fn refuses_a_path_outside_and_a_foreign_module() {
         assert!(refusal(&table(), "spec", &Use::Outside("/x".into())).is_some());
         assert!(refusal(&table(), "spec", &Use::Foreign("@other//x".into())).is_some());
+    }
+
+    #[test]
+    fn tells_browser_scripts_from_shell_scripts() {
+        assert_eq!(script_kind("web/app.js", "const A = 1;"), Some(Script::Browser));
+        assert_eq!(script_kind("toolchain/lib.sh", "set -euo pipefail"), Some(Script::Shell));
+        assert_eq!(script_kind("toolchain/fetch-rattle", "#!/usr/bin/env bash"), Some(Script::Shell));
+        assert_eq!(script_kind("toolchain/Dockerfile", "FROM debian"), None);
+    }
+
+    #[test]
+    fn allows_strict_bash_where_rattle_is_built() {
+        assert_eq!(shell_problem("toolchain/build-antt", "#!/usr/bin/env bash\nset -euo pipefail\n"), None);
+        assert_eq!(shell_problem("compiler/export/export.sh", "#!/bin/bash\n\nset -euo pipefail\n"), None);
+        assert_eq!(shell_problem("toolchain/lib.sh", "# Shared.\nset -euo pipefail\n"), None);
+    }
+
+    #[test]
+    fn refuses_shell_elsewhere_or_without_strict_bash() {
+        assert!(shell_problem("web/start.sh", "#!/bin/bash\nset -euo pipefail\n").is_some());
+        assert!(shell_problem("toolchain/build-antt", "#!/bin/sh\nset -euo pipefail\n").is_some());
+        assert!(shell_problem("compiler/export/front-only.sh", "#!/bin/bash\nexec antt\n").is_some());
     }
 
     #[test]
