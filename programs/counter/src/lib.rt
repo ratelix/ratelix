@@ -66,6 +66,7 @@ pub fn main(input: &[u8]) -> Result<Vec<u8>, Vec<u8>>
 
 #[unconfined]
 fn increment() -> Result<Vec<u8>, Vec<u8>>
+    requires io { io.old ≡ [] }
     always io { specs.Own specs.CountsByOne io.log }
     spec {
         λ run. limited_to
@@ -86,6 +87,7 @@ fn increment() -> Result<Vec<u8>, Vec<u8>>
 
 #[unconfined]
 fn read() -> Vec<u8>
+    requires io { io.old ≡ [] }
     always io { specs.Own specs.CountsByOne io.log }
     spec { λ run. limited_to (λ _. call_named "sload" ∪ call_named "exit") this-clauses run }
 {

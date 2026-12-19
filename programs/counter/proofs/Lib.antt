@@ -4,8 +4,10 @@
 from RattleGenerated.Prelude use ThisTarget
 mod proofs ⦃this_target : ThisTarget⦄ where
 
-from Rattle.core.specs.Lemmas.Auto use auto
-
-pub ruleset default_tactic = (auto)
-
 pub mod Steps
+pub mod Increment
+
+from Rattle.core.specs.Lemmas.Auto use auto
+from Rattle.counter.crate.proofs.Increment use counts_after_load, counts_after_log, counts_after_store
+
+pub ruleset default_tactic = (auto, counts_after_load, counts_after_store, counts_after_log)

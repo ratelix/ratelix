@@ -1,0 +1,92 @@
+-- Copyright 2026 The Ratelix Authors
+-- SPDX-License-Identifier: Apache-2.0
+
+-- The calls `increment` makes keep `CountsByOne`, from what the library says each of them was.
+
+from Prim.Native.Nat use suc, ℕ, ◌+◌, ◌<◌, ◌^◌
+from Prim.Native.String use String
+from RatelixBsc.Trace use received_word, same_name, sent_word
+from RatelixEvm.Words use word_modulus, word_of_bytes
+from RattleDenotation.Platform use Exchange, SystemRequest
+from RattleGenerated.Prelude use Err, Ok, ltb
+from native.Bool use eqb
+from native.List use get_or
+from std.Bool use Bool, cond, false, not, true, ◌&&◌, ◌||◌
+from std.List use List, [], ◌++◌, ◌∷◌
+from std.Path use ap, refl, sym, ◌∙◌, ◌≡◌
+from Rattle.abi.specs use amount_of, number_of, word_of
+from Rattle.abi.types use TooLarge
+from Rattle.bsc.specs use load_request, log_request, store_request
+from Rattle.bsc.specs.Words use word_of_bytes-number_of, word_of_bytes-word_of
+from Rattle.counter.crate.proofs.Steps use counts_past_other, counts_past_store, counts_unwritten
+from Rattle.counter.specs.Trace use CountsByOne, count_slot, is_load_of, is_store_of, loads_of, stores_of, writes_only
+
+abbrev named : String → SystemRequest → Bool
+named name asked = same_name asked.name name
+
+abbrev sent_number : SystemRequest → ℕ → ℕ
+sent_number asked index = word_of_bytes (get_or asked.sent index [])
+
+abbrev stores_count : SystemRequest → Bool
+stores_count asked = named "sstore" asked && eqb (sent_number asked 0) count_slot
+
+abbrev loads_count : SystemRequest → Bool
+loads_count asked = named "sload" asked && eqb (sent_number asked 0) count_slot
+
+abbrev writes_count_only : SystemRequest → Bool
+writes_count_only asked = (not (named "sstore" asked) || eqb (sent_number asked 0) count_slot) && true
+
+-- A number the 128-bit decode accepts is below 2^128, and is what it gives.
+pub amount_of-ok : (n value : ℕ) → Ok value ≡ amount_of n → (value ≡ n) × (n < 2 ^ 128)
+amount_of-ok n value accepted = split (ltb n (2 ^ 128)) refl
+  where
+    split : (fits : Bool) → ltb n (2 ^ 128) ≡ fits → (value ≡ n) × (n < 2 ^ 128)
+    split true fits =
+      let same : Ok value ≡ Ok n = accepted ∙ ap (λ (test : Bool). cond test (Ok n) (Err TooLarge)) fits in
+      (cc only same, grind only (fits))
+    split false fits =
+      let refused : Ok value ≡ Err TooLarge = accepted ∙ ap (λ (test : Bool). cond test (Ok n) (Err TooLarge)) fits in
+      absurd (cc only refused)
+
+-- After the load of the count, the promise holds.
+pub counts_after_load : (load : Exchange) → load.request ≡ load_request (word_of count_slot) → CountsByOne [ load ]
+counts_after_load load asked =
+    let only : writes_only count_slot [ load ] ≡ true = ap writes_count_only asked in
+    let not_store : is_store_of count_slot load ≡ false = ap stores_count asked in
+    counts_unwritten [ load ] only (ap (λ (test : Bool). cond test [ sent_word load 1 ] [] ++ []) not_store)
+
+-- After the load, a store of one more than the value loaded keeps the promise.
+pub counts_after_store : (load store : Exchange) (stored : List ℕ) (value later : ℕ)
+    → load.request ≡ load_request (word_of count_slot) → load.received ≡ [ stored ]
+    → Ok value ≡ amount_of (number_of stored) → later ≡ value + 1
+    → store.request ≡ store_request (word_of count_slot) (word_of later)
+    → CountsByOne ([ load ] ++ [ store ])
+counts_after_store load store stored value later asked got decoded grown stored_as =
+    let read = amount_of-ok (number_of stored) value decoded in
+    let before : received_word load 0 ≡ value =
+      ap (λ (received : List (List ℕ)). word_of_bytes (get_or received 0 [])) got
+      ∙ word_of_bytes-number_of stored
+      ∙ sym read.0 in
+    let only : writes_only count_slot [ load ] ≡ true = ap writes_count_only asked in
+    let is_load : is_load_of count_slot load ≡ true = ap loads_count asked in
+    let loaded : loads_of count_slot [ load ] ≡ [ value ] =
+      ap (λ (test : Bool). cond test [ received_word load 0 ] [] ++ []) is_load ∙ ap (λ (n : ℕ). [ n ]) before in
+    let not_store : is_store_of count_slot load ≡ false = ap stores_count asked in
+    let unwritten : stores_of count_slot [ load ] ≡ [] =
+      ap (λ (test : Bool). cond test [ sent_word load 1 ] [] ++ []) not_store in
+    let is_store : is_store_of count_slot store ≡ true = ap stores_count stored_as in
+    let not_load : is_load_of count_slot store ≡ false = ap loads_count stored_as in
+    let fits : later < word_modulus = omega only (read.1, grown) in
+    let next : value + 1 ≡ suc value = omega only in
+    let written : sent_word store 1 ≡ suc value =
+      ap (λ (asked_for : SystemRequest). sent_number asked_for 1) stored_as
+      ∙ word_of_bytes-word_of later fits
+      ∙ grown
+      ∙ next in
+    counts_past_store [ load ] store value only loaded unwritten is_store not_load written
+
+-- A log keeps the promise.
+pub counts_after_log : (calls : List Exchange) (logged : Exchange) (topics : List (List ℕ)) (data : List ℕ)
+    → logged.request ≡ log_request topics data → CountsByOne calls → CountsByOne (calls ++ [ logged ])
+counts_after_log calls logged topics data asked =
+    counts_past_other calls logged (ap (named "sstore") asked) (ap loads_count asked)
