@@ -1,0 +1,119 @@
+// Copyright 2026 The Ratelix Authors
+// SPDX-License-Identifier: Apache-2.0
+
+//! Published answers the hash, the encodings and the number parser have to give.
+
+use abi::selectors::{self, Selector};
+use abi::{U256, Word};
+
+use crate::decimal;
+use crate::signature::Signature;
+
+const LARGEST_U256: &str = "115792089237316195423570985008687907853269984665640564039457584007913129639935";
+const FIRST_OVER_U256: &str = "115792089237316195423570985008687907853269984665640564039457584007913129639936";
+
+const EIP_155_SIGNING_DATA: &str =
+    "0xec098504a817c800825208943535353535353535353535353535353535353535880de0b6b3a764000080018080";
+const EIP_155_SIGNING_HASH: &str = "0xdaf5a779ae972f972197303d7b574746c7ef83eadac0f2791ad23db92e4c8e53";
+
+fn selector_of(text: &str) -> Selector {
+    match Signature::parse(text) {
+        Ok(signature) => signature.selector(),
+        Err(error) => panic!("{error}"),
+    }
+}
+
+#[test]
+fn hashes_each_selector_of_the_abi_library() {
+    let cases: [(&str, Selector); 24] = [
+        ("totalSupply()", selectors::TOTAL_SUPPLY),
+        ("balanceOf(address)", selectors::BALANCE_OF),
+        ("transfer(address,uint256)", selectors::TRANSFER),
+        ("transferFrom(address,address,uint256)", selectors::TRANSFER_FROM),
+        ("approve(address,uint256)", selectors::APPROVE),
+        ("allowance(address,address)", selectors::ALLOWANCE),
+        ("name()", selectors::NAME),
+        ("symbol()", selectors::SYMBOL),
+        ("decimals()", selectors::DECIMALS),
+        ("getPair(address,address)", selectors::GET_PAIR),
+        ("createPair(address,address)", selectors::CREATE_PAIR),
+        ("mint(address)", selectors::MINT),
+        ("sync()", selectors::SYNC),
+        ("skim(address)", selectors::SKIM),
+        ("getReserves()", selectors::GET_RESERVES),
+        ("token0()", selectors::TOKEN0),
+        ("token1()", selectors::TOKEN1),
+        ("deposit()", selectors::DEPOSIT),
+        ("withdraw(uint256)", selectors::WITHDRAW),
+        ("openPool()", selectors::OPEN_POOL),
+        ("Error(string)", selectors::ERROR),
+        ("BadInput()", selectors::BAD_INPUT),
+        ("UnknownSelector()", selectors::UNKNOWN_SELECTOR),
+        ("Overflow()", selectors::OVERFLOW),
+    ];
+    for (text, expected) in cases {
+        assert_eq!(selector_of(text), expected, "{text}");
+    }
+}
+
+#[test]
+fn hashes_each_event_topic_of_the_abi_library() {
+    let cases: [(&str, Word); 2] = [
+        ("Transfer(address,address,uint256)", selectors::TRANSFER_TOPIC),
+        ("Approval(address,address,uint256)", selectors::APPROVAL_TOPIC),
+    ];
+    for (text, expected) in cases {
+        assert_eq!(keccak::keccak256(text.as_bytes()), expected, "{text}");
+    }
+}
+
+#[test]
+fn canonical_signature_ignores_spaces_and_widens_uint() {
+    let signature = Signature::parse(" transfer( address , uint ) ").ok().map(|parsed| parsed.to_string());
+    assert_eq!(signature.as_deref(), Some("transfer(address,uint256)"));
+}
+
+#[test]
+fn encodes_and_hashes_the_eip_155_example() {
+    let recipient = [0x35u8; 20];
+    let encoded = rlp::encode_list(&[
+        rlp::encode_integer(9),
+        rlp::encode_integer(20_000_000_000),
+        rlp::encode_integer(21_000),
+        rlp::encode_bytes(&recipient),
+        rlp::encode_integer(1_000_000_000_000_000_000),
+        rlp::encode_bytes(&[]),
+        rlp::encode_integer(1),
+        rlp::encode_integer(0),
+        rlp::encode_integer(0),
+    ]);
+    assert_eq!(hex::encode(&encoded), EIP_155_SIGNING_DATA);
+    assert_eq!(hex::encode(&keccak::keccak256(&encoded)), EIP_155_SIGNING_HASH);
+}
+
+#[test]
+fn refuses_rlp_that_is_not_in_its_shortest_form() {
+    assert!(rlp::decode(&[0x81, 0x05]) == Err(rlp::RlpError::NotCanonical));
+    assert!(rlp::decode(&[0xb8, 0x05, 1, 2, 3, 4, 5]) == Err(rlp::RlpError::NotCanonical));
+    assert!(rlp::decode(&[0x83, 1, 2]) == Err(rlp::RlpError::TooShort));
+    assert!(rlp::decode(&[0x01, 0x02]) == Err(rlp::RlpError::TrailingBytes));
+}
+
+#[test]
+fn reads_and_writes_the_largest_u256() {
+    let largest = decimal::parse(LARGEST_U256);
+    assert!(largest == Some(U256::max()));
+    assert_eq!(decimal::format(U256::max()), LARGEST_U256);
+    assert!(decimal::parse(FIRST_OVER_U256).is_none());
+    assert_eq!(decimal::format(U256::zero()), "0");
+}
+
+#[test]
+fn reads_quantities_and_refuses_bad_hex() {
+    assert_eq!(hex::encode_quantity(0), "0x0");
+    assert_eq!(hex::encode_quantity(0x1a2b), "0x1a2b");
+    assert!(hex::decode("0xABcd") == Ok(vec![0xab, 0xcd]));
+    assert!(hex::decode("abcd") == Err(hex::HexError::MissingPrefix));
+    assert!(hex::decode("0xabc") == Err(hex::HexError::OddLength));
+    assert!(hex::decode("0xzz") == Err(hex::HexError::NotADigit(2)));
+}

@@ -12,6 +12,8 @@ mod command;
 mod decimal;
 mod error;
 mod files;
+#[cfg(test)]
+mod known_answers;
 mod literal;
 mod node;
 mod predict;

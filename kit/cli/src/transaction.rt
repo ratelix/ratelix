@@ -128,3 +128,21 @@ fn check_list(body: &[u8]) -> Result<(), CliError> {
         Err(cause) => Err(CliError::NotATransaction(cause)),
     }
 }
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn writes_a_testnet_deployment_in_eip_155_order() {
+        let fields = Fields { chain: Chain::Testnet, nonce: 3, gas_price: 1_000_000_000, gas: 100_000, value: 0 };
+        let encoded = unsigned(None, &[0x60, 0x00], &fields);
+        assert_eq!(hex::encode(&encoded), "0xd203843b9aca00830186a08080826000618080");
+    }
+
+    #[test]
+    fn accepts_a_typed_transaction_and_refuses_a_byte_string() {
+        assert!(SignedTransaction::parse(vec![0x02, 0xc1, 0x80]).is_ok());
+        assert!(SignedTransaction::parse(vec![0x82, 0x01, 0x02]).is_err());
+    }
+}
