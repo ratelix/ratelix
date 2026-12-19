@@ -1,0 +1,31 @@
+// SPDX-License-Identifier: Apache-2.0
+
+//! How a contract's `main` and `init` end the call: their answer becomes the return or revert data.
+
+use alloc::vec::Vec;
+
+/// Returns `Ok`'s bytes, or reverts with `Err`'s.
+#[partial]
+#[unconfined]
+pub fn answer(result: Result<Vec<u8>, Vec<u8>>) -> !
+    panics_only_if { ⊥ }
+    spec { λ run. limited_to (λ _. call_named "output" ∪ call_named "exit") this-clauses run }
+{
+    match result {
+        Ok(bytes) => super::raw::finish(true, &bytes),
+        Err(bytes) => super::raw::finish(false, &bytes),
+    }
+}
+
+/// Ends a constructor: on `Ok` the init code goes on to return the runtime code; on `Err` it reverts with the bytes.
+#[partial]
+#[unconfined]
+pub fn answer_init(result: Result<(), Vec<u8>>) -> !
+    panics_only_if { ⊥ }
+    spec { λ run. limited_to (λ _. call_named "output" ∪ call_named "exit") this-clauses run }
+{
+    match result {
+        Ok(()) => super::raw::finish(true, &[]),
+        Err(bytes) => super::raw::finish(false, &bytes),
+    }
+}

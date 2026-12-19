@@ -13,3 +13,4 @@ pub use compute::{keccak, u256};
 pub use context::{balance, call_value, caller, chain_id, number, self_balance, this, timestamp};
 pub use outside::{call, create2, log, return_data, static_call};
 pub use state::{sload, sstore, tload, tstore};
+pub use stop::finish;

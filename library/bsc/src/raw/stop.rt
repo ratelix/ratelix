@@ -28,7 +28,24 @@ pub fn if_negative(answer: isize)
     }
 }
 
+const SUCCESS: usize = 0;
 const FAILURE: usize = 1;
+
+/// Ends the run: returns `data` if `succeeded`, else reverts with it.
+#[partial]
+#[unconfined]
+pub fn finish(succeeded: bool, data: &[u8]) -> !
+    panics_only_if { ⊥ }
+    spec { λ run. limited_to (λ _ _. call_named "output" ∪ call_named "exit") this-clauses run }
+{
+    // Safety: `data` is valid for its length across the call, which only reads it.
+    let recorded = unsafe { super::table::output(data.as_ptr(), data.len()) };
+    unless_zero(recorded);
+    let status = if succeeded { SUCCESS } else { FAILURE };
+    // Safety: the call takes no pointer; it ends the run with the bytes `output` recorded.
+    unsafe { super::table::exit(status) };
+    core::process::abort()
+}
 
 #[partial]
 #[unconfined]

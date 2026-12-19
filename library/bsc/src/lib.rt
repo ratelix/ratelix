@@ -4,6 +4,7 @@
 
 pub mod bep20;
 pub mod call;
+pub mod entry;
 pub mod env;
 pub mod event;
 pub mod pancake;
