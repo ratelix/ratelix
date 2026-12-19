@@ -10,6 +10,7 @@ rattle_binary(
         "//kit/json",
         "//kit/keccak",
         "//kit/rpc",
+        "//kit/text",
         "//library/abi",
         "@rattle//library/std",
     ],

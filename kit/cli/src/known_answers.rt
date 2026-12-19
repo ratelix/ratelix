@@ -5,8 +5,8 @@
 
 use abi::selectors::{self, Selector};
 use abi::{U256, Word};
+use text::decimal;
 
-use crate::decimal;
 use crate::signature::Signature;
 
 const LARGEST_U256: &str = "115792089237316195423570985008687907853269984665640564039457584007913129639935";
@@ -101,11 +101,11 @@ fn refuses_rlp_that_is_not_in_its_shortest_form() {
 
 #[test]
 fn reads_and_writes_the_largest_u256() {
-    let largest = decimal::parse(LARGEST_U256);
+    let largest = decimal::parse_u256(LARGEST_U256);
     assert!(largest == Some(U256::max()));
-    assert_eq!(decimal::format(U256::max()), LARGEST_U256);
-    assert!(decimal::parse(FIRST_OVER_U256).is_none());
-    assert_eq!(decimal::format(U256::zero()), "0");
+    assert_eq!(decimal::format_u256(U256::max()), LARGEST_U256);
+    assert!(decimal::parse_u256(FIRST_OVER_U256).is_none());
+    assert_eq!(decimal::format_u256(U256::zero()), "0");
 }
 
 #[test]

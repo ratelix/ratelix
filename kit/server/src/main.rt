@@ -6,7 +6,6 @@
 
 #![dialect(Rust)]
 
-mod address;
 mod amount;
 mod api;
 mod config;

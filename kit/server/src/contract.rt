@@ -1,10 +1,10 @@
 // Copyright 2026 The Ratelix Authors
 // SPDX-License-Identifier: Apache-2.0
 
-use crate::address;
 use crate::launch::{Announced, Side, Terms, Trade};
 use abi::{Address, DecodeError, Reader, SELECTOR_BYTES, Selector, Word, Writer};
 use rpc::{Block, Client, Log, RpcError};
+use text::address;
 
 const VIRTUAL_WEI_FIELD: usize = 0;
 const VIRTUAL_TOKENS_FIELD: usize = 1;

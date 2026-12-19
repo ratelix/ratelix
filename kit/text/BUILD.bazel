@@ -1,0 +1,19 @@
+# Copyright 2026 The Ratelix Authors
+# SPDX-License-Identifier: Apache-2.0
+
+load("@rattle//bazel:rules.bzl", "rattle_library", "rattle_test")
+
+rattle_library(
+    name = "text",
+    deps = [
+        "//kit/hex",
+        "//library/abi",
+        "@rattle//library/std",
+    ],
+)
+
+rattle_test(
+    name = "text_test",
+    size = "small",
+    crate = ":text",
+)

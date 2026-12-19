@@ -8,7 +8,7 @@ use json::Value;
 use rpc::{Block, Client, Log};
 
 use crate::error::CliError;
-use crate::literal::address_text;
+use text::address::show as address_text;
 use crate::transaction::SignedTransaction;
 
 /// Broadcasts a signed transaction and gives its hash.

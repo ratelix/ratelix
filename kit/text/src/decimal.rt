@@ -1,0 +1,85 @@
+// Copyright 2026 The Ratelix Authors
+// SPDX-License-Identifier: Apache-2.0
+
+//! Whole numbers in decimal digits only, so `+5`, ` 5` and `5.0` are refused rather than read. A 256-bit number is
+//! worked on its big-endian word one byte at a time.
+
+use abi::{U256, WORD_BYTES, Word};
+use std::str::FromStr;
+
+const RADIX: u16 = 10;
+const BYTE_BASE: u16 = 256;
+
+/// The number that decimal digits name, if it fits `T`.
+pub fn parse<T: FromStr>(written: &str) -> Option<T> {
+    if !is_digits(written) {
+        return None;
+    }
+    written.parse().ok()
+}
+
+/// The number that decimal digits name, or `None` for a number of 2^256 or more.
+pub fn parse_u256(written: &str) -> Option<U256> {
+    if !is_digits(written) {
+        return None;
+    }
+    let mut word = [0u8; WORD_BYTES];
+    for digit in written.bytes() {
+        word = times_ten_plus(&word, u16::from(digit - b'0'))?;
+    }
+    Some(U256::from_word(word))
+}
+
+/// The number's decimal digits, with no leading zero.
+pub fn format_u256(number: U256) -> String {
+    let mut word = number.to_word();
+    let mut digits = Vec::new();
+    loop {
+        digits.push(divide_by_ten(&mut word));
+        if word == [0u8; WORD_BYTES] {
+            break;
+        }
+    }
+    digits.iter().rev().map(|&digit| char::from(b'0' + digit)).collect()
+}
+
+fn is_digits(written: &str) -> bool {
+    !written.is_empty() && written.bytes().all(|byte| byte.is_ascii_digit())
+}
+
+fn times_ten_plus(word: &Word, digit: u16) -> Option<Word> {
+    let mut result = [0u8; WORD_BYTES];
+    let mut carry = digit;
+    for index in (0..WORD_BYTES).rev() {
+        let value = u16::from(word[index]) * RADIX + carry;
+        result[index] = (value % BYTE_BASE) as u8;
+        carry = value / BYTE_BASE;
+    }
+    if carry == 0 { Some(result) } else { None }
+}
+
+fn divide_by_ten(word: &mut Word) -> u8 {
+    let mut remainder = 0u16;
+    for byte in word.iter_mut() {
+        let value = remainder * BYTE_BASE + u16::from(*byte);
+        *byte = (value / RADIX) as u8;
+        remainder = value % RADIX;
+    }
+    remainder as u8
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn reads_only_plain_decimal_digits_in_range() {
+        assert_eq!(parse::<u128>("0"), Some(0));
+        assert_eq!(parse::<u128>("340282366920938463463374607431768211455"), Some(u128::MAX));
+        assert_eq!(parse::<u128>("340282366920938463463374607431768211456"), None);
+        for refused in ["", "-1", "+1", "1e3", "1.0", " 1", "0x10"] {
+            assert_eq!(parse::<u128>(refused), None);
+            assert!(parse_u256(refused).is_none());
+        }
+    }
+}

@@ -4,48 +4,38 @@
 //! Values as a person writes them on the command line, each checked once into its type.
 
 use abi::{Address, Word};
+use hex::HexError;
 use std::str::FromStr;
 
 use crate::error::CliError;
 
 const HEX_PREFIX: &str = "0x";
 
-pub fn bytes(what: &'static str, text: &str) -> Result<Vec<u8>, CliError> {
-    hex::decode(text).map_err(|cause| CliError::Hex { what, cause })
+pub fn bytes(what: &'static str, written: &str) -> Result<Vec<u8>, CliError> {
+    hex::decode(written).map_err(not_hex(what))
 }
 
-pub fn address(what: &'static str, text: &str) -> Result<Address, CliError> {
-    Ok(Address::from_bytes(exact(what, text)?))
+pub fn address(what: &'static str, written: &str) -> Result<Address, CliError> {
+    text::address::parse(written).map_err(not_hex(what))
 }
 
-pub fn word(what: &'static str, text: &str) -> Result<Word, CliError> {
-    exact(what, text)
+pub fn word(what: &'static str, written: &str) -> Result<Word, CliError> {
+    hex::decode_array(written).map_err(not_hex(what))
 }
 
 /// The bytes of hex when the text starts with `0x`, and the text's own bytes otherwise.
-pub fn message(text: &str) -> Result<Vec<u8>, CliError> {
-    if text.starts_with(HEX_PREFIX) {
-        bytes("the message", text)
+pub fn message(written: &str) -> Result<Vec<u8>, CliError> {
+    if written.starts_with(HEX_PREFIX) {
+        bytes("the message", written)
     } else {
-        Ok(text.as_bytes().to_vec())
+        Ok(written.as_bytes().to_vec())
     }
 }
 
-/// A whole number in decimal digits only, so `+5` or ` 5` is refused rather than read.
-pub fn number<T: FromStr>(what: &'static str, text: &str) -> Result<T, CliError> {
-    let refused = || CliError::NotANumber { what, text: text.to_string() };
-    if text.is_empty() || !text.bytes().all(|byte| byte.is_ascii_digit()) {
-        return Err(refused());
-    }
-    text.parse().map_err(|_| refused())
+pub fn number<T: FromStr>(what: &'static str, written: &str) -> Result<T, CliError> {
+    text::decimal::parse(written).ok_or_else(|| CliError::NotANumber { what, text: written.to_string() })
 }
 
-fn exact<const N: usize>(what: &'static str, text: &str) -> Result<[u8; N], CliError> {
-    let bytes = bytes(what, text)?;
-    <[u8; N]>::try_from(bytes.as_slice()).map_err(|_| CliError::WrongLength { what, expected: N, found: bytes.len() })
-}
-
-/// An address as `0x` and 40 lowercase hex digits.
-pub fn address_text(address: Address) -> String {
-    hex::encode(&address.to_bytes())
+fn not_hex(what: &'static str) -> impl Fn(HexError) -> CliError {
+    move |cause| CliError::Hex { what, cause }
 }

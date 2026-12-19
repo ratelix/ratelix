@@ -4,9 +4,10 @@
 //! Where the factory will put a launch's token and curve, known before the launch: CREATE2 addresses per EIP-1014.
 
 use abi::{Address, Word};
+use text::address::show as address_text;
 
 use crate::error::CliError;
-use crate::{files, literal};
+use crate::files;
 
 const CREATE2_PREFIX: u8 = 0xff;
 
@@ -23,7 +24,7 @@ pub fn predict(launch: &Launch) -> Result<String, CliError> {
     let salt = launch_salt(launch.creator, &launch.salt);
     let token = create2_address(launch.factory, &salt, &files::read_code(&launch.token_code)?);
     let curve = create2_address(launch.factory, &salt, &files::read_code(&launch.curve_code)?);
-    Ok(format!("token {}\ncurve {}", literal::address_text(token), literal::address_text(curve)))
+    Ok(format!("token {}\ncurve {}", address_text(token), address_text(curve)))
 }
 
 /// keccak(creator's word ++ salt), so a salt one creator picks cannot take another creator's addresses.

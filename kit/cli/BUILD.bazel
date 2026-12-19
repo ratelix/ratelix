@@ -11,6 +11,7 @@ rattle_binary(
         "//kit/keccak",
         "//kit/rlp",
         "//kit/rpc",
+        "//kit/text",
         "//library/abi",
         "@rattle//library/std",
     ],

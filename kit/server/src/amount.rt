@@ -1,17 +1,8 @@
 // Copyright 2026 The Ratelix Authors
 // SPDX-License-Identifier: Apache-2.0
 
-const MAX_DIGITS: usize = 39;
 const RADIX: u128 = 10;
 const TOKEN_DECIMALS: u32 = 18;
-
-/// Reads a whole number written in decimal digits only, below 2^128.
-pub fn parse(text: &str) -> Option<u128> {
-    if text.is_empty() || text.len() > MAX_DIGITS || !text.bytes().all(|byte| byte.is_ascii_digit()) {
-        return None;
-    }
-    text.parse().ok()
-}
 
 /// The price in wei of one whole token (10^18 base units), rounded down: `wei × 10^18 / tokens`, by long division
 /// so that no step needs more than 128 bits. It saturates at 2^128 - 1, which is also the price when no token is left.
@@ -36,15 +27,6 @@ fn exact_per_whole_token(wei: u128, tokens: u128) -> Option<u128> {
 #[cfg(test)]
 mod tests {
     use super::*;
-
-    #[test]
-    fn reads_only_plain_decimal_digits_below_2_to_the_128() {
-        assert_eq!(parse("0"), Some(0));
-        assert_eq!(parse("340282366920938463463374607431768211455"), Some(u128::MAX));
-        for refused in ["", "-1", "+1", "1e3", "1.0", " 1", "0x10", "340282366920938463463374607431768211456"] {
-            assert_eq!(parse(refused), None);
-        }
-    }
 
     #[test]
     fn prices_a_whole_token_rounding_down() {

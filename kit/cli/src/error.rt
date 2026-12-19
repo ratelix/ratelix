@@ -19,7 +19,6 @@ pub enum CliError {
     MissingOption(&'static str),
     OptionWithoutValue(String),
     Hex { what: &'static str, cause: HexError },
-    WrongLength { what: &'static str, expected: usize, found: usize },
     NotANumber { what: &'static str, text: String },
     UnknownChain(u64),
     Signature { text: String, reason: &'static str },
@@ -57,9 +56,6 @@ impl Display for CliError {
             CliError::MissingOption(name) => write!(out, "option --{name} is required"),
             CliError::OptionWithoutValue(name) => write!(out, "option --{name} has no value"),
             CliError::Hex { what, cause } => write!(out, "{what} is not hex: {}", hex_reason(*cause)),
-            CliError::WrongLength { what, expected, found } => {
-                write!(out, "{what} has {found} bytes where {expected} are needed")
-            }
             CliError::NotANumber { what, text } => write!(out, "{what} `{text}` is not a whole number in range"),
             CliError::UnknownChain(id) => {
                 write!(out, "chain {id} is neither BNB Smart Chain (56) nor its testnet (97)")
@@ -89,6 +85,8 @@ fn hex_reason(cause: HexError) -> String {
         HexError::MissingPrefix => "it does not start with 0x".to_string(),
         HexError::OddLength => "it has an odd number of digits".to_string(),
         HexError::NotADigit(at) => format!("the character at {at} is not a hex digit"),
+        HexError::WrongLength { expected, found } => format!("it has {found} bytes where {expected} are needed"),
+        HexError::QuantityLength(digits) => format!("it has {digits} digits where 1 to 32 are needed"),
     }
 }
 

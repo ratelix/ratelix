@@ -2,11 +2,9 @@
 // SPDX-License-Identifier: Apache-2.0
 
 use crate::{Client, RpcError};
-use abi::{ADDRESS_BYTES, Address, WORD_BYTES, Word};
+use abi::{Address, Word};
 use json::Value;
-
-const QUANTITY_PREFIX: &str = "0x";
-const MAX_QUANTITY_DIGITS: usize = 16;
+use text::address;
 
 /// The state a read sees.
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
@@ -108,28 +106,25 @@ fn quantity(number: u64) -> String {
 }
 
 fn quantity_of(value: &Value, what: &'static str) -> Result<u64, RpcError> {
-    let digits = value.as_text().and_then(|text| text.strip_prefix(QUANTITY_PREFIX)).ok_or(RpcError::BadReply(what))?;
-    if digits.is_empty() || digits.len() > MAX_QUANTITY_DIGITS {
-        return Err(RpcError::BadReply(what));
-    }
-    u64::from_str_radix(digits, 16).map_err(|_| RpcError::BadReply(what))
+    let number = hex::decode_quantity(written(value, what)?).map_err(|_| RpcError::BadReply(what))?;
+    u64::try_from(number).map_err(|_| RpcError::BadReply(what))
 }
 
 fn bytes_of(value: &Value, what: &'static str) -> Result<Vec<u8>, RpcError> {
-    let text = value.as_text().ok_or(RpcError::BadReply(what))?;
-    hex::decode(text).map_err(|_| RpcError::BadReply(what))
+    hex::decode(written(value, what)?).map_err(|_| RpcError::BadReply(what))
 }
 
 fn word_of(value: &Value, what: &'static str) -> Result<Word, RpcError> {
-    let bytes = bytes_of(value, what)?;
-    <[u8; WORD_BYTES]>::try_from(bytes.as_slice()).map_err(|_| RpcError::BadReply(what))
+    hex::decode_array(written(value, what)?).map_err(|_| RpcError::BadReply(what))
 }
 
 fn address_of(value: &Value) -> Result<Address, RpcError> {
     let what = "log address is not 20 bytes";
-    let bytes = bytes_of(value, what)?;
-    let fixed = <[u8; ADDRESS_BYTES]>::try_from(bytes.as_slice()).map_err(|_| RpcError::BadReply(what))?;
-    Ok(Address::from_bytes(fixed))
+    address::parse(written(value, what)?).map_err(|_| RpcError::BadReply(what))
+}
+
+fn written<'a>(value: &'a Value, what: &'static str) -> Result<&'a str, RpcError> {
+    value.as_text().ok_or(RpcError::BadReply(what))
 }
 
 fn object(members: Vec<(&str, Value)>) -> Value {

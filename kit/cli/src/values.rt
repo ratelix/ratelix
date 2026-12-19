@@ -6,8 +6,9 @@
 
 use abi::{Address, DecodeError, Reader, U256, Word, Writer};
 use std::fmt::{self, Display, Formatter};
+use text::address::show as address_text;
+use text::decimal;
 
-use crate::decimal;
 use crate::error::CliError;
 use crate::literal;
 use crate::signature::{AbiType, Signature, uint_holds};
@@ -102,9 +103,9 @@ impl AbiValue {
 impl Display for AbiValue {
     fn fmt(&self, out: &mut Formatter<'_>) -> fmt::Result {
         match self {
-            AbiValue::Address(address) => write!(out, "{}", literal::address_text(*address)),
+            AbiValue::Address(address) => write!(out, "{}", address_text(*address)),
             AbiValue::Bool(value) => write!(out, "{}", if *value { TRUE } else { FALSE }),
-            AbiValue::Uint(number) => write!(out, "{}", decimal::format(*number)),
+            AbiValue::Uint(number) => write!(out, "{}", decimal::format_u256(*number)),
             AbiValue::Bytes32(word) => write!(out, "{}", hex::encode(word)),
             AbiValue::Bytes(bytes) => write!(out, "{}", hex::encode(bytes)),
             AbiValue::Text(text) => write!(out, "{text}"),
@@ -121,7 +122,7 @@ fn parse_bool(text: &str) -> Option<bool> {
 }
 
 fn parse_uint(bits: u16, text: &str) -> Option<U256> {
-    decimal::parse(text).filter(|number| uint_holds(bits, *number))
+    decimal::parse_u256(text).filter(|number| uint_holds(bits, *number))
 }
 
 fn read_uint(bits: u16, reader: &Reader<'_>, index: usize) -> Result<U256, CliError> {

@@ -1,10 +1,10 @@
 // Copyright 2026 The Ratelix Authors
 // SPDX-License-Identifier: Apache-2.0
 
-use crate::{address, amount};
 use abi::Address;
 use json::{ParseError, Value};
 use std::io::ErrorKind;
+use text::{address, decimal};
 
 const MAX_CONFIG_BYTES: u64 = 64 * 1024;
 
@@ -64,9 +64,9 @@ fn number(value: &Value, name: &'static str) -> Result<u64, ConfigError> {
     let Value::Number(digits) = field(value, name)? else {
         return Err(ConfigError::Invalid(name));
     };
-    amount::parse(digits).and_then(|number| u64::try_from(number).ok()).ok_or(ConfigError::Invalid(name))
+    decimal::parse(digits).ok_or(ConfigError::Invalid(name))
 }
 
 fn address_field(value: &Value, name: &'static str) -> Result<Address, ConfigError> {
-    field(value, name)?.as_text().and_then(address::parse).ok_or(ConfigError::Invalid(name))
+    field(value, name)?.as_text().and_then(|written| address::parse(written).ok()).ok_or(ConfigError::Invalid(name))
 }

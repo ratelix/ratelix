@@ -1,7 +1,6 @@
 // Copyright 2026 The Ratelix Authors
 // SPDX-License-Identifier: Apache-2.0
 
-use crate::address;
 use crate::contract::{self, CurveEvent, Interface};
 use crate::launch::Launch;
 use crate::store::{Batch, Store};
@@ -11,6 +10,7 @@ use rpc::{Client, Log, RpcError};
 use std::sync::{Arc, Mutex};
 use std::thread;
 use std::time::Duration;
+use text::address;
 
 /// Public nodes refuse `eth_getLogs` over wide ranges or with many results, so a refused range is halved.
 const MAX_BLOCKS_PER_QUERY: u64 = 2_000;

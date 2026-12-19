@@ -21,6 +21,10 @@ pub enum HexError {
     OddLength,
     /// The byte at this position of the text was not a hex digit.
     NotADigit(usize),
+    /// The text stood for this many bytes where a fixed number was needed.
+    WrongLength { expected: usize, found: usize },
+    /// A quantity had this many digits, where it needs 1 to 32.
+    QuantityLength(usize),
 }
 
 /// `0x`, then two lowercase digits per byte.
@@ -48,6 +52,30 @@ pub fn encode_quantity(value: u128) -> String {
         }
     }
     text
+}
+
+/// The number a JSON-RPC quantity stands for: `0x`, then 1 to 32 digits in either case.
+pub fn decode_quantity(text: &str) -> Result<u128, HexError> {
+    let digits = after_prefix(text.as_bytes())?;
+    if digits.is_empty() || digits.len() > QUANTITY_NIBBLES as usize {
+        return Err(HexError::QuantityLength(digits.len()));
+    }
+    let mut value = 0u128;
+    for index in 0..digits.len() {
+        value = (value << NIBBLE_BITS) | u128::from(value_at(digits, index)?);
+    }
+    Ok(value)
+}
+
+/// The `N` bytes that `0x` and `2 N` hex digits stand for, as an address or a word.
+pub fn decode_array<const N: usize>(text: &str) -> Result<[u8; N], HexError> {
+    let bytes = decode(text)?;
+    if bytes.len() != N {
+        return Err(HexError::WrongLength { expected: N, found: bytes.len() });
+    }
+    let mut array = [0u8; N];
+    array.copy_from_slice(&bytes);
+    Ok(array)
 }
 
 /// The bytes that `0x` and an even number of hex digits, in either case, stand for.

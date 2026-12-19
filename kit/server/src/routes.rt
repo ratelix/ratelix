@@ -2,8 +2,9 @@
 // SPDX-License-Identifier: Apache-2.0
 
 use crate::contract::Quote;
-use crate::{address, amount, files};
+use crate::files;
 use abi::Address;
+use text::{address, decimal};
 
 const DEFAULT_LIMIT: usize = 50;
 const MAX_LIMIT: usize = 100;
@@ -53,10 +54,10 @@ pub fn route(method: &str, target: &str) -> Result<Route, RouteError> {
         return launches(&query);
     }
     if let Some(token) = path.strip_prefix(TOKEN_PREFIX) {
-        return address::parse(token).map(Route::Token).ok_or(RouteError::NotFound);
+        return address::parse(token).map(Route::Token).map_err(|_| RouteError::NotFound);
     }
     if let Some(curve) = path.strip_prefix(QUOTE_PREFIX) {
-        let curve = address::parse(curve).ok_or(RouteError::NotFound)?;
+        let curve = address::parse(curve).map_err(|_| RouteError::NotFound)?;
         return Ok(Route::Quote { curve, quote: quote(&query)? });
     }
     Err(RouteError::NotFound)
@@ -108,7 +109,7 @@ impl<'a> Query<'a> {
     }
 
     fn amount(&self, name: &str, why: &'static str) -> Result<Option<u128>, RouteError> {
-        self.value(name).map(|text| amount::parse(text).ok_or(RouteError::BadQuery(why))).transpose()
+        self.value(name).map(|text| decimal::parse(text).ok_or(RouteError::BadQuery(why))).transpose()
     }
 
     fn count(&self, name: &str, why: &'static str) -> Result<Option<usize>, RouteError> {

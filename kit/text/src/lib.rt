@@ -1,0 +1,9 @@
+// Copyright 2026 The Ratelix Authors
+// SPDX-License-Identifier: Apache-2.0
+
+//! Addresses and whole numbers as people and JSON write them, each read once into its type.
+
+#![dialect(Rust)]
+
+pub mod address;
+pub mod decimal;
