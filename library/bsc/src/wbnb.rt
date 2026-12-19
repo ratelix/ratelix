@@ -1,0 +1,47 @@
+// SPDX-License-Identifier: Apache-2.0
+
+//! WBNB, the BEP-20 that wraps BNB one for one: `deposit` mints as much WBNB as the BNB it is sent, and `withdraw`
+//! burns WBNB and sends as much BNB back.
+
+use abi::selectors::{DEPOSIT, WITHDRAW};
+use abi::{Address, Writer};
+use alloc::vec::Vec;
+use crate::call::call;
+
+const NO_VALUE: u128 = 0;
+
+// pancakeswap/pancake-swap-sdk at 38b00a59d8ff04bac61d0d12fa9b94af80808392: src/entities/token.ts lines 71 and 79.
+/// The canonical WBNB on BSC mainnet.
+pub const MAINNET: Address = Address::from_bytes([
+    0xbb, 0x4c, 0xdb, 0x9c, 0xbd, 0x36, 0xb0, 0x1b, 0xd1, 0xcb,
+    0xae, 0xbf, 0x2d, 0xe0, 0x8d, 0x91, 0x73, 0xbc, 0x09, 0x5c,
+]);
+
+/// The canonical WBNB on Chapel, BSC's testnet.
+pub const CHAPEL: Address = Address::from_bytes([
+    0xae, 0x13, 0xd9, 0x89, 0xda, 0xc2, 0xf0, 0xde, 0xbf, 0xf4,
+    0x60, 0xac, 0x11, 0x2a, 0x83, 0x7c, 0x89, 0xba, 0xa7, 0xcd,
+]);
+
+/// Wraps `wei` of this contract's BNB into WBNB at `wbnb`. `Err` holds what it reverted with.
+#[partial]
+#[unconfined]
+pub fn deposit(wbnb: Address, wei: u128) -> Result<(), Vec<u8>>
+    panics_only_if { ⊥ }
+{
+    call(wbnb, wei, &Writer::new(0).finish_call(DEPOSIT))?;
+    Ok(())
+}
+
+/// Unwraps `wei` of this contract's WBNB at `wbnb`, which sends the BNB back to this contract. `Err` holds what it
+/// reverted with.
+#[partial]
+#[unconfined]
+pub fn withdraw(wbnb: Address, wei: u128) -> Result<(), Vec<u8>>
+    panics_only_if { ⊥ }
+{
+    let mut input = Writer::new(1);
+    input.amount(wei);
+    call(wbnb, NO_VALUE, &input.finish_call(WITHDRAW))?;
+    Ok(())
+}

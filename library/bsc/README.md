@@ -14,6 +14,7 @@ taken for success: the wrapper reverts, and `call` and `static_call` count it as
 | `call` | `call` and `static_call`, which give the callee's return or revert data |
 | `bep20` | A fixed-supply token core: no mint after `init`, no owner, no pause, no blacklist |
 | `pancake` | PancakeSwap V2's factory and pair calls, and a pair's address by CREATE2 |
+| `wbnb` | WBNB's `deposit` and `withdraw`, and its address on mainnet and Chapel |
 
 `abi` is re-exported, with `Address`, `U256` and `Word`. Keccak is a parameter of the model, so a promise that tells
 hashed storage keys apart holds only when no two of them collide.
