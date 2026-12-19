@@ -18,7 +18,10 @@ impl Target {
     pub fn of(item: Item) -> Option<Target> {
         match item {
             Item::Function(f) => Some(Target::Code(f)),
-            Item::Descriptor(p) | Item::Table(p) | Item::Static(p) | Item::Local(p) => Some(Target::Place(p)),
+            Item::Descriptor(p) => Some(Target::Place(p)),
+            Item::Table(p) => Some(Target::Place(p)),
+            Item::Static(p) => Some(Target::Place(p)),
+            Item::Local(p) => Some(Target::Place(p)),
             Item::Routine(_) => None,
         }
     }
