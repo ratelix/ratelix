@@ -50,7 +50,7 @@ pub fn load(path: &str) -> Result<Config, ConfigError> {
 }
 
 fn from_json(value: &Value) -> Result<Config, ConfigError> {
-    let terms = field(value, "terms")?;
+    let terms = terms_from_json(field(value, "terms")?)?;
     Ok(Config {
         listen: text(value, "listen")?,
         rpc_url: text(value, "rpc")?,
@@ -59,12 +59,21 @@ fn from_json(value: &Value) -> Result<Config, ConfigError> {
         wbnb: address_field(value, "wbnb")?,
         start_block: number(value, "startBlock")?,
         explorer: text(value, "explorer")?,
-        terms: Terms {
-            virtual_wei: amount_field(terms, "virtualWei")?,
-            virtual_tokens: amount_field(terms, "virtualTokens")?,
-            threshold_wei: amount_field(terms, "thresholdWei")?,
-        },
+        terms,
     })
+}
+
+/// Terms with a zero in them could never have passed the curve's `init`.
+fn terms_from_json(value: &Value) -> Result<Terms, ConfigError> {
+    let terms = Terms {
+        virtual_wei: amount_field(value, "virtualWei")?,
+        virtual_tokens: amount_field(value, "virtualTokens")?,
+        threshold_wei: amount_field(value, "thresholdWei")?,
+    };
+    if terms.virtual_wei == 0 || terms.virtual_tokens == 0 || terms.threshold_wei == 0 {
+        return Err(ConfigError::Invalid("terms"));
+    }
+    Ok(terms)
 }
 
 fn field<'a>(value: &'a Value, name: &'static str) -> Result<&'a Value, ConfigError> {

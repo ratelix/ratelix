@@ -14,8 +14,12 @@ pub fn parse(text: &str) -> Option<u128> {
 }
 
 /// The price in wei of one whole token (10^18 base units), rounded down: `wei × 10^18 / tokens`, by long division
-/// so that no step needs more than 128 bits. `None` if `tokens` is 0 or the price does not fit.
-pub fn per_whole_token(wei: u128, tokens: u128) -> Option<u128> {
+/// so that no step needs more than 128 bits. It saturates at 2^128 - 1, which is also the price when no token is left.
+pub fn per_whole_token(wei: u128, tokens: u128) -> u128 {
+    exact_per_whole_token(wei, tokens).unwrap_or(u128::MAX)
+}
+
+fn exact_per_whole_token(wei: u128, tokens: u128) -> Option<u128> {
     if tokens == 0 {
         return None;
     }
@@ -46,13 +50,13 @@ mod tests {
     fn prices_a_whole_token_rounding_down() {
         let virtual_wei = 8_000_000_000_000_000_000;
         let virtual_tokens = 1_073_000_000_000_000_000_000_000_000;
-        assert_eq!(per_whole_token(virtual_wei, virtual_tokens), Some(7_455_731_593));
-        assert_eq!(per_whole_token(3, 2), Some(1_500_000_000_000_000_000));
+        assert_eq!(per_whole_token(virtual_wei, virtual_tokens), 7_455_731_593);
+        assert_eq!(per_whole_token(3, 2), 1_500_000_000_000_000_000);
     }
 
     #[test]
-    fn has_no_price_with_no_tokens_or_past_128_bits() {
-        assert_eq!(per_whole_token(1, 0), None);
-        assert_eq!(per_whole_token(u128::MAX, 1), None);
+    fn saturates_with_no_tokens_or_past_128_bits() {
+        assert_eq!(per_whole_token(1, 0), u128::MAX);
+        assert_eq!(per_whole_token(u128::MAX, 1), u128::MAX);
     }
 }

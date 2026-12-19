@@ -60,7 +60,7 @@ fn summary(launch: &Launch, terms: &Terms) -> Members {
         member("raisedWei", amount(launch.raised_wei)),
         member("thresholdWei", amount(terms.threshold_wei)),
         member("graduated", Value::Bool(launch.is_graduated())),
-        member("priceWeiPerToken", launch.price(terms).map(amount).unwrap_or(Value::Null)),
+        member("priceWeiPerToken", amount(launch.price(terms))),
         member("launchedBlock", number(announced.block)),
     ]
 }

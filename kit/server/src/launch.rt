@@ -85,7 +85,7 @@ impl Launch {
     }
 
     /// The curve's spot price of one whole token, in wei.
-    pub fn price(&self, terms: &Terms) -> Option<u128> {
+    pub fn price(&self, terms: &Terms) -> u128 {
         let (wei, tokens) = self.reserves(terms);
         amount::per_whole_token(wei, tokens)
     }
@@ -125,7 +125,7 @@ mod tests {
         launch.record(trade(Side::Buy, ONE_BNB, 100 * ONE_TOKEN, ONE_BNB / 100));
         assert_eq!((launch.raised_wei, launch.sold_tokens), (ONE_BNB * 99 / 100, 100 * ONE_TOKEN));
         assert_eq!(launch.reserves(&TERMS), (8_990_000_000_000_000_000, 1_072_999_900 * ONE_TOKEN));
-        assert_eq!(launch.price(&TERMS), Some(8_378_379_159));
+        assert_eq!(launch.price(&TERMS), 8_378_379_159);
         launch.record(trade(Side::Sell, ONE_BNB * 49 / 100, 50 * ONE_TOKEN, ONE_BNB / 200));
         assert_eq!((launch.raised_wei, launch.sold_tokens), (ONE_BNB * 495 / 1000, 50 * ONE_TOKEN));
         assert!(launch.trades[0].side == Side::Sell);
