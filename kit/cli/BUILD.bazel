@@ -8,6 +8,7 @@ rattle_binary(
     deps = [
         "//kit/hex",
         "//kit/json",
+        "//kit/promises",
         "//kit/keccak",
         "//kit/rlp",
         "//kit/rpc",

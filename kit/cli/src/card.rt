@@ -3,14 +3,10 @@
 
 //! A program's promises from its `promises.json`: each one's status, name and plain sentence.
 
-use json::Value;
+use promises::{Promise, PromisesError};
 
 use crate::error::CliError;
 use crate::files;
-
-const PROGRAMS_FOLDER: &str = "programs";
-const PROMISES_FILE: &str = "promises.json";
-const STATUSES: [&str; 2] = ["stated", "proved"];
 
 /// A program's folder name under `programs/`, checked to name no other folder.
 pub struct Program {
@@ -29,21 +25,23 @@ impl Program {
 
 /// One line per promise: its status, its name and its sentence.
 pub fn card(program: &Program) -> Result<String, CliError> {
-    let path = format!("{PROGRAMS_FOLDER}/{}/{PROMISES_FILE}", program.name);
+    let path = promises::path(&program.name);
     let text = files::read_text(&path)?;
-    let promises = json::parse(&text).map_err(|cause| CliError::Json { path: path.clone(), cause })?;
-    let Value::List(entries) = promises else {
-        return Err(CliError::Promises { path, reason: "it is not a list" });
-    };
-    let lines: Result<Vec<String>, &'static str> = entries.iter().map(promise_line).collect();
-    lines.map(|lines| lines.join("\n")).map_err(|reason| CliError::Promises { path, reason })
+    let parsed = promises::parse(&text).map_err(|cause| refused(&path, cause))?;
+    Ok(parsed.iter().map(line).collect::<Vec<String>>().join("\n"))
 }
 
-fn promise_line(entry: &Value) -> Result<String, &'static str> {
-    let field = |name| entry.get(name).and_then(Value::as_text).ok_or("a promise lacks its id, sentence or status");
-    let status = field("status")?;
-    if !STATUSES.contains(&status) {
-        return Err("a promise's status is neither stated nor proved");
+fn line(promise: &Promise) -> String {
+    format!("{:<6} {}: {}", promise.status.name(), promise.id, promise.sentence)
+}
+
+fn refused(path: &str, cause: PromisesError) -> CliError {
+    let path = path.to_string();
+    match cause {
+        PromisesError::Json(cause) => CliError::Json { path, cause },
+        PromisesError::NotAList => CliError::Promises { path, reason: "it is not a list" },
+        PromisesError::BadEntry(_) => {
+            CliError::Promises { path, reason: "a promise lacks its id or sentence, or a status of stated or proved" }
+        }
     }
-    Ok(format!("{status:<6} {}: {}", field("id")?, field("sentence")?))
 }

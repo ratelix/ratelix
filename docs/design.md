@@ -56,7 +56,7 @@ browser.
 
 **Off chain**
 
-- `kit/` (Rattle): hex, text (addresses and decimal numbers), JSON, keccak, RLP, RPC, the `rbsc` command line and the launchpad's server.
+- `kit/` (Rattle): hex, text (addresses and decimal numbers), JSON, promises, keccak, RLP, RPC, the `rbsc` command line and the launchpad's server.
 - `web/`: the launchpad's static files and its one script, which connects the wallet.
 
 **Checking, building and the rest**

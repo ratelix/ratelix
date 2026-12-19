@@ -1,0 +1,91 @@
+// Copyright 2026 The Ratelix Authors
+// SPDX-License-Identifier: Apache-2.0
+
+//! A program's promises as its `promises.json` lists them: a name, the plain sentence beside its statement, and
+//! whether it is proved.
+
+#![dialect(Rust)]
+
+use json::{ParseError, Value};
+
+#[derive(Clone, Copy, PartialEq, Eq, Debug)]
+pub enum Status {
+    Stated,
+    Proved,
+}
+
+impl Status {
+    pub fn name(self) -> &'static str {
+        match self {
+            Status::Stated => "stated",
+            Status::Proved => "proved",
+        }
+    }
+
+    fn parse(name: &str) -> Option<Status> {
+        [Status::Stated, Status::Proved].into_iter().find(|status| status.name() == name)
+    }
+}
+
+pub struct Promise {
+    pub id: String,
+    pub sentence: String,
+    pub status: Status,
+}
+
+#[derive(Debug)]
+pub enum PromisesError {
+    Json(ParseError),
+    NotAList,
+    /// The entry at this index lacks a non-empty `id` or `sentence`, or a `status` of `stated` or `proved`.
+    BadEntry(usize),
+}
+
+/// Where a program's promises are, from the repository's root.
+pub fn path(program: &str) -> String {
+    format!("programs/{program}/promises.json")
+}
+
+pub fn parse(text: &str) -> Result<Vec<Promise>, PromisesError> {
+    let Value::List(entries) = json::parse(text).map_err(PromisesError::Json)? else {
+        return Err(PromisesError::NotAList);
+    };
+    let mut promises = Vec::new();
+    for (index, entry) in entries.iter().enumerate() {
+        promises.push(promise(entry).ok_or(PromisesError::BadEntry(index))?);
+    }
+    Ok(promises)
+}
+
+fn promise(entry: &Value) -> Option<Promise> {
+    let id = entry.get("id")?.as_text()?;
+    let sentence = entry.get("sentence")?.as_text()?;
+    let status = Status::parse(entry.get("status")?.as_text()?)?;
+    if id.is_empty() || sentence.is_empty() {
+        return None;
+    }
+    Some(Promise { id: id.to_string(), sentence: sentence.to_string(), status })
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn reads_each_promise_in_order() {
+        let text = r#"[{"id":"A","sentence":"One.","status":"stated"},{"id":"B","sentence":"Two.","status":"proved"}]"#;
+        let promises = parse(text).ok().unwrap();
+        let read: Vec<(&str, &str, Status)> =
+            promises.iter().map(|promise| (promise.id.as_str(), promise.sentence.as_str(), promise.status)).collect();
+        assert_eq!(read, vec![("A", "One.", Status::Stated), ("B", "Two.", Status::Proved)]);
+    }
+
+    #[test]
+    fn refuses_a_promise_without_a_known_status_or_a_name() {
+        let unknown = r#"[{"id":"A","sentence":"One.","status":"hoped"}]"#;
+        assert!(matches!(parse(unknown), Err(PromisesError::BadEntry(0))));
+        let unnamed = r#"[{"id":"","sentence":"One.","status":"stated"}]"#;
+        assert!(matches!(parse(unnamed), Err(PromisesError::BadEntry(0))));
+        assert!(matches!(parse("{}"), Err(PromisesError::NotAList)));
+    }
+}

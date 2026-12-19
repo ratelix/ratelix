@@ -14,7 +14,7 @@ mod files;
 mod http;
 mod indexer;
 mod launch;
-mod promises;
+mod launch_promises;
 mod routes;
 mod store;
 
@@ -26,7 +26,7 @@ use http::{Response, Status};
 use indexer::Indexer;
 use json::Value;
 use launch::Terms;
-use promises::PromiseError;
+use launch_promises::PromiseError;
 use routes::Route;
 use rpc::{Client, RpcError};
 use std::io::ErrorKind;
@@ -78,7 +78,7 @@ fn start() -> Result<(), StartError> {
     let app = App {
         terms: read_terms(&client, config.factory)?,
         client,
-        promises: promises::load().map_err(StartError::Promises)?,
+        promises: launch_promises::load().map_err(StartError::Promises)?,
         config,
         store,
     };
