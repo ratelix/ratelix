@@ -1,12 +1,15 @@
-//! Commit messages: from the commit that adds the readme on, each has the agreed form, none is a merge or a commit
-//! meant to be folded away, and a large one draws a warning.
+//! Commit messages: from the commit after the one that adds this check on, each has the agreed form, none is a merge
+//! or a commit meant to be folded away, and a large one draws a warning.
 
 use crate::git::{Git, GitError};
 use crate::history::{self, Commit};
 use crate::outcome::{Finding, Outcome};
 use crate::repository::Repository;
 
-const FIRST_FILE: &str = "README.md";
+const CHECK_FILE: &str = "tools/check-all/src/commits.rs";
+/// Published commits whose subjects run over the limit; published history is never rewritten.
+const PUBLISHED_LONG_SUBJECTS: [&str; 2] =
+    ["3e40f1f8c38ac2c32bc8c77a91f0845e36ee1e81", "8c11d23900e9b92ee9400bc99a5a08f32ee22e51"];
 const TYPES: [&str; 11] =
     ["build", "chore", "docs", "feat", "fix", "perf", "proof", "refactor", "spec", "test", "theory"];
 const FOLDED_PREFIXES: [&str; 3] = ["wip:", "fixup!", "squash!"];
@@ -22,7 +25,7 @@ pub fn run(repository: &Repository) -> Outcome {
     };
     let mut refused = Vec::new();
     let mut warnings = Vec::new();
-    for commit in from_first_file(&commits) {
+    for commit in after_the_check_arrived(&commits) {
         let place = format!("commit {}", commit.short_id());
         refused.extend(problems(commit).into_iter().map(|problem| Finding::new(&place, problem)));
         match missing_evidence(git, commit) {
@@ -38,10 +41,10 @@ pub fn run(repository: &Repository) -> Outcome {
     Outcome::Ran { refused, warnings }
 }
 
-fn from_first_file(commits: &[Commit]) -> &[Commit] {
-    let adds_first_file = |commit: &Commit| commit.changes.iter().any(|change| change.path == FIRST_FILE);
-    match commits.iter().position(adds_first_file) {
-        Some(start) => &commits[start..],
+fn after_the_check_arrived(commits: &[Commit]) -> &[Commit] {
+    let adds_the_check = |commit: &Commit| commit.changes.iter().any(|change| change.path == CHECK_FILE);
+    match commits.iter().position(adds_the_check) {
+        Some(index) => &commits[index + 1..],
         None => &[],
     }
 }
@@ -61,6 +64,9 @@ fn problems(commit: &Commit) -> Vec<String> {
         }
         Ok(_) => {}
         Err(problem) => found.push(problem),
+    }
+    if subject.chars().count() > LONGEST_SUBJECT_CHARACTERS && !PUBLISHED_LONG_SUBJECTS.contains(&commit.id.as_str()) {
+        found.push(format!("its subject is longer than {LONGEST_SUBJECT_CHARACTERS} characters"));
     }
     found.extend(body_problems(&commit.message));
     found
@@ -83,9 +89,6 @@ impl<'a> Subject<'a> {
         }
         if summary.trim().is_empty() || summary.ends_with('.') {
             return Err("its summary is empty or ends with a full stop".to_owned());
-        }
-        if subject.chars().count() > LONGEST_SUBJECT_CHARACTERS {
-            return Err(format!("its subject is longer than {LONGEST_SUBJECT_CHARACTERS} characters"));
         }
         Ok(Self { scope })
     }
@@ -275,8 +278,17 @@ mod tests {
     }
 
     #[test]
-    fn starts_at_the_commit_that_adds_the_readme() {
-        let commits = vec![commit("x", &["a"]), commit("y", &["README.md"]), commit("z", &["b"])];
-        assert_eq!(from_first_file(&commits).len(), 2);
+    fn starts_after_the_commit_that_adds_this_check() {
+        let commits = vec![commit("x", &["README.md"]), commit("y", &[CHECK_FILE]), commit("z", &["b"])];
+        assert_eq!(after_the_check_arrived(&commits).len(), 1);
+    }
+
+    #[test]
+    fn refuses_a_long_subject_unless_it_was_published_before() {
+        let long = format!("fix(abi): {}\n\nWhy.", "x".repeat(LONGEST_SUBJECT_CHARACTERS));
+        assert_eq!(problems(&commit(&long, &["abi/a"])).len(), 1);
+        let mut published = commit(&long, &["abi/a"]);
+        published.id = PUBLISHED_LONG_SUBJECTS[0].into();
+        assert!(problems(&published).is_empty());
     }
 }
