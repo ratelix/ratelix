@@ -9,8 +9,6 @@ use std::str::FromStr;
 
 use crate::error::CliError;
 
-const HEX_PREFIX: &str = "0x";
-
 pub fn bytes(what: &'static str, written: &str) -> Result<Vec<u8>, CliError> {
     hex::decode(written).map_err(not_hex(what))
 }
@@ -25,7 +23,7 @@ pub fn word(what: &'static str, written: &str) -> Result<Word, CliError> {
 
 /// The bytes of hex when the text starts with `0x`, and the text's own bytes otherwise.
 pub fn message(written: &str) -> Result<Vec<u8>, CliError> {
-    if written.starts_with(HEX_PREFIX) {
+    if written.starts_with(hex::PREFIX) {
         bytes("the message", written)
     } else {
         Ok(written.as_bytes().to_vec())

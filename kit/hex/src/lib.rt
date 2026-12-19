@@ -5,7 +5,8 @@
 
 #![total]
 
-const PREFIX: &str = "0x";
+/// What hex text starts with.
+pub const PREFIX: &str = "0x";
 const DIGITS: [u8; 16] = *b"0123456789abcdef";
 const NIBBLE_BASE: u8 = 16;
 const NIBBLE_BITS: u32 = 4;
