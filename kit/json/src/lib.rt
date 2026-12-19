@@ -6,6 +6,8 @@
 #![dialect(Rust)]
 
 mod parse;
+#[cfg(test)]
+mod tests;
 mod write;
 
 pub use parse::{ParseError, parse};

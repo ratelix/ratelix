@@ -1,0 +1,74 @@
+// Copyright 2026 The Ratelix Authors
+// SPDX-License-Identifier: Apache-2.0
+
+use crate::{ParseError, Value, parse};
+
+fn written(value: &Value) -> String {
+    let mut out = String::new();
+    value.write(&mut out);
+    out
+}
+
+fn round_trip(text: &str) -> String {
+    written(&parse(text).unwrap())
+}
+
+#[test]
+fn keeps_a_256_bit_number_as_its_text() {
+    let largest = "115792089237316195423570985008687907853269984665640564039457584007913129639935";
+    assert_eq!(parse(largest), Ok(Value::Number(largest.to_string())));
+}
+
+#[test]
+fn writes_what_it_reads_compactly() {
+    let text = r#" { "a" : [ 1, -0.5e+3, true, false, null ], "b" : { } , "c" : [ ] } "#;
+    assert_eq!(round_trip(text), r#"{"a":[1,-0.5e+3,true,false,null],"b":{},"c":[]}"#);
+}
+
+#[test]
+fn keeps_members_in_order_and_finds_the_first() {
+    let value = parse(r#"{"z":"1","a":"2","z":"3"}"#).unwrap();
+    assert_eq!(value.get("z").and_then(Value::as_text), Some("1"));
+    assert_eq!(value.get("a").and_then(Value::as_text), Some("2"));
+    assert_eq!(value.get("missing"), None);
+    assert_eq!(Value::Null.get("z"), None);
+}
+
+#[test]
+fn reads_escapes_and_surrogate_pairs() {
+    let value = parse(r#""\"\\\/\b\f\n\r\t\u00e9\ud83d\ude00""#).unwrap();
+    assert_eq!(value.as_text(), Some("\"\\/\u{8}\u{c}\n\r\t\u{e9}\u{1f600}"));
+}
+
+#[test]
+fn escapes_quotes_backslashes_and_control_characters() {
+    let value = Value::Text("a\"b\\c\n\u{1}é".to_string());
+    assert_eq!(written(&value), r#""a\"b\\c\n\u0001é""#);
+}
+
+#[test]
+fn refuses_what_rfc_8259_does_not_allow() {
+    assert_eq!(parse("[1,]"), Err(ParseError::Unexpected { at: 3 }));
+    assert_eq!(parse("{\"a\":1,}"), Err(ParseError::Unexpected { at: 7 }));
+    assert_eq!(parse("01"), Err(ParseError::TrailingText { at: 1 }));
+    assert_eq!(parse("1."), Err(ParseError::BadNumber { at: 0 }));
+    assert_eq!(parse("-"), Err(ParseError::BadNumber { at: 0 }));
+    assert_eq!(parse("+1"), Err(ParseError::Unexpected { at: 0 }));
+    assert_eq!(parse("'a'"), Err(ParseError::Unexpected { at: 0 }));
+    assert_eq!(parse("nul"), Err(ParseError::UnexpectedEnd));
+    assert_eq!(parse("\"a\tb\""), Err(ParseError::ControlInText { at: 2 }));
+    assert_eq!(parse(r#""\x""#), Err(ParseError::BadEscape { at: 1 }));
+    assert_eq!(parse(r#""\ud83d""#), Err(ParseError::BadEscape { at: 1 }));
+    assert_eq!(parse(r#""\ude00""#), Err(ParseError::BadEscape { at: 1 }));
+    assert_eq!(parse("1 2"), Err(ParseError::TrailingText { at: 2 }));
+    assert_eq!(parse(""), Err(ParseError::UnexpectedEnd));
+    assert_eq!(parse("[1"), Err(ParseError::UnexpectedEnd));
+}
+
+#[test]
+fn bounds_nesting() {
+    let deepest = "[".repeat(64) + &"]".repeat(64);
+    assert!(parse(&deepest).is_ok());
+    let deeper = "[".repeat(65) + &"]".repeat(65);
+    assert_eq!(parse(&deeper), Err(ParseError::TooDeep { at: 64 }));
+}
