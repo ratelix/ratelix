@@ -1,11 +1,9 @@
-#!/bin/bash
+#!/usr/bin/env bash
 # SPDX-License-Identifier: Apache-2.0
 
-# export.sh RATTLE OUTPUT CRATE...: writes one contract's words file.
-#
-# RATTLE is the `rattle/` folder of Rattle's checkout at the pinned commit, once its bootstrap has built antt and
-# `build/mounts`. Each CRATE is one line of stage0's list, "name root dependency...", a root under RATTLE written
-# `@rattle/...`. The last crate is the contract. WORK keeps every step, so a run goes on from where the last stopped.
+# export.sh RATTLE OUTPUT CRATE...: one contract's words file. RATTLE is Rattle's bootstrapped `rattle/` folder; each
+# CRATE is a line of stage0's list, "name root dependency...", roots under RATTLE written `@rattle/...`, the contract
+# last. WORK keeps every step, so a run goes on from where the last stopped.
 
 set -euo pipefail
 shopt -s inherit_errexit
