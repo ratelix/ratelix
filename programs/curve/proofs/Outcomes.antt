@@ -9,6 +9,9 @@ from std.List use List, [], ◌∷◌
 from std.Path use refl, ◌≡◌
 from Rattle.curve.specs.Model use Book, Outcome, Terms, after_buy, after_sell, graduating, seller_gets, trading
 
+abbrev pub book_of : Outcome → Book
+book_of outcome = outcome.book
+
 -- What an accepted buy, sale or claim gives.
 abbrev pub bought_outcome : Terms → Book → (paid_wei : ℕ) → Outcome
 bought_outcome terms book paid_wei =

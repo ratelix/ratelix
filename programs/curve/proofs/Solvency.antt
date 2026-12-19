@@ -14,7 +14,7 @@ from Rattle.curve.specs.Model use
     claim_fees, div_up, fee_of, graduating, gross_of, opening, sell, sell_accepted, step, token_reserve, trading,
     wei_reserve
 from Rattle.curve.crate.proofs.Rounding use div_up_covers, div_up_within
-from Rattle.curve.crate.proofs.Outcomes use accepted_as, bought_outcome, claimed_outcome, sold_outcome
+from Rattle.curve.crate.proofs.Outcomes use accepted_as, book_of, bought_outcome, claimed_outcome, sold_outcome
 from Rattle.curve.crate.proofs.Goals use solvent
 
 -- The product of the reserves never falls below where it started, and no more is sold than is for sale.
@@ -95,9 +95,6 @@ sold_kept terms book tokens_in min_wei balanced accepted =
       ap (λ (reserve : ℕ). reserve * token_reserve terms after_book) wei_after
       ∙ ap (λ (reserve : ℕ). left * reserve) tokens_after in
     (omega (held, sold_within), omega (product, covered, product_after, mul_comm left (tokens + tokens_in)))
-
-abbrev book_of : Outcome → Book
-book_of outcome = outcome.book
 
 -- A buy that graduates closes the curve; one that does not leaves it kept.
 bought_balanced : (terms : Terms) (book : Book) (paid_wei : ℕ) (graduates : Bool)
