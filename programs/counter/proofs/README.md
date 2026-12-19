@@ -24,10 +24,10 @@ Three things stand in the way.
    `Stored`'s word, and `word_of_bytes bytes ≡ number_of bytes`, which says that `spec/evm`'s big-endian reader
    and Rattle's `of_big_endian`, which `library/abi` uses, agree.
 
-The statement is also weaker than its sentence: it says nothing of slots other than 0, though the sentence says every
-other slot is left alone. A twin that writes slot 1 as well would still prove.
+The statement says, as its sentence does, that every `sstore` writes slot 0 (`writes_only`).
 
 ## Twins
 
-`../twins/CountsByOne.patch` stores the count twice and must fail at the second store. Applied with `git apply` from
+`../twins/CountsByOne.patch` stores the count twice and must fail at the second store. `../twins/OtherSlot.patch`
+also writes slot 1 and must fail there. Applied with `git apply` from
 the repository's root. The innocent edit beside it, which must still prove, is not written yet.

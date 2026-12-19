@@ -1,0 +1,13 @@
+increment also writes the new count to slot 1, which the contract never uses.
+The always io goal of increment must fail at that store, where CountsByOne asks that only slot 0 be written.
+
+--- a/programs/counter/src/lib.rt
++++ b/programs/counter/src/lib.rt
+@@ -78,6 +78,7 @@ fn increment() -> Result<Vec<u8>, Vec<u8>>
+         None => return Err(OVERFLOW.to_vec()),
+     };
+     count_slot().set(later);
++    Slot::<u128>::at(1).set(later);
+     let mut data = Writer::new(1);
+     data.amount(later);
+     event::emit(&[INCREMENTED], &data.finish());

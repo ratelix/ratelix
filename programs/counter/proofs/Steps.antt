@@ -2,13 +2,15 @@
 -- SPDX-License-Identifier: Apache-2.0
 
 from Prim.Native.Nat use suc, ℕ
-from RatelixBsc.Trace use received_word, sent_word
+from RatelixBsc.Trace use is_named, received_word, sent_word
 from RattleDenotation.Platform use Exchange
-from std.Bool use Bool, cond, false, true
+from native.Bool use eqb
+from std.Bool use Bool, cond, false, not, true, ◌&&◌, ◌||◌
 from std.List use List, [], append-nil, append_assoc, ◌++◌, ◌∷◌
 from std.Logic use inl, inr
-from std.Path use ap, refl, sym, ◌∙◌, ◌≡◌
-from Rattle.counter.specs.Trace use CountsByOne, count_slot, is_load_of, is_store_of, loads_of, stores_of
+from std.Path use ap, ap₂, refl, sym, ◌∙◌, ◌≡◌
+from Rattle.counter.specs.Trace use
+    CountsByOne, count_slot, is_load_of, is_store_of, loads_of, stores_of, writes_only
 
 -- The values written to a slot over two stretches of calls are those of the first, then those of the second.
 pub stores_of-append : (slot : ℕ) (earlier later : List Exchange)
@@ -48,30 +50,55 @@ loads_past slot calls call not_load =
     ∙ ap (λ (tail : List ℕ). loads_of slot calls ++ tail) nothing
     ∙ append-nil (loads_of slot calls)
 
--- While nothing is written, the promise holds.
-pub counts_unwritten : (calls : List Exchange) → stores_of count_slot calls ≡ [] → CountsByOne calls
-counts_unwritten _ unwritten = inl unwritten
+-- Whether every write among two stretches of calls is to `slot`: whether every one in each is.
+pub writes_only-append : (slot : ℕ) (earlier later : List Exchange)
+    → writes_only slot (earlier ++ later) ≡ (writes_only slot earlier && writes_only slot later)
+writes_only-append _ [] _ = refl
+writes_only-append slot (call ∷ rest) later = grind_qf (writes_only-append slot rest later)
 
--- A call that neither writes nor reads the count keeps the promise.
+-- A call that writes only `slot`, or nothing, keeps every write to `slot`.
+pub writes_only-past : (slot : ℕ) (calls : List Exchange) (call : Exchange)
+    → writes_only slot [ call ] ≡ true → writes_only slot calls ≡ true → writes_only slot (calls ++ [ call ]) ≡ true
+writes_only-past slot calls call this earlier = writes_only-append slot calls [ call ] ∙ ap₂ ◌&&◌ earlier this
+
+-- A call that is no `sstore` writes no slot.
+pub no_store : (slot : ℕ) (call : Exchange) → is_named "sstore" call ≡ false
+    → (is_store_of slot call ≡ false) × (writes_only slot [ call ] ≡ true)
+no_store slot call not_sstore =
+    (ap (λ (named : Bool). named && eqb (sent_word call 0) slot) not_sstore,
+      ap (λ (named : Bool). (not named || eqb (sent_word call 0) slot) && true) not_sstore)
+
+-- While nothing is written, the promise holds.
+pub counts_unwritten : (calls : List Exchange)
+    → writes_only count_slot calls ≡ true → stores_of count_slot calls ≡ [] → CountsByOne calls
+counts_unwritten _ only unwritten = (only, inl unwritten)
+
+-- A call that neither writes a slot nor reads the count keeps the promise.
 pub counts_past_other : (calls : List Exchange) (call : Exchange)
-    → is_store_of count_slot call ≡ false → is_load_of count_slot call ≡ false
+    → is_named "sstore" call ≡ false → is_load_of count_slot call ≡ false
     → CountsByOne calls → CountsByOne (calls ++ [ call ])
-counts_past_other calls call not_store _ (inl unwritten) =
-    inl (stores_past count_slot calls call not_store ∙ unwritten)
-counts_past_other calls call not_store not_load (inr (before, loaded, stored)) =
-    inr (before,
-      loads_past count_slot calls call not_load ∙ loaded,
-      stores_past count_slot calls call not_store ∙ stored)
+counts_past_other calls call not_sstore _ (only, inl unwritten) =
+    let quiet = no_store count_slot call not_sstore in
+    (writes_only-past count_slot calls call quiet.1 only, inl (stores_past count_slot calls call quiet.0 ∙ unwritten))
+counts_past_other calls call not_sstore not_load (only, inr (before, loaded, stored)) =
+    let quiet = no_store count_slot call not_sstore in
+    (writes_only-past count_slot calls call quiet.1 only,
+      inr (before,
+        loads_past count_slot calls call not_load ∙ loaded,
+        stores_past count_slot calls call quiet.0 ∙ stored))
 
 -- Writing one more than the one value read, where nothing was written yet, keeps the promise.
 pub counts_past_store : (calls : List Exchange) (call : Exchange) (before : ℕ)
+    → writes_only count_slot calls ≡ true
     → loads_of count_slot calls ≡ [ before ] → stores_of count_slot calls ≡ []
     → is_store_of count_slot call ≡ true → is_load_of count_slot call ≡ false
     → sent_word call 1 ≡ suc before → CountsByOne (calls ++ [ call ])
-counts_past_store calls call before loaded unwritten is_store not_load written =
+counts_past_store calls call before only loaded unwritten is_store not_load written =
+    let to_count : writes_only count_slot [ call ] ≡ true = grind_qf (is_store) in
     let stored : stores_of count_slot (calls ++ [ call ]) ≡ [ suc before ] =
       stores_of-append count_slot calls [ call ]
       ∙ ap (λ (earlier : List ℕ). earlier ++ stores_of count_slot [ call ]) unwritten
       ∙ ap (λ (test : Bool). cond test [ sent_word call 1 ] [] ++ []) is_store
       ∙ ap (λ (value : ℕ). [ value ]) written in
-    inr (before, loads_past count_slot calls call not_load ∙ loaded, stored)
+    (writes_only-past count_slot calls call to_count only,
+      inr (before, loads_past count_slot calls call not_load ∙ loaded, stored))

@@ -7,7 +7,7 @@ from Prim.Native.Nat use suc, ℕ
 from RatelixBsc.Trace use is_named, received_word, sent_word
 from RattleDenotation.Platform use Exchange
 from native.Bool use eqb
-from std.Bool use Bool, cond, ◌&&◌
+from std.Bool use Bool, cond, not, true, ◌&&◌, ◌||◌
 from std.List use List, [], ◌++◌, ◌∷◌
 from std.Logic use ◌⊎◌
 from std.Path use ◌≡◌
@@ -37,10 +37,17 @@ abbrev pub loads_of : ℕ → List Exchange → List ℕ
 loads_of _ [] = []
 loads_of slot (call ∷ rest) = cond (is_load_of slot call) [ received_word call 0 ] [] ++ loads_of slot rest
 
+-- Whether every `sstore` among the calls writes `slot`.
+abbrev pub writes_only : ℕ → List Exchange → Bool
+writes_only _ [] = true
+writes_only slot (call ∷ rest) =
+    (not (is_named "sstore" call) || eqb (sent_word call 0) slot) && writes_only slot rest
+
 -- Promise: the stored count goes up by exactly one per increment.
 -- In one call to the contract, the count is never written, or it is written once, to one more than the single
 -- value read from it before. Every other slot is left alone (the contract has no other slot).
 abbrev pub CountsByOne : List Exchange → Type 0
 CountsByOne calls =
-    (stores_of count_slot calls ≡ [])
-    ⊎ ((before : ℕ) × (loads_of count_slot calls ≡ [ before ]) × (stores_of count_slot calls ≡ [ suc before ]))
+    (writes_only count_slot calls ≡ true)
+    × ((stores_of count_slot calls ≡ [])
+      ⊎ ((before : ℕ) × (loads_of count_slot calls ≡ [ before ]) × (stores_of count_slot calls ≡ [ suc before ])))

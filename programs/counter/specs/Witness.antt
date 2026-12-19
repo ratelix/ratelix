@@ -35,4 +35,4 @@ store_42 = record {
 }
 
 pub one_increment : CountsByOne [ load_41, store_42 ]
-one_increment = inr (41, refl, refl)
+one_increment = (refl, inr (41, refl, refl))

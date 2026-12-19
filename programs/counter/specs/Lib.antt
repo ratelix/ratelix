@@ -4,4 +4,4 @@
 pub mod Trace
 pub mod Witness
 pub from RatelixBsc.Trace use Own
-pub from Rattle.counter.specs.Trace use CountsByOne, count_slot, largest, loads_of, stores_of
+pub from Rattle.counter.specs.Trace use CountsByOne, count_slot, largest, loads_of, stores_of, writes_only
