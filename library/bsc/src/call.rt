@@ -27,7 +27,8 @@ pub fn call(to: Address, value: u128, input: &[u8]) -> Result<Vec<u8>, Vec<u8>>
     answer(succeeded, raw::return_data())
 }
 
-/// Calls `to` with `input` where nothing may change state. `Ok` holds what it returned, and `Err` what it reverted with.
+/// Calls `to` with `input` where nothing may change state. `Ok` holds what it returned, and `Err` what it reverted
+/// with.
 #[partial]
 #[unconfined]
 pub fn static_call(to: Address, input: &[u8]) -> Result<Vec<u8>, Vec<u8>>

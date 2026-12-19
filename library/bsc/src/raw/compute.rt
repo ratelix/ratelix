@@ -2,7 +2,7 @@
 
 //! Keccak-256 and 256-bit arithmetic, which the EVM computes in one instruction each.
 
-use abi::Word;
+use abi::{WORD_BYTES, Word};
 
 /// The Keccak-256 hash of `data`.
 #[partial]
@@ -12,7 +12,7 @@ pub fn keccak(data: &[u8]) -> Word
     panics_only_if { ⊥ }
     spec { λ run. limited_to (λ _ _. call_named "keccak" ∪ call_named "exit") this-clauses run }
 {
-    let mut out = [0u8; 32];
+    let mut out = [0u8; WORD_BYTES];
     // Safety: `data` is valid for its length, `out` for 32 bytes, and the call writes only `out`.
     let status = unsafe { super::table::keccak(data.as_ptr(), data.len(), &raw mut out) };
     super::stop::unless_zero(status);
@@ -29,9 +29,11 @@ pub fn u256(op: usize, a: &Word, b: &Word, c: &Word) -> (Word, bool)
     panics_only_if { ⊥ }
     spec { λ run. limited_to (λ _ _ _ _ _. call_named "u256" ∪ call_named "exit") this-clauses run }
 {
-    let mut out = [0u8; 32];
+    let mut out = [0u8; WORD_BYTES];
     // Safety: every pointer is to a 32-byte array that lives across the call, and the call writes only `out`.
-    let flag = unsafe { super::table::u256(op, a as *const Word, b as *const Word, c as *const Word, &raw mut out) };
+    let flag = unsafe {
+        super::table::u256(op, a as *const Word, b as *const Word, c as *const Word, &raw mut out)
+    };
     super::stop::if_negative(flag);
     (out, flag == 1)
 }

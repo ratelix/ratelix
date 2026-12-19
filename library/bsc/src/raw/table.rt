@@ -1,28 +1,29 @@
 // SPDX-License-Identifier: Apache-2.0
 
-//! The call table: one declaration for each system call a contract may make, with its arguments in the table's order.
-//! Words are 32 bytes, most significant first; addresses are 20 bytes. Every call returns an `isize`,
-//! and any of them may answer -1 and fill nothing.
+//! The call table: one declaration for each system call a contract may make, its arguments in the table's order.
+//! Any call may answer -1 and fill nothing.
+
+use abi::{ADDRESS_BYTES, Word};
 
 #[system_call = "sload"]
-pub unsafe fn sload(key: *const [u8; 32], out: *mut [u8; 32]) -> isize;
+pub unsafe fn sload(key: *const Word, out: *mut Word) -> isize;
 
 #[system_call = "sstore"]
-pub unsafe fn sstore(key: *const [u8; 32], value: *const [u8; 32]) -> isize;
+pub unsafe fn sstore(key: *const Word, value: *const Word) -> isize;
 
 #[system_call = "tload"]
-pub unsafe fn tload(key: *const [u8; 32], out: *mut [u8; 32]) -> isize;
+pub unsafe fn tload(key: *const Word, out: *mut Word) -> isize;
 
 #[system_call = "tstore"]
-pub unsafe fn tstore(key: *const [u8; 32], value: *const [u8; 32]) -> isize;
+pub unsafe fn tstore(key: *const Word, value: *const Word) -> isize;
 
 #[system_call = "log"]
-pub unsafe fn log(topics: *const [u8; 32], topic_count: usize, data: *const u8, data_size: usize) -> isize;
+pub unsafe fn log(topics: *const Word, topic_count: usize, data: *const u8, data_size: usize) -> isize;
 
 #[system_call = "call"]
 pub unsafe fn call(
-    to: *const [u8; 20],
-    value: *const [u8; 32],
+    to: *const [u8; ADDRESS_BYTES],
+    value: *const Word,
     input: *const u8,
     input_size: usize,
     out: *mut u8,
@@ -30,7 +31,13 @@ pub unsafe fn call(
 ) -> isize;
 
 #[system_call = "staticcall"]
-pub unsafe fn staticcall(to: *const [u8; 20], input: *const u8, input_size: usize, out: *mut u8, out_size: usize) -> isize;
+pub unsafe fn staticcall(
+    to: *const [u8; ADDRESS_BYTES],
+    input: *const u8,
+    input_size: usize,
+    out: *mut u8,
+    out_size: usize,
+) -> isize;
 
 #[system_call = "returndatasize"]
 pub unsafe fn returndatasize() -> isize;
@@ -40,30 +47,30 @@ pub unsafe fn returndatacopy(out: *mut u8, offset: usize, size: usize) -> isize;
 
 #[system_call = "create2"]
 pub unsafe fn create2(
-    value: *const [u8; 32],
-    salt: *const [u8; 32],
+    value: *const Word,
+    salt: *const Word,
     code: *const u8,
     code_size: usize,
-    out: *mut [u8; 20],
+    out: *mut [u8; ADDRESS_BYTES],
 ) -> isize;
 
 #[system_call = "balance"]
-pub unsafe fn balance(who: *const [u8; 20], out: *mut [u8; 32]) -> isize;
+pub unsafe fn balance(who: *const [u8; ADDRESS_BYTES], out: *mut Word) -> isize;
 
 #[system_call = "selfbalance"]
-pub unsafe fn selfbalance(out: *mut [u8; 32]) -> isize;
+pub unsafe fn selfbalance(out: *mut Word) -> isize;
 
 #[system_call = "keccak"]
-pub unsafe fn keccak(data: *const u8, data_size: usize, out: *mut [u8; 32]) -> isize;
+pub unsafe fn keccak(data: *const u8, data_size: usize, out: *mut Word) -> isize;
 
 #[system_call = "caller"]
-pub unsafe fn caller(out: *mut [u8; 20]) -> isize;
+pub unsafe fn caller(out: *mut [u8; ADDRESS_BYTES]) -> isize;
 
 #[system_call = "address"]
-pub unsafe fn address(out: *mut [u8; 20]) -> isize;
+pub unsafe fn address(out: *mut [u8; ADDRESS_BYTES]) -> isize;
 
 #[system_call = "callvalue"]
-pub unsafe fn callvalue(out: *mut [u8; 32]) -> isize;
+pub unsafe fn callvalue(out: *mut Word) -> isize;
 
 #[system_call = "timestamp"]
 pub unsafe fn timestamp() -> isize;
@@ -80,10 +87,10 @@ pub unsafe fn gas() -> isize;
 #[system_call = "u256"]
 pub unsafe fn u256(
     op: usize,
-    a: *const [u8; 32],
-    b: *const [u8; 32],
-    c: *const [u8; 32],
-    out: *mut [u8; 32],
+    a: *const Word,
+    b: *const Word,
+    c: *const Word,
+    out: *mut Word,
 ) -> isize;
 
 #[system_call = "output"]

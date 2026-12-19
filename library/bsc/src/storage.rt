@@ -4,7 +4,7 @@
 //! the value for `key` at `keccak(key's word ++ the map's slot)`, and a `PairMap` nests that, as Solidity lays out
 //! `mapping`s, so tools that read Solidity's layout read ours.
 
-use abi::{Address, U256, Word};
+use abi::{Address, U256, WORD_BYTES, Word, word_of_bool};
 use core::marker::{Model, PhantomData};
 use crate::raw;
 
@@ -57,11 +57,7 @@ impl StorageValue for u128 {
     }
 
     fn from_word(word: Word) -> u128 {
-        let mut low = [0u8; 16];
-        for i in 0..16 {
-            low[i] = word[16 + i];
-        }
-        u128::from_be_bytes(low)
+        U256::from_word(word).low_u128()
     }
 }
 
@@ -70,15 +66,11 @@ impl StorageValue for bool {
     ghost decode = { λ word. not (eqb (specs.abi.number_of word) 0) };
 
     fn to_word(self) -> Word {
-        let mut word = [0u8; 32];
-        if self {
-            word[31] = 1;
-        }
-        word
+        word_of_bool(self)
     }
 
     fn from_word(word: Word) -> bool {
-        word != [0u8; 32]
+        word != word_of_bool(false)
     }
 }
 
@@ -113,7 +105,7 @@ impl<T: StorageValue> Slot<T> {
     pub fn at(number: u64) -> Slot<T>
         ensures { result ≡ specs.abi.word_of number }
     {
-        Slot { key: number_word(number), kind: PhantomData }
+        Slot { key: slot_key(number), kind: PhantomData }
     }
 
     /// Its value; the type's zero if it was never set.
@@ -158,7 +150,7 @@ impl<K: StorageValue, V: StorageValue> Map<K, V> {
     pub fn at(number: u64) -> Map<K, V>
         ensures { result ≡ specs.abi.word_of number }
     {
-        Map { slot: number_word(number), kinds: PhantomData }
+        Map { slot: slot_key(number), kinds: PhantomData }
     }
 
     /// The storage key of `key`'s value.
@@ -167,7 +159,8 @@ impl<K: StorageValue, V: StorageValue> Map<K, V> {
     pub fn key_of(&self, key: K) -> Word
         ensures { specs.Hashed (K-StorageValue.encode key ++ self.now) result }
         ensures apart {
-            (other : K) → (place : List ℕ) → specs.Hashed (K-StorageValue.encode other ++ self.now) place → place ≡ result
+            (other : K) → (place : List ℕ) → specs.Hashed (K-StorageValue.encode other ++ self.now) place
+            → place ≡ result
             → (K-StorageValue.encode other ≡ K-StorageValue.encode key)
             ⊎ specs.Collide (K-StorageValue.encode other ++ self.now) (K-StorageValue.encode key ++ self.now)
         }
@@ -186,7 +179,9 @@ impl<K: StorageValue, V: StorageValue> Map<K, V> {
             × specs.Loaded place V-StorageValue.decode result
         }
         panics_only_if { ⊥ }
-        spec { λ run. limited_to (λ _ _ _. call_named "keccak" ∪ call_named "sload" ∪ call_named "exit") this-clauses run }
+        spec {
+            λ run. limited_to (λ _ _ _. call_named "keccak" ∪ call_named "sload" ∪ call_named "exit") this-clauses run
+        }
     {
         V::from_word(raw::sload(&self.key_of(key)))
     }
@@ -200,14 +195,18 @@ impl<K: StorageValue, V: StorageValue> Map<K, V> {
             × specs.Stored place (V-StorageValue.encode value)
         }
         panics_only_if { ⊥ }
-        spec { λ run. limited_to (λ _ _ _ _. call_named "keccak" ∪ call_named "sstore" ∪ call_named "exit") this-clauses run }
+        spec {
+            λ run. limited_to
+                (λ _ _ _ _. call_named "keccak" ∪ call_named "sstore" ∪ call_named "exit")
+                this-clauses run
+        }
     {
         raw::sstore(&self.key_of(key), &value.to_word());
     }
 }
 
-/// A value of type `V` for every pair of keys, as Solidity's `mapping(K1 => mapping(K2 => V))`. As with `Map`, pairs are
-/// told apart only while no two hashed inputs collide.
+/// A value of type `V` for every pair of keys, as Solidity's `mapping(K1 => mapping(K2 => V))`. As with `Map`,
+/// pairs are told apart only while no two hashed inputs collide.
 #[derive(Clone, Copy)]
 pub struct PairMap<K1: StorageValue, K2: StorageValue, V: StorageValue> {
     slot: Word,
@@ -225,7 +224,7 @@ impl<K1: StorageValue, K2: StorageValue, V: StorageValue> PairMap<K1, K2, V> {
     pub fn at(number: u64) -> PairMap<K1, K2, V>
         ensures { result ≡ specs.abi.word_of number }
     {
-        PairMap { slot: number_word(number), kinds: PhantomData }
+        PairMap { slot: slot_key(number), kinds: PhantomData }
     }
 
     /// The storage key of the value for `first` and `second`.
@@ -245,11 +244,14 @@ impl<K1: StorageValue, K2: StorageValue, V: StorageValue> PairMap<K1, K2, V> {
     #[unconfined]
     pub fn get(&self, first: K1, second: K2) -> V
         ensures {
-            (place : List ℕ) × specs.PairPlace self.now (K1-StorageValue.encode first) (K2-StorageValue.encode second) place
+            (place : List ℕ)
+            × specs.PairPlace self.now (K1-StorageValue.encode first) (K2-StorageValue.encode second) place
             × specs.Loaded place V-StorageValue.decode result
         }
         panics_only_if { ⊥ }
-        spec { λ run. limited_to (λ _ _ _ _. call_named "keccak" ∪ call_named "sload" ∪ call_named "exit") this-clauses run }
+        spec {
+            λ run. limited_to (λ _ _ _ _. call_named "keccak" ∪ call_named "sload" ∪ call_named "exit") this-clauses run
+        }
     {
         V::from_word(raw::sload(&self.key_of(first, second)))
     }
@@ -259,31 +261,37 @@ impl<K1: StorageValue, K2: StorageValue, V: StorageValue> PairMap<K1, K2, V> {
     #[unconfined]
     pub fn set(&self, first: K1, second: K2, value: V)
         ensures {
-            (place : List ℕ) × specs.PairPlace self.now (K1-StorageValue.encode first) (K2-StorageValue.encode second) place
+            (place : List ℕ)
+            × specs.PairPlace self.now (K1-StorageValue.encode first) (K2-StorageValue.encode second) place
             × specs.Stored place (V-StorageValue.encode value)
         }
         panics_only_if { ⊥ }
-        spec { λ run. limited_to (λ _ _ _ _ _. call_named "keccak" ∪ call_named "sstore" ∪ call_named "exit") this-clauses run }
+        spec {
+            λ run. limited_to
+                (λ _ _ _ _ _. call_named "keccak" ∪ call_named "sstore" ∪ call_named "exit")
+                this-clauses run
+        }
     {
         raw::sstore(&self.key_of(first, second), &value.to_word());
     }
 }
 
+/// The key of storage slot `number`: the number's word.
 #[total]
-fn number_word(number: u64) -> Word
+pub(crate) fn slot_key(number: u64) -> Word
     ensures { result ≡ specs.abi.word_of number }
 {
     U256::from_u128(number as u128).to_word()
 }
 
 #[total]
-fn joined(first: &Word, second: &Word) -> [u8; 64]
+fn joined(first: &Word, second: &Word) -> [u8; 2 * WORD_BYTES]
     ensures { result ≡ first.now ++ second.now }
 {
-    let mut data = [0u8; 64];
-    for i in 0..32 {
+    let mut data = [0u8; 2 * WORD_BYTES];
+    for i in 0..WORD_BYTES {
         data[i] = first[i];
-        data[32 + i] = second[i];
+        data[WORD_BYTES + i] = second[i];
     }
     data
 }

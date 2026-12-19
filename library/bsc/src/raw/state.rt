@@ -2,7 +2,7 @@
 
 //! Storage, which lasts, and transient storage, which the chain clears at the end of each transaction.
 
-use abi::Word;
+use abi::{WORD_BYTES, Word};
 
 /// The word stored under `key`; 0 if nothing was.
 #[partial]
@@ -12,7 +12,7 @@ pub fn sload(key: &Word) -> Word
     panics_only_if { ⊥ }
     spec { λ run. limited_to (λ _ _. call_named "sload" ∪ call_named "exit") this-clauses run }
 {
-    let mut out = [0u8; 32];
+    let mut out = [0u8; WORD_BYTES];
     // Safety: both pointers are to 32-byte arrays that live across the call, and the call writes only `out`.
     let status = unsafe { super::table::sload(key as *const Word, &raw mut out) };
     super::stop::unless_zero(status);
@@ -40,7 +40,7 @@ pub fn tload(key: &Word) -> Word
     panics_only_if { ⊥ }
     spec { λ run. limited_to (λ _ _. call_named "tload" ∪ call_named "exit") this-clauses run }
 {
-    let mut out = [0u8; 32];
+    let mut out = [0u8; WORD_BYTES];
     // Safety: both pointers are to 32-byte arrays that live across the call, and the call writes only `out`.
     let status = unsafe { super::table::tload(key as *const Word, &raw mut out) };
     super::stop::unless_zero(status);

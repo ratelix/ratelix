@@ -1,0 +1,22 @@
+-- SPDX-License-Identifier: Apache-2.0
+
+-- Where the BEP-20 core keeps its supply, balances and allowances: Solidity's slots 0, 1 and 2.
+
+from RattleGenerated.Prelude use List, ℕ, ◌++◌
+from Rattle.abi.specs use address_word, word_of
+from Rattle.bsc.specs.Calls use Hashed, PairPlace
+from native.List use replicate
+
+abbrev pub zero_address : List ℕ
+zero_address = replicate 20 0
+
+abbrev pub supply_key : List ℕ
+supply_key = word_of 0
+
+-- `place` is where `who`'s balance is stored.
+abbrev pub BalancePlace : (who place : List ℕ) → Type 0
+BalancePlace who place = Hashed (address_word who ++ word_of 1) place
+
+-- `place` is where the tokens `spender` may move from `owner` are stored.
+abbrev pub AllowancePlace : (owner spender place : List ℕ) → Type 0
+AllowancePlace owner spender place = PairPlace (word_of 2) (address_word owner) (address_word spender) place

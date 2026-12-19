@@ -5,12 +5,15 @@
 use abi::{Address, Word};
 use alloc::vec::Vec;
 
+const NO_BYTES: usize = 0;
+
 /// Calls `to` with `value` wei and `input`, and says whether it succeeded; an answer of -1 counts as failure.
 #[partial]
 #[unconfined]
 pub fn call(to: Address, value: &Word, input: &[u8]) -> bool
     ensures {
-        specs.Made (specs.request "call" [ length input.now, 0 ] [ to, value.now, input.now ]) [ [] ] (specs.flag result)
+        specs.Made
+            (specs.request "call" [ length input.now, 0 ] [ to, value.now, input.now ]) [ [] ] (specs.flag result)
     }
     panics_only_if { ⊥ }
     spec { λ run. limited_to (λ _ _ _ _. call_named "call") this-clauses run }
@@ -18,7 +21,14 @@ pub fn call(to: Address, value: &Word, input: &[u8]) -> bool
     let account = to.to_bytes();
     // Safety: each pointer covers its stated size and lives across the call; an output of size 0 is never written.
     let status = unsafe {
-        super::table::call(&raw const account, value as *const Word, input.as_ptr(), input.len(), 0 as *mut u8, 0)
+        super::table::call(
+            &raw const account,
+            value as *const Word,
+            input.as_ptr(),
+            input.len(),
+            0 as *mut u8,
+            NO_BYTES,
+        )
     };
     status == 1
 }
@@ -27,14 +37,16 @@ pub fn call(to: Address, value: &Word, input: &[u8]) -> bool
 #[partial]
 #[unconfined]
 pub fn static_call(to: Address, input: &[u8]) -> bool
-    ensures { specs.Made (specs.request "staticcall" [ length input.now, 0 ] [ to, input.now ]) [ [] ] (specs.flag result) }
+    ensures {
+        specs.Made (specs.request "staticcall" [ length input.now, 0 ] [ to, input.now ]) [ [] ] (specs.flag result)
+    }
     panics_only_if { ⊥ }
     spec { λ run. limited_to (λ _ _ _. call_named "staticcall") this-clauses run }
 {
     let account = to.to_bytes();
     // Safety: each pointer covers its stated size and lives across the call; an output of size 0 is never written.
     let status = unsafe {
-        super::table::staticcall(&raw const account, input.as_ptr(), input.len(), 0 as *mut u8, 0)
+        super::table::staticcall(&raw const account, input.as_ptr(), input.len(), 0 as *mut u8, NO_BYTES)
     };
     status == 1
 }
@@ -45,7 +57,10 @@ pub fn static_call(to: Address, input: &[u8]) -> bool
 pub fn return_data() -> Vec<u8>
     ensures { specs.ReadBack result }
     panics_only_if { ⊥ }
-    spec { λ run. limited_to (λ _. call_named "returndatasize" ∪ call_named "returndatacopy" ∪ call_named "exit") this-clauses run }
+    spec {
+        λ run. limited_to
+            (λ _. call_named "returndatasize" ∪ call_named "returndatacopy" ∪ call_named "exit") this-clauses run
+    }
 {
     // Safety: the call takes no pointer.
     let answer = unsafe { super::table::returndatasize() };
@@ -64,7 +79,8 @@ pub fn return_data() -> Vec<u8>
 pub fn log(topics: &[Word], data: &[u8])
     requires { length topics.now ≤ 4 }
     ensures {
-        specs.Answered (specs.request "log" [ length topics.now, length data.now ] [ specs.joined topics.now, data.now ]) []
+        specs.Answered
+            (specs.request "log" [ length topics.now, length data.now ] [ specs.joined topics.now, data.now ]) []
     }
     panics_only_if { ⊥ }
     spec { λ run. limited_to (λ _ _ _. call_named "log" ∪ call_named "exit") this-clauses run }
