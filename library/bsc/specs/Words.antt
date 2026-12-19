@@ -1,0 +1,43 @@
+-- SPDX-License-Identifier: Apache-2.0
+
+-- The model's big-endian reader and the ABI's words agree.
+
+from Prim.Native.Nat use suc, zero, ℕ, ◌%◌, ◌*◌, ◌+◌, ◌/◌, ◌<◌, ◌^◌
+from Rattle.abi.specs use number_of, word_of
+from Rattle.core.specs.Numbers.Bits use big_endian, of_big_endian
+from RatelixEvm.ByteOrder use from_big_endian-cons, word_of_bytes-word_to_bytes
+from RatelixEvm.Bytes use byte_modulus, to_big_endian
+from RatelixEvm.Words use word_modulus, word_of_bytes
+from native.List use length
+from native.Nat use mul_comm, pow-add, pow-succ'
+from std.List use List, [], ◌∷◌
+from std.Path use ap, ap₂, refl, sym, ◌∙◌, ◌≡◌
+
+-- The model reads any bytes as the ABI does.
+pub word_of_bytes-number_of : (bytes : List ℕ) → word_of_bytes bytes ≡ number_of bytes
+word_of_bytes-number_of [] = refl
+word_of_bytes-number_of (byte ∷ rest) =
+    from_big_endian-cons byte rest
+    ∙ ap (λ (tail : ℕ). byte * byte_modulus ^ length rest + tail) (word_of_bytes-number_of rest)
+
+byte_place : (count : ℕ) → 2 ^ (8 * count) ≡ byte_modulus ^ count
+byte_place zero = refl
+byte_place (suc count) =
+    let wider : 8 * suc count ≡ 8 * count + 8 = omega only in
+    ap (λ (bits : ℕ). 2 ^ bits) wider
+    ∙ pow-add 2 (8 * count) 8
+    ∙ ap (λ (place : ℕ). place * 2 ^ 8) (byte_place count)
+    ∙ mul_comm (byte_modulus ^ count) (2 ^ 8)
+    ∙ sym (pow-succ' byte_modulus count)
+
+-- The ABI's bytes of a number are the model's.
+pub big_endian-to_big_endian : (count n : ℕ) → big_endian count n ≡ to_big_endian count n
+big_endian-to_big_endian zero _ = refl
+big_endian-to_big_endian (suc count) n =
+    ap₂ (λ (place : ℕ) (rest : List ℕ). n / place % byte_modulus ∷ rest)
+      (byte_place count) (big_endian-to_big_endian count n)
+
+-- A number a word holds reads back from the ABI's word of it.
+pub word_of_bytes-word_of : (n : ℕ) → n < word_modulus → word_of_bytes (word_of n) ≡ n
+word_of_bytes-word_of n fits =
+    ap word_of_bytes (big_endian-to_big_endian 32 n) ∙ word_of_bytes-word_to_bytes n fits
