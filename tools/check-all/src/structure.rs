@@ -193,7 +193,7 @@ mod tests {
     #[test]
     fn refuses_a_folder_the_row_does_not_name() {
         assert!(refusal(&table(), "spec/bsc", &Use::Ours("programs/counter".into())).is_some());
-        assert!(refusal(&table(), "spec/bsc", &Use::Rattle("antt/port/seplogic".into())).is_some());
+        assert!(refusal(&table(), "spec/bsc", &Use::Rattle("rattle/library/std".into())).is_some());
     }
 
     #[test]
@@ -206,6 +206,27 @@ mod tests {
     fn refuses_a_path_outside_and_a_foreign_module() {
         assert!(refusal(&table(), "spec", &Use::Outside("/x".into())).is_some());
         assert!(refusal(&table(), "spec", &Use::Foreign("@other//x".into())).is_some());
+    }
+
+    #[test]
+    fn the_design_page_allows_what_the_code_uses() {
+        let design = Table::parse(include_str!("../../../docs/design.md")).unwrap();
+        for (folder, rattle) in [
+            ("spec/bsc", "antt/lib/native"),
+            ("spec/bsc", "antt/port/seplogic"),
+            ("spec/bsc", "rattle/logic/semantics/language"),
+            ("spec/evm", "antt/lib"),
+            ("compiler/select", "rattle/library/std"),
+            ("kit/rpc", "rattle/library/std"),
+            ("library/abi", "rattle/library/alloc"),
+            ("library/bsc", "rattle/library/core"),
+            ("programs/token", "rattle/library/alloc"),
+        ] {
+            assert_eq!(refusal(&design, folder, &Use::Rattle(rattle.into())), None, "{folder} using {rattle}");
+        }
+        assert_eq!(refusal(&design, "programs/token", &Use::Ours("spec".into())), None);
+        assert!(refusal(&design, "programs/token", &Use::Rattle("rattle/library/std".into())).is_some());
+        assert!(refusal(&design, "library/abi", &Use::Rattle("rattle/library/std".into())).is_some());
     }
 
     #[test]

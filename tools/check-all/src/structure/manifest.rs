@@ -6,6 +6,7 @@ const RATTLE_CHECKOUT: &str = "toolchain/rattle/";
 const RATTLE_MODULE: &str = "@rattle//";
 const RATTLE_MODULE_FOLDER: &str = "rattle/";
 const OUR_LABEL: &str = "//";
+const LOGIC_ATTRIBUTE: &str = "logic";
 
 /// One thing a manifest uses.
 #[derive(Debug, PartialEq, Eq)]
@@ -28,9 +29,13 @@ pub fn antt_project(folder: &str, text: &str) -> Result<Vec<Use>, JsonError> {
     Ok(paths.map(|path| resolve(folder, path)).collect())
 }
 
-/// The dependencies that the `deps` lists of a Bazel build file name.
+/// The dependencies that the `deps` lists and `logic` labels of a Bazel build file name.
 pub fn bazel_build(folder: &str, text: &str) -> Vec<Use> {
-    deps_lists(text).flat_map(quoted_strings).map(|label| bazel_label(folder, label)).collect()
+    deps_lists(text)
+        .flat_map(quoted_strings)
+        .chain(attribute_labels(text, LOGIC_ATTRIBUTE))
+        .map(|label| bazel_label(folder, label))
+        .collect()
 }
 
 /// The paths of a Cargo manifest's path dependencies, patches and workspace members.
@@ -63,6 +68,16 @@ fn deps_lists(text: &str) -> impl Iterator<Item = &str> {
     text.match_indices("deps").filter_map(move |(start, _)| {
         let rest = text[start + "deps".len()..].trim_start().strip_prefix('=')?.trim_start().strip_prefix('[')?;
         rest.split_once(']').map(|(list, _)| list)
+    })
+}
+
+fn attribute_labels<'a>(text: &'a str, attribute: &'static str) -> impl Iterator<Item = &'a str> {
+    text.match_indices(attribute).filter_map(move |(start, _)| {
+        if text[..start].chars().next_back().is_some_and(|c| c.is_alphanumeric() || c == '_') {
+            return None;
+        }
+        let rest = text[start + attribute.len()..].trim_start().strip_prefix('=')?.trim_start().strip_prefix('"')?;
+        rest.split_once('"').map(|(label, _)| label)
     })
 }
 
@@ -136,6 +151,12 @@ mod tests {
                 Use::Foreign("@other//x".into()),
             ]
         );
+    }
+
+    #[test]
+    fn reads_the_logic_a_build_file_names() {
+        let text = "load(\"@rattle//bazel:proofs.bzl\", \"rattle_logic\")\nrattle_logic(name = \"logic\")\nrattle_library(\n    name = \"c\",\n    logic = \"//spec:logic\",\n    proof_logic = \"//x\",\n)\n";
+        assert_eq!(bazel_build("programs/c", text), vec![Use::Ours("spec".into())]);
     }
 
     #[test]
