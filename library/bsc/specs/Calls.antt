@@ -39,6 +39,11 @@ ReadBack data =
 abbrev pub Hashed : (data out : List ℕ) → Type 0
 Hashed data out = Answered (request "keccak" [ length data ] [ data ]) [ out ]
 
+-- Two different inputs gave the same hash. Keccak is a parameter of the model, so a promise that tells hashed keys
+-- apart holds only when no two of them collide.
+abbrev pub Collide : (a b : List ℕ) → Type 0
+Collide a b = ¬ (a ≡ b) × (hash : List ℕ) × Hashed a hash × Hashed b hash
+
 -- `value` is what the word stored under `key` decodes to.
 abbrev pub Loaded : {A : Type 0} → (key : List ℕ) → (decode : List ℕ → A) → A → Type 0
 Loaded key decode value = (stored : List ℕ) × Answered (request "sload" [] [ key ]) [ stored ] × (value ≡ decode stored)

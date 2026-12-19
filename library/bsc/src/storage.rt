@@ -139,7 +139,8 @@ impl<T: StorageValue> Slot<T> {
     }
 }
 
-/// A value of type `V` for every key of type `K`, each at its own key. A clause sees the map's slot.
+/// A value of type `V` for every key of type `K`. A clause sees the map's slot. Keys are told apart by their hashes,
+/// so every promise that two keys hold separate values assumes their hashes don't collide (`specs.Collide`).
 #[derive(Clone, Copy)]
 pub struct Map<K: StorageValue, V: StorageValue> {
     slot: Word,
@@ -165,6 +166,11 @@ impl<K: StorageValue, V: StorageValue> Map<K, V> {
     #[unconfined]
     pub fn key_of(&self, key: K) -> Word
         ensures { specs.Hashed (K-StorageValue.encode key ++ self.now) result }
+        ensures apart {
+            (other : K) → (place : List ℕ) → specs.Hashed (K-StorageValue.encode other ++ self.now) place → place ≡ result
+            → (K-StorageValue.encode other ≡ K-StorageValue.encode key)
+            ⊎ specs.Collide (K-StorageValue.encode other ++ self.now) (K-StorageValue.encode key ++ self.now)
+        }
         panics_only_if { ⊥ }
         spec { λ run. limited_to (λ _ _ _. call_named "keccak" ∪ call_named "exit") this-clauses run }
     {
@@ -200,7 +206,8 @@ impl<K: StorageValue, V: StorageValue> Map<K, V> {
     }
 }
 
-/// A value of type `V` for every pair of keys, as Solidity's `mapping(K1 => mapping(K2 => V))`.
+/// A value of type `V` for every pair of keys, as Solidity's `mapping(K1 => mapping(K2 => V))`. As with `Map`, pairs are
+/// told apart only while no two hashed inputs collide.
 #[derive(Clone, Copy)]
 pub struct PairMap<K1: StorageValue, K2: StorageValue, V: StorageValue> {
     slot: Word,
