@@ -7,6 +7,7 @@ rattle_binary(
     name = "rbsc",
     deps = [
         "//kit/hex",
+        "//kit/json",
         "//kit/keccak",
         "//kit/rlp",
         "//kit/rpc",

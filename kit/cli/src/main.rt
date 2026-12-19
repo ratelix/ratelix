@@ -7,6 +7,7 @@
 #![dialect(Rust)]
 
 mod arguments;
+mod card;
 mod command;
 mod decimal;
 mod error;

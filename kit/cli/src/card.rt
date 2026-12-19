@@ -1,0 +1,49 @@
+// Copyright 2026 The Ratelix Authors
+// SPDX-License-Identifier: Apache-2.0
+
+//! A program's promises from its `promises.json`: each one's status, name and plain sentence.
+
+use json::Value;
+
+use crate::error::CliError;
+use crate::files;
+
+const PROGRAMS_FOLDER: &str = "programs";
+const PROMISES_FILE: &str = "promises.json";
+const STATUSES: [&str; 2] = ["stated", "proved"];
+
+/// A program's folder name under `programs/`, checked to name no other folder.
+pub struct Program {
+    name: String,
+}
+
+impl Program {
+    pub fn parse(name: &str) -> Result<Program, CliError> {
+        let plain = !name.is_empty() && name.chars().all(|c| c.is_ascii_alphanumeric() || c == '_' || c == '-');
+        if !plain {
+            return Err(CliError::ProgramName(name.to_string()));
+        }
+        Ok(Program { name: name.to_string() })
+    }
+}
+
+/// One line per promise: its status, its name and its sentence.
+pub fn card(program: &Program) -> Result<String, CliError> {
+    let path = format!("{PROGRAMS_FOLDER}/{}/{PROMISES_FILE}", program.name);
+    let text = files::read_text(&path)?;
+    let promises = json::parse(&text).map_err(|cause| CliError::Json { path: path.clone(), cause })?;
+    let Value::List(entries) = promises else {
+        return Err(CliError::Promises { path, reason: "it is not a list" });
+    };
+    let lines: Result<Vec<String>, &'static str> = entries.iter().map(promise_line).collect();
+    lines.map(|lines| lines.join("\n")).map_err(|reason| CliError::Promises { path, reason })
+}
+
+fn promise_line(entry: &Value) -> Result<String, &'static str> {
+    let field = |name| entry.get(name).and_then(Value::as_text).ok_or("a promise lacks its id, sentence or status");
+    let status = field("status")?;
+    if !STATUSES.contains(&status) {
+        return Err("a promise's status is neither stated nor proved");
+    }
+    Ok(format!("{status:<6} {}: {}", field("id")?, field("sentence")?))
+}

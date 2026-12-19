@@ -6,6 +6,7 @@
 use abi::Address;
 
 use crate::arguments::Arguments;
+use crate::card::{self, Program};
 use crate::error::CliError;
 use crate::predict::{self, Launch};
 use crate::signature::Signature;
@@ -24,7 +25,8 @@ pub const USAGE: &str = "usage:
   rbsc tx call <to> <0x-data> --chain <56|97> --nonce <n> --gas-price <wei> --gas <g> [--value <wei>]
   rbsc send <0x-signed-transaction> --rpc <http://host:port/path>
   rbsc call <to> <0x-data> --rpc <url>
-  rbsc logs <address> --from <block> --rpc <url>";
+  rbsc logs <address> --from <block> --rpc <url>
+  rbsc card <program>";
 
 const RPC: &str = "rpc";
 const FROM: &str = "from";
@@ -43,6 +45,7 @@ pub enum Command {
     Send { signed: SignedTransaction, url: String },
     Call { to: Address, data: Vec<u8>, url: String },
     Logs { address: Address, from: u64, url: String },
+    Card(Program),
 }
 
 impl Command {
@@ -60,6 +63,7 @@ impl Command {
             ["send", signed] => parse_send(&arguments, signed),
             ["call", to, data] => parse_call(&arguments, to, data),
             ["logs", address] => parse_logs(&arguments, address),
+            ["card", program] => parse_card(&arguments, program),
             _ => Err(CliError::Usage),
         }
     }
@@ -77,6 +81,7 @@ impl Command {
             Command::Send { signed, url } => node::send(&url, &signed),
             Command::Call { to, data, url } => node::call(&url, to, &data),
             Command::Logs { address, from, url } => node::logs(&url, address, from),
+            Command::Card(program) => card::card(&program),
         }
     }
 }
@@ -153,4 +158,9 @@ fn parse_logs(arguments: &Arguments<'_>, address: &str) -> Result<Command, CliEr
         from: literal::number(FROM, arguments.required(FROM)?)?,
         url: arguments.required(RPC)?.to_string(),
     })
+}
+
+fn parse_card(arguments: &Arguments<'_>, program: &str) -> Result<Command, CliError> {
+    arguments.allow_only(&[])?;
+    Ok(Command::Card(Program::parse(program)?))
 }

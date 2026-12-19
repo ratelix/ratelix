@@ -5,6 +5,7 @@
 
 use abi::DecodeError;
 use hex::HexError;
+use json::ParseError;
 use rlp::RlpError;
 use rpc::RpcError;
 use std::fmt::{self, Display, Formatter};
@@ -29,6 +30,9 @@ pub enum CliError {
     NotText,
     NotATransaction(RlpError),
     File { path: String, cause: std::io::Error },
+    Json { path: String, cause: ParseError },
+    Promises { path: String, reason: &'static str },
+    ProgramName(String),
     Rpc(RpcError),
 }
 
@@ -72,6 +76,9 @@ impl Display for CliError {
                 write!(out, "the signed transaction is not one RLP list: {}", rlp_reason(*cause))
             }
             CliError::File { path, cause } => write!(out, "{path}: {cause}"),
+            CliError::Json { path, cause } => write!(out, "{path} is not JSON: {cause:?}"),
+            CliError::Promises { path, reason } => write!(out, "{path}: {reason}"),
+            CliError::ProgramName(name) => write!(out, "`{name}` is not a program's folder name"),
             CliError::Rpc(cause) => write!(out, "the node: {}", rpc_reason(cause)),
         }
     }

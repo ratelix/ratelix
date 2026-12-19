@@ -1,7 +1,7 @@
 // Copyright 2026 The Ratelix Authors
 // SPDX-License-Identifier: Apache-2.0
 
-//! The files commands read.
+//! The files commands read: contract code, and a program's promises.
 
 use crate::error::CliError;
 use crate::literal;
@@ -15,6 +15,10 @@ pub fn read_code(path: &str) -> Result<Vec<u8>, CliError> {
         return literal::bytes("the code file", text);
     }
     Ok(contents)
+}
+
+pub fn read_text(path: &str) -> Result<String, CliError> {
+    std::fs::read_to_string(path).map_err(|cause| file_error(path, cause))
 }
 
 fn hex_text(contents: &[u8]) -> Option<&str> {
