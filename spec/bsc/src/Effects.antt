@@ -1,0 +1,149 @@
+from Prim.Native.Nat use suc, zero, ℕ, ◌+◌
+from Prim.Native.String use String
+from RatelixBsc.Trace use
+    answered, argument_at, call_succeeded, done_result, exit_return, is_named, replies, same_name,
+    sent_at
+from RatelixEvm.Words use bytes_per_word, word_of_bytes
+from RattleDenotation.Platform use Event, Exchange, SystemRequest, requested
+from native.Bool use eqb
+from native.List use drop, get_or, take
+from std.Bool use Bool, cond, false, true, ◌&&◌
+from std.List use List, [], ◌∷◌
+
+pub record Log : Type 0 where
+  pub topics : List (List ℕ)
+  pub data_bytes : List ℕ
+
+pub record ContractCall : Type 0 where
+  pub callee : List ℕ
+  pub wei : ℕ
+  pub input : List ℕ
+  pub is_static : Bool
+  pub succeeded : Bool
+
+pub record Creation : Type 0 where
+  pub wei : ℕ
+  pub salt : List ℕ
+  pub init_code : List ℕ
+  pub succeeded : Bool
+
+pub record SlotWrite : Type 0 where
+  pub key : ℕ
+  pub word : ℕ
+
+pub data Ending : Type 0 where
+  returned_data reverted_data : (output : List ℕ) → Ending
+  unfinished : Ending
+
+abbrev pub did : (name : String) → Exchange → Bool
+did name call = is_named name call && answered done_result call
+
+abbrev pub topics_in : (count : ℕ) (bytes : List ℕ) → List (List ℕ)
+topics_in zero _ = []
+topics_in (suc count) bytes = take bytes_per_word bytes ∷ topics_in count (drop bytes_per_word bytes)
+
+abbrev pub log_of : Exchange → Log
+log_of call = record {
+  topics = topics_in (argument_at call 0) (sent_at call 0);
+  data_bytes = sent_at call 1;
+}
+
+abbrev pub logs_in : List Exchange → List Log
+logs_in [] = []
+logs_in (call ∷ rest) = cond (did "log" call) (log_of call ∷ logs_in rest) (logs_in rest)
+
+abbrev pub plain_call_of : Exchange → ContractCall
+plain_call_of call = record {
+  callee = sent_at call 0;
+  wei = word_of_bytes (sent_at call 1);
+  input = sent_at call 2;
+  is_static = false;
+  succeeded = answered call_succeeded call;
+}
+
+abbrev pub static_call_of : Exchange → ContractCall
+static_call_of call = record {
+  callee = sent_at call 0;
+  wei = 0;
+  input = sent_at call 1;
+  is_static = true;
+  succeeded = answered call_succeeded call;
+}
+
+abbrev pub contract_calls_in : List Exchange → List ContractCall
+contract_calls_in [] = []
+contract_calls_in (call ∷ rest) =
+    cond (is_named "call" call) (plain_call_of call ∷ contract_calls_in rest) (
+      cond (is_named "staticcall" call) (static_call_of call ∷ contract_calls_in rest) (
+        contract_calls_in rest))
+
+abbrev pub creation_of : Exchange → Creation
+creation_of call = record {
+  wei = word_of_bytes (sent_at call 0);
+  salt = sent_at call 1;
+  init_code = sent_at call 2;
+  succeeded = answered call_succeeded call;
+}
+
+abbrev pub creations_in : List Exchange → List Creation
+creations_in [] = []
+creations_in (call ∷ rest) =
+    cond (is_named "create2" call) (creation_of call ∷ creations_in rest) (creations_in rest)
+
+abbrev pub slot_write_of : Exchange → SlotWrite
+slot_write_of call = record { key = word_of_bytes (sent_at call 0); word = word_of_bytes (sent_at call 1) }
+
+abbrev pub writes_in : List Exchange → List SlotWrite
+writes_in [] = []
+writes_in (call ∷ rest) = cond (did "sstore" call) (slot_write_of call ∷ writes_in rest) (writes_in rest)
+
+abbrev pub logs_of : List Event → List Log
+logs_of trace = logs_in (replies trace)
+
+abbrev pub contract_calls_of : List Event → List ContractCall
+contract_calls_of trace = contract_calls_in (replies trace)
+
+abbrev pub creations_of : List Event → List Creation
+creations_of trace = creations_in (replies trace)
+
+abbrev pub writes_of : List Event → List SlotWrite
+writes_of trace = writes_in (replies trace)
+
+-- A slot never written holds 0.
+abbrev pub Storage : Type 0
+Storage = (key : ℕ) → ℕ
+
+abbrev pub write_into : Storage → SlotWrite → Storage
+write_into storage write = λ key. cond (eqb key write.key) write.word (storage key)
+
+abbrev pub written_over : Storage → List SlotWrite → Storage
+written_over storage [] = storage
+written_over storage (write ∷ rest) = written_over (write_into storage write) rest
+
+-- Runs that re-entered this one during its successful calls may have written storage too.
+abbrev pub final_storage : (before : Storage) → List Event → Storage
+final_storage before trace = written_over before (writes_of trace)
+
+abbrev pub last_output_after : (latest : List ℕ) → List Exchange → List ℕ
+last_output_after latest [] = latest
+last_output_after latest (call ∷ rest) =
+    last_output_after (cond (did "output" call) (sent_at call 0) latest) rest
+
+abbrev pub ending_by : SystemRequest → (output : List ℕ) → Ending
+ending_by request output =
+    cond (same_name request.name "exit") (
+      cond (eqb (get_or request.arguments 0 0) exit_return) (returned_data output) (reverted_data output))
+      unfinished
+
+abbrev pub ending_after : (output : List ℕ) → List Event → Ending
+ending_after _ [] = unfinished
+ending_after output (requested _ request ∷ []) = ending_by request output
+ending_after output (_ ∷ rest) = ending_after output rest
+
+-- A successful run did exactly its logs, calls, creations and writes; one that reverted did nothing.
+abbrev pub ending_of : List Event → Ending
+ending_of trace = ending_after (last_output_after [] (replies trace)) trace
+
+abbrev pub wei_sent : List ContractCall → ℕ
+wei_sent [] = 0
+wei_sent (call ∷ rest) = (cond call.succeeded call.wei 0) + wei_sent rest
