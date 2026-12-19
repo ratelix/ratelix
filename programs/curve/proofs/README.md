@@ -8,6 +8,7 @@ Evidence level E0: AnTT has not checked any file here. Each proof is about the m
 | `Solvent` | `solvent` | `Solvency.antt`, `curve_is_solvent` | `../twins/Solvent.patch`: a buy rounds the reserve it leaves down |
 | `ClosedForever` | `closed-forever` | `Closed.antt`, `closed_forever` | `../twins/ClosedForever.patch`: a buy ignores closing |
 | `BelowThreshold` | `below-threshold` | `Threshold.antt`, `below_threshold` | `../twins/BelowThreshold.patch`: graduation only above the threshold |
+| `KeepsBooks` | `keeps-books` | `Books.antt`, `keeps_books` | `../twins/KeepsBooks.patch`: a sale's fee is kept twice |
 
 `Outcomes.antt` gives the outcome of each accepted call and `accepted_as`, which the proofs share. `Rounding.antt`
 holds the facts about `div_up` they rest on, and `div_up_by_remainder`: rounded up, a quotient is the floor plus one
@@ -22,8 +23,8 @@ reserve before (`div_up_within`). Buying back all that was sold then pays at mos
 
 ## Open
 
-- `KeepsBooks`, `PaysOnlyAllowed` and `GraduatesWhole` of `specs/Model.antt`, and the promises of `specs/Trace.antt`,
-  are not attempted yet.
+- `PaysOnlyAllowed` and `GraduatesWhole` of `specs/Model.antt`, and the promises of `specs/Trace.antt`, are not
+  attempted yet.
 - The refinement from `src/` to `step`.
 - The innocent edits beside each twin, which must still prove.
 

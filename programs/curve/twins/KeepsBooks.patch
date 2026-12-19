@@ -1,0 +1,14 @@
+A sale lowers what was raised by what the seller gets, not by its gross, so its fee is counted twice.
+keeps_books must fail at the sale: what is kept and sent exceeds what was kept.
+
+--- a/programs/curve/specs/Model.antt
++++ b/programs/curve/specs/Model.antt
+@@ -114,7 +114,7 @@
+ 
+ abbrev pub after_sell : Terms → Book → (tokens : ℕ) → Book
+ after_sell terms book tokens = record book {
+-  raised_wei = book.raised_wei - gross_of terms book tokens;
++  raised_wei = book.raised_wei - seller_gets terms book tokens;
+   sold = book.sold - tokens;
+   fees_owed_wei = book.fees_owed_wei + fee_of (gross_of terms book tokens);
+ }

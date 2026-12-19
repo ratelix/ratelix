@@ -1,0 +1,49 @@
+-- Copyright 2026 The Ratelix Authors
+-- SPDX-License-Identifier: Apache-2.0
+
+from Prim.Native.Nat use ℕ, ◌+◌, ◌≤◌
+from RattleGenerated.Prelude use Some
+from native.Bool use leb, leb-eq-true_iff, ltb
+from std.Bool use Bool, and-eq-true_iff, cond, false, true, ◌&&◌
+from std.List use List, []
+from std.Path use ap, ◌∙◌, ◌≡◌
+from Rattle.curve.specs.Model use
+    Book, Outcome, Terms, after_buy, buy, buy_accepted, claim_fees, graduating, gross_of, sell, sell_accepted,
+    sum_paid, trading
+from Rattle.curve.crate.proofs.Outcomes use accepted_as, bought_outcome, claimed_outcome, sold_outcome
+from Rattle.curve.crate.proofs.Goals use keeps-books
+
+-- What an outcome keeps for buy-backs and fees, plus what it sends out.
+abbrev kept_and_sent : Outcome → ℕ
+kept_and_sent outcome = outcome.book.raised_wei + outcome.book.fees_owed_wei + sum_paid outcome.payments
+
+-- Graduating or not, a buy keeps or sends on all it was paid.
+bought_books : (terms : Terms) (book : Book) (paid_wei : ℕ) (graduates : Bool)
+    → book.raised_wei + book.fees_owed_wei + paid_wei
+      ≡ kept_and_sent
+        (cond graduates
+          (graduating terms (after_buy terms book paid_wei))
+          (trading (after_buy terms book paid_wei) []))
+bought_books _ _ _ true = omega
+bought_books _ _ _ false = omega
+
+-- Promise, the books balance: on every call, the BNB kept for buy-backs and fees plus the BNB paid in equals what is
+-- kept after plus what is sent out, so the curve's balance covers both.
+pub keeps_books : keeps-books
+keeps_books terms book _ (buy _ paid_wei min_tokens) outcome stepped =
+    let (_, is_outcome) =
+      accepted_as (buy_accepted terms book paid_wei min_tokens) (bought_outcome terms book paid_wei) outcome stepped in
+    let graduates = leb terms.threshold_wei (after_buy terms book paid_wei).raised_wei in
+    bought_books terms book paid_wei graduates ∙ ap kept_and_sent is_outcome
+keeps_books terms book _ (sell seller tokens min_wei) outcome stepped =
+    let (accepted, is_outcome) =
+      accepted_as (sell_accepted terms book tokens min_wei) (sold_outcome terms book seller tokens) outcome stepped in
+    let covered : gross_of terms book tokens ≤ book.raised_wei =
+      (leb-eq-true_iff (gross_of terms book tokens) book.raised_wei).0 ((and-eq-true_iff _ _).0 accepted).1 in
+    let balanced : book.raised_wei + book.fees_owed_wei + 0 ≡ kept_and_sent (sold_outcome terms book seller tokens) =
+      omega (covered) in
+    balanced ∙ ap kept_and_sent is_outcome
+keeps_books terms book _ claim_fees outcome stepped =
+    let (_, is_outcome) = accepted_as (ltb 0 book.fees_owed_wei) (claimed_outcome terms book) outcome stepped in
+    let balanced : book.raised_wei + book.fees_owed_wei + 0 ≡ kept_and_sent (claimed_outcome terms book) = omega in
+    balanced ∙ ap kept_and_sent is_outcome
