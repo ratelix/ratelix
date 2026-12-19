@@ -7,4 +7,5 @@ pub mod Witness
 pub from Rattle.curve.specs.Model use
     BelowThreshold, Book, ClosedForever, FeeExact, GraduatesWhole, KeepsBooks, PaysOnlyAllowed, Reachable, Solvent,
     Sound, Terms, div_up, fee_of, step, tokens_out_of, wei_out_of
-pub from Rattle.curve.specs.Trace use LockedAtCalls, Own, PaysOnly, WholeAtCalls
+pub from RatelixBsc.Trace use Own
+pub from Rattle.curve.specs.Trace use LockedAtCalls, PaysOnly, WholeAtCalls

@@ -4,15 +4,14 @@
 //! Graduation: the curve's tokens and BNB go to the PancakeSwap V2 pair, and the LP tokens to the dead address.
 
 use abi::Writer;
-use bsc::{env, event, pancake, Address, U256, Word};
+use bsc::{Address, Word, env, event, pancake, wbnb};
 
 use crate::book::{Book, Terms};
 use crate::calls;
 use crate::refusal::Refusal;
 
 /// `0x000000000000000000000000000000000000dEaD`, which no key controls.
-const DEAD: Address = [0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0xde, 0xad];
-const NO_ADDRESS: Address = [0; 20];
+const DEAD: Address = Address::from_bytes([0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0xde, 0xad]);
 
 /// `Graduated(address pair, uint256 tokens, uint256 wei, uint256 liquidity)`
 const GRADUATED: Word = [
@@ -42,17 +41,17 @@ pub fn graduate(terms: &Terms, wei: u128) -> Result<(), Refusal>
     always io { specs.Own (specs.PaysOnly [ terms.now.wbnb ]) io.log }
 {
     let pair = find_pair(terms)?;
-    calls::open_pool(&terms.token)?;
-    let tokens = calls::balance_of(&terms.token, &env::this())?;
-    calls::transfer(&terms.token, &pair, tokens)?;
+    calls::open_pool(terms.token)?;
+    let tokens = calls::balance_of(terms.token, env::this())?;
+    calls::transfer(terms.token, pair, tokens)?;
     // A V2 pair's reserves are BEP-20 balances, so BNB enters as WBNB.
-    calls::wrap(&terms.wbnb, wei)?;
-    calls::transfer(&terms.wbnb, &pair, wei)?;
-    let liquidity = pancake::mint(&pair, &DEAD).map_err(|_| Refusal::CallFailed)?;
-    let mut data = Writer::new();
-    data.address(&pair);
-    data.uint256(U256::from_u128(tokens));
-    data.uint256(U256::from_u128(wei));
+    wbnb::deposit(terms.wbnb, wei).map_err(|_| Refusal::CallFailed)?;
+    calls::transfer(terms.wbnb, pair, wei)?;
+    let liquidity = pancake::mint(pair, DEAD).map_err(|_| Refusal::CallFailed)?;
+    let mut data = Writer::new(4);
+    data.address(pair);
+    data.amount(tokens);
+    data.amount(wei);
     data.uint256(liquidity);
     event::emit(&[GRADUATED], &data.finish());
     Ok(())
@@ -60,9 +59,10 @@ pub fn graduate(terms: &Terms, wei: u128) -> Result<(), Refusal>
 
 /// Anyone may create the pair early; it is still the address computed at `init`.
 fn find_pair(terms: &Terms) -> Result<Address, Refusal> {
-    let existing = pancake::get_pair(&terms.factory, &terms.token, &terms.wbnb).map_err(|_| Refusal::CallFailed)?;
-    let pair = if existing == NO_ADDRESS {
-        pancake::create_pair(&terms.factory, &terms.token, &terms.wbnb).map_err(|_| Refusal::CallFailed)?
+    let deployment = terms.deployment();
+    let existing = pancake::get_pair(&deployment, terms.token, terms.wbnb).map_err(|_| Refusal::CallFailed)?;
+    let pair = if existing == Address::zero() {
+        pancake::create_pair(&deployment, terms.token, terms.wbnb).map_err(|_| Refusal::CallFailed)?
     } else {
         existing
     };

@@ -8,5 +8,6 @@ rattle_library(
     deps = [
         "//library/abi",
         "//library/bsc",
+        "@rattle//library/alloc",
     ],
 )

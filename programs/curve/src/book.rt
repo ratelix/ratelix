@@ -3,8 +3,9 @@
 
 //! The curve's terms, fixed at `init`, and its book. Trades are quoted here with no effect.
 
+use bsc::pancake::Deployment;
 use bsc::storage::Slot;
-use bsc::Address;
+use bsc::{Address, Word};
 
 use crate::price;
 use crate::refusal::Refusal;
@@ -22,6 +23,7 @@ const RAISED_WEI_SLOT: u64 = 9;
 const SOLD_SLOT: u64 = 10;
 const FEES_OWED_WEI_SLOT: u64 = 11;
 const IS_CLOSED_SLOT: u64 = 12;
+const PAIR_CODE_HASH_SLOT: u64 = 13;
 
 /// The launch's parameters; nothing changes them after `init`.
 #[derive(Clone, Copy)]
@@ -34,6 +36,7 @@ pub struct Terms {
     pub fee_to: Address,
     pub wbnb: Address,
     pub factory: Address,
+    pub pair_code_hash: Word,
     pub pair: Address,
 }
 
@@ -66,6 +69,7 @@ impl Terms {
             fee_to: Slot::at(FEE_TO_SLOT).get(),
             wbnb: Slot::at(WBNB_SLOT).get(),
             factory: Slot::at(FACTORY_SLOT).get(),
+            pair_code_hash: Slot::at(PAIR_CODE_HASH_SLOT).get(),
             pair: Slot::at(PAIR_SLOT).get(),
         }
     }
@@ -79,7 +83,14 @@ impl Terms {
         Slot::at(FEE_TO_SLOT).set(self.fee_to);
         Slot::at(WBNB_SLOT).set(self.wbnb);
         Slot::at(FACTORY_SLOT).set(self.factory);
+        Slot::at(PAIR_CODE_HASH_SLOT).set(self.pair_code_hash);
         Slot::at(PAIR_SLOT).set(self.pair);
+    }
+
+    /// PancakeSwap V2 as `init` was given it.
+    #[total]
+    pub fn deployment(&self) -> Deployment {
+        Deployment { factory: self.factory, wbnb: self.wbnb, init_code_hash: self.pair_code_hash }
     }
 }
 
@@ -113,6 +124,7 @@ pub fn reserves(terms: &Terms, book: &Book) -> Result<(u128, u128), Refusal>
 }
 
 /// A buy: 1% of `paid_wei` is the fee, and the rest buys tokens.
+#[unconfined]
 pub fn quote_buy(terms: &Terms, book: &Book, paid_wei: u128, min_tokens: u128) -> Result<Trade, Refusal>
     ensures fee { (trade : types.Trade) → result ≡ Ok trade → trade.fee_wei ≡ specs.fee_of paid_wei }
     ensures priced { (trade : types.Trade) → result ≡ Ok trade →
@@ -126,6 +138,7 @@ pub fn quote_buy(terms: &Terms, book: &Book, paid_wei: u128, min_tokens: u128) -
     ensures limits { (trade : types.Trade) → result ≡ Ok trade →
         (book.now.is_closed ≡ false) × (0 < trade.tokens) × (min_tokens ≤ trade.tokens)
         × (trade.after.sold ≤ terms.now.sale_tokens) }
+    spec { λ run. limited_to (λ _ _ _ _ _. call_named "u256" ∪ call_named "exit") this-clauses run }
 {
     if book.is_closed {
         return Err(Refusal::Closed);
@@ -154,6 +167,7 @@ pub fn quote_buy(terms: &Terms, book: &Book, paid_wei: u128, min_tokens: u128) -
 }
 
 /// A sale: the curve pays the tokens' price less the 1% fee.
+#[unconfined]
 pub fn quote_sell(terms: &Terms, book: &Book, tokens: u128, min_wei: u128) -> Result<Trade, Refusal>
     ensures fee { (trade : types.Trade) → result ≡ Ok trade →
         trade.fee_wei ≡ specs.fee_of (specs.wei_out_of (terms.now.virtual_wei + book.now.raised_wei)
@@ -168,6 +182,7 @@ pub fn quote_sell(terms: &Terms, book: &Book, tokens: u128, min_wei: u128) -> Re
         × (trade.after.is_closed ≡ false) × (trade.tokens ≡ tokens) }
     ensures limits { (trade : types.Trade) → result ≡ Ok trade →
         (book.now.is_closed ≡ false) × (0 < tokens) × (min_wei ≤ trade.trader_wei) }
+    spec { λ run. limited_to (λ _ _ _ _ _. call_named "u256" ∪ call_named "exit") this-clauses run }
 {
     if book.is_closed {
         return Err(Refusal::Closed);

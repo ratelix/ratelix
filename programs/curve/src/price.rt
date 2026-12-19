@@ -4,6 +4,7 @@
 //! Constant product on virtual reserves; every division rounds in the curve's favour.
 
 use bsc::U256;
+use bsc::u256::{checked_add, checked_div_floor, checked_mul, checked_rem};
 
 const FEE_DIVISOR: u128 = 100;
 
@@ -16,35 +17,41 @@ pub fn fee_of(wei: u128) -> u128
 }
 
 /// `a × b / d` rounded up; none when `d` is 0 or the quotient needs more than 128 bits.
+#[unconfined]
 pub fn product_over_up(a: u128, b: u128, d: u128) -> Option<u128>
     ensures { (quotient : ℕ) → result ≡ Some quotient → (0 < d) × (quotient ≡ specs.div_up (a * b) d) }
+    spec { λ run. limited_to (λ _ _ _ _. call_named "u256" ∪ call_named "exit") this-clauses run }
 {
     if d == 0 {
         return None;
     }
     // Two 128-bit factors always fit in 256 bits, so the product is exact.
     let divisor = U256::from_u128(d);
-    let product = U256::from_u128(a).checked_mul(&U256::from_u128(b))?;
-    let quotient = product.div(&divisor);
-    let rounded = if product.rem(&divisor).is_zero() {
+    let product = checked_mul(U256::from_u128(a), U256::from_u128(b))?;
+    let quotient = checked_div_floor(product, divisor)?;
+    let rounded = if checked_rem(product, divisor)?.is_zero() {
         quotient
     } else {
-        quotient.checked_add(&U256::from_u128(1))?
+        checked_add(quotient, U256::from_u128(1))?
     };
     rounded.to_u128()
 }
 
 /// Tokens a buy of `net_wei` takes from reserves `wei` and `tokens`.
+#[unconfined]
 pub fn tokens_out(wei: u128, tokens: u128, net_wei: u128) -> Option<u128>
     ensures { (out : ℕ) → result ≡ Some out → out ≡ specs.tokens_out_of wei tokens net_wei }
+    spec { λ run. limited_to (λ _ _ _ _. call_named "u256" ∪ call_named "exit") this-clauses run }
 {
     let tokens_after = product_over_up(wei, tokens, wei.checked_add(net_wei)?)?;
     tokens.checked_sub(tokens_after)
 }
 
 /// BNB, before the fee, that a sale of `tokens_in` takes from reserves `wei` and `tokens`.
+#[unconfined]
 pub fn wei_out(wei: u128, tokens: u128, tokens_in: u128) -> Option<u128>
     ensures { (out : ℕ) → result ≡ Some out → out ≡ specs.wei_out_of wei tokens tokens_in }
+    spec { λ run. limited_to (λ _ _ _ _. call_named "u256" ∪ call_named "exit") this-clauses run }
 {
     let wei_after = product_over_up(wei, tokens, tokens.checked_add(tokens_in)?)?;
     wei.checked_sub(wei_after)

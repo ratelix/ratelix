@@ -1,59 +1,42 @@
 -- Copyright 2026 The Ratelix Authors
 -- SPDX-License-Identifier: Apache-2.0
 
--- The curve's promises about its system calls. A word is 32 bytes, big-endian.
+-- The curve's promises about its system calls.
 
-from Prim.Native.Nat use ℕ, ◌*◌, ◌+◌
+from Prim.Native.Nat use ℕ
+from RatelixBsc.Trace use is_named, sent_word, word_of_bytes
 from RattleDenotation.Platform use Exchange
-from RattleDescriptions.Io.Sessions use Log, OfLastStep, OwnStep
 from RattleGenerated.Prelude use Bool, cond, eqb, false, not, true, ◌&&◌, ◌++◌, ◌||◌, ◌≡◌
-from RattleGuarantees.Calls use is_named
 from std.List use List, [], ◌∷◌
 from Rattle.curve.specs.Model use Book, Reachable, Terms
 
-abbrev pub Own {κ} : (Claim : List Exchange → Type κ) → Log → Type κ
-Own Claim = OfLastStep (OwnStep Claim)
-
-abbrev pub word_from : ℕ → List ℕ → ℕ
-word_from sum [] = sum
-word_from sum (byte ∷ rest) = word_from (sum * 256 + byte) rest
-
-abbrev pub word : List ℕ → ℕ
-word bytes = word_from 0 bytes
-
-abbrev pub first_sent : Exchange → ℕ
-first_sent call = elim call.request.sent as (λ _. ℕ) [ [] ↦ 0 | first ∷ _ ↦ word first ]
-
-abbrev pub second_sent : Exchange → ℕ
-second_sent call = elim call.request.sent as (λ _. ℕ) [ _ ∷ second ∷ _ ↦ word second | _ ↦ 0 ]
-
 -- `call` sends the recipient, then the value, then the input.
 abbrev pub sends_value : Exchange → Bool
-sends_value call = is_named "call" call.request.name && not (eqb (second_sent call) 0)
+sends_value call = is_named "call" call && not (eqb (sent_word call 1) 0)
 
 abbrev pub is_among : ℕ → List (List ℕ) → Bool
 is_among _ [] = false
-is_among who (address ∷ rest) = eqb (word address) who || is_among who rest
+is_among who (address ∷ rest) = eqb (word_of_bytes address) who || is_among who rest
 
 abbrev pub pays_only : List (List ℕ) → List Exchange → Bool
 pays_only _ [] = true
 pays_only allowed (call ∷ rest) =
-    (not (sends_value call) || is_among (first_sent call) allowed) && pays_only allowed rest
+    (not (sends_value call) || is_among (sent_word call 0) allowed) && pays_only allowed rest
 
 -- Promise, in system calls: every call that carries BNB goes to one of `allowed`.
 abbrev pub PaysOnly : List (List ℕ) → List Exchange → Type 0
 PaysOnly allowed calls = pays_only allowed calls ≡ true
 
 abbrev pub is_outgoing : Exchange → Bool
-is_outgoing call = is_named "call" call.request.name || is_named "staticcall" call.request.name
+is_outgoing call = is_named "call" call || is_named "staticcall" call
 
 abbrev pub lock_slot : ℕ
 lock_slot = 0
 
 abbrev pub sets_lock : Exchange → Bool → Bool
 sets_lock call held =
-    cond (is_named "tstore" call.request.name && eqb (first_sent call) lock_slot)
-        (not (eqb (second_sent call) 0)) held
+    cond (is_named "tstore" call && eqb (sent_word call 0) lock_slot)
+        (not (eqb (sent_word call 1) 0)) held
 
 abbrev pub locked_at_calls : Bool → List Exchange → Bool
 locked_at_calls _ [] = true
@@ -77,14 +60,14 @@ abbrev pub closed_slot : ℕ
 closed_slot = 12
 
 abbrev pub stores : ℕ → Exchange → Bool
-stores slot call = is_named "sstore" call.request.name && eqb (first_sent call) slot
+stores slot call = is_named "sstore" call && eqb (sent_word call 0) slot
 
 abbrev pub with_store : Book → Exchange → Book
 with_store book call =
-    cond (stores raised_slot call) (record book { raised_wei = second_sent call })
-    (cond (stores sold_slot call) (record book { sold = second_sent call })
-    (cond (stores fees_owed_slot call) (record book { fees_owed_wei = second_sent call })
-    (cond (stores closed_slot call) (record book { closed = not (eqb (second_sent call) 0) }) book)))
+    cond (stores raised_slot call) (record book { raised_wei = sent_word call 1 })
+    (cond (stores sold_slot call) (record book { sold = sent_word call 1 })
+    (cond (stores fees_owed_slot call) (record book { fees_owed_wei = sent_word call 1 })
+    (cond (stores closed_slot call) (record book { closed = not (eqb (sent_word call 1) 0) }) book)))
 
 -- The book as storage holds it after `calls`, from `start`.
 abbrev pub stored_book : Book → List Exchange → Book

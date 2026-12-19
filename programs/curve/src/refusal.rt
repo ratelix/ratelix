@@ -1,32 +1,28 @@
 // Copyright 2026 The Ratelix Authors
 // SPDX-License-Identifier: Apache-2.0
 
-/// `BadInput()`
-const BAD_INPUT: [u8; 4] = [0x2b, 0xb9, 0xac, 0xf7];
-/// `UnknownSelector()`
-const UNKNOWN_SELECTOR: [u8; 4] = [0xdc, 0x66, 0xf6, 0x73];
+use abi::selectors::{BAD_INPUT, OVERFLOW, UNKNOWN_SELECTOR};
+use abi::{DecodeError, Selector};
+use alloc::vec::Vec;
+
 /// `ValueNotAccepted()`
-const VALUE_NOT_ACCEPTED: [u8; 4] = [0x0d, 0x7b, 0x65, 0xad];
+const VALUE_NOT_ACCEPTED: Selector = [0x0d, 0x7b, 0x65, 0xad];
 /// `CurveClosed()`
-const CURVE_CLOSED: [u8; 4] = [0x21, 0x0b, 0x9e, 0x2d];
+const CURVE_CLOSED: Selector = [0x21, 0x0b, 0x9e, 0x2d];
 /// `ZeroAmount()`
-const ZERO_AMOUNT: [u8; 4] = [0x1f, 0x2a, 0x20, 0x05];
+const ZERO_AMOUNT: Selector = [0x1f, 0x2a, 0x20, 0x05];
 /// `BelowMinimum()`
-const BELOW_MINIMUM: [u8; 4] = [0x86, 0x0b, 0x82, 0xa9];
+const BELOW_MINIMUM: Selector = [0x86, 0x0b, 0x82, 0xa9];
 /// `SoldOut()`
-const SOLD_OUT: [u8; 4] = [0x52, 0xdf, 0x9f, 0xe5];
+const SOLD_OUT: Selector = [0x52, 0xdf, 0x9f, 0xe5];
 /// `MoreThanSold()`
-const MORE_THAN_SOLD: [u8; 4] = [0x3e, 0x61, 0x9b, 0xea];
-/// `Reentered()`
-const REENTERED: [u8; 4] = [0xb5, 0xdf, 0xd9, 0xe5];
+const MORE_THAN_SOLD: Selector = [0x3e, 0x61, 0x9b, 0xea];
 /// `CallFailed()`
-const CALL_FAILED: [u8; 4] = [0x32, 0x04, 0x50, 0x6f];
+const CALL_FAILED: Selector = [0x32, 0x04, 0x50, 0x6f];
 /// `WrongPair()`
-const WRONG_PAIR: [u8; 4] = [0xc7, 0x97, 0x30, 0xe2];
+const WRONG_PAIR: Selector = [0xc7, 0x97, 0x30, 0xe2];
 /// `NoFees()`
-const NO_FEES: [u8; 4] = [0x7f, 0x7d, 0x9b, 0xe0];
-/// `Overflow()`
-const OVERFLOW: [u8; 4] = [0x35, 0x27, 0x8d, 0x12];
+const NO_FEES: Selector = [0x7f, 0x7d, 0x9b, 0xe0];
 
 /// Why the curve refused a call; reverted as the custom error of the same name.
 #[derive(Clone, Copy)]
@@ -39,7 +35,6 @@ pub enum Refusal {
     BelowMinimum,
     SoldOut,
     MoreThanSold,
-    Reentered,
     CallFailed,
     WrongPair,
     NoFees,
@@ -47,6 +42,15 @@ pub enum Refusal {
 }
 
 impl Refusal {
+    /// An argument that failed to decode, or a number too large for an amount.
+    #[total]
+    pub fn of_input(problem: DecodeError) -> Refusal {
+        match problem {
+            DecodeError::TooLarge => Refusal::Overflow,
+            _ => Refusal::BadInput,
+        }
+    }
+
     #[total]
     pub fn data(self) -> Vec<u8> {
         let selector = match self {
@@ -58,7 +62,6 @@ impl Refusal {
             Refusal::BelowMinimum => BELOW_MINIMUM,
             Refusal::SoldOut => SOLD_OUT,
             Refusal::MoreThanSold => MORE_THAN_SOLD,
-            Refusal::Reentered => REENTERED,
             Refusal::CallFailed => CALL_FAILED,
             Refusal::WrongPair => WRONG_PAIR,
             Refusal::NoFees => NO_FEES,

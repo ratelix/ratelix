@@ -4,7 +4,8 @@
 //! Buying, selling and paying out fees. Each stores its final book before its first outgoing call.
 
 use abi::Writer;
-use bsc::{env, event, Address, U256, Word};
+use alloc::vec::Vec;
+use bsc::{Address, U256, Word, env, event};
 
 use crate::book::{self, Book, Terms};
 use crate::calls;
@@ -35,8 +36,8 @@ pub fn buy(terms: &Terms, buyer: &Address, paid_wei: u128, min_tokens: u128) -> 
     let graduates = graduation::is_due(terms, &trade.after);
     let stored = if graduates { graduation::closed(&trade.after) } else { trade.after };
     stored.store();
-    calls::transfer(&terms.token, buyer, trade.tokens)?;
-    emit_trade(BOUGHT, buyer, [paid_wei, trade.tokens, trade.fee_wei]);
+    calls::transfer(terms.token, *buyer, trade.tokens)?;
+    emit_trade(BOUGHT, *buyer, [paid_wei, trade.tokens, trade.fee_wei]);
     if graduates {
         graduation::graduate(terms, trade.after.raised_wei)?;
     }
@@ -49,9 +50,9 @@ pub fn sell(terms: &Terms, seller: &Address, tokens: u128, min_wei: u128) -> Res
 {
     let trade = book::quote_sell(terms, &Book::load(), tokens, min_wei)?;
     trade.after.store();
-    calls::transfer_from(&terms.token, seller, &env::this(), tokens)?;
-    calls::send_wei(seller, trade.trader_wei)?;
-    emit_trade(SOLD, seller, [tokens, trade.trader_wei, trade.fee_wei]);
+    calls::transfer_from(terms.token, *seller, env::this(), tokens)?;
+    calls::send_wei(*seller, trade.trader_wei)?;
+    emit_trade(SOLD, *seller, [tokens, trade.trader_wei, trade.fee_wei]);
     Ok(amount(trade.trader_wei))
 }
 
@@ -66,23 +67,21 @@ pub fn claim_fees(terms: &Terms) -> Result<Vec<u8>, Refusal>
         return Err(Refusal::NoFees);
     }
     Book { raised_wei: book.raised_wei, sold: book.sold, fees_owed_wei: 0, is_closed: book.is_closed }.store();
-    calls::send_wei(&terms.fee_to, owed_wei)?;
+    calls::send_wei(terms.fee_to, owed_wei)?;
     event::emit(&[CLAIMED], &amount(owed_wei));
     Ok(amount(owed_wei))
 }
 
-fn emit_trade(topic: Word, trader: &Address, amounts: [u128; 3]) {
-    let mut data = Writer::new();
+fn emit_trade(topic: Word, trader: Address, amounts: [u128; 3]) {
+    let mut data = Writer::new(4);
     data.address(trader);
     for value in amounts {
-        data.uint256(U256::from_u128(value));
+        data.amount(value);
     }
     event::emit(&[topic], &data.finish());
 }
 
-/// One `uint256` as ABI data.
+/// One `uint256` as ABI data: its word.
 pub fn amount(value: u128) -> Vec<u8> {
-    let mut out = Writer::new();
-    out.uint256(U256::from_u128(value));
-    out.finish()
+    U256::from_u128(value).to_word().to_vec()
 }

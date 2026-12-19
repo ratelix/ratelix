@@ -65,6 +65,9 @@ None is proved; none is assumed.
   `quote_buy`, `quote_sell`, `is_due`, `closed`, `is_sound`, and for `always io` on `buy`, `sell`, `claim_fees` and
   `graduate`.
 - The refinement: each entry performs `step` on the book in storage. It needs `library/bsc`'s storage model.
+- `LockedAtCalls` counts static calls too, but `library/bsc` holds the lock only in `call::call` and
+  `call::create2`, so graduation's `balanceOf` and `getPair` are made with it clear. As stated, the promise fails on
+  the graduating buy; whether a static call, which cannot change state, needs the lock is open.
 - Mutants (a 2% fee, rounding down a new reserve, paying the fee in the trade, storing the book after a call) are not
   yet written.
 

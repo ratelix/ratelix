@@ -10,35 +10,35 @@ mod price;
 mod refusal;
 mod trade;
 
-use abi::{Reader, Writer};
-use bsc::transient::Lock;
-use bsc::{env, pancake, U256, Word};
+use abi::{Reader, Selector, Writer, selector_of, word_of_bool};
+use alloc::vec::Vec;
+use bsc::pancake::{self, Deployment};
+use bsc::transient::{Lock, Reentered};
+use bsc::env;
 
 use book::{Book, Terms};
 use refusal::Refusal;
 
 /// `buy(uint256 minTokens)`, payable.
-const BUY: u32 = 0xd96a094a;
+const BUY: Selector = [0xd9, 0x6a, 0x09, 0x4a];
 /// `sell(uint256 tokens, uint256 minWei)`
-const SELL: u32 = 0xd79875eb;
+const SELL: Selector = [0xd7, 0x98, 0x75, 0xeb];
 /// `claimFees()`
-const CLAIM_FEES: u32 = 0xd294f093;
+const CLAIM_FEES: Selector = [0xd2, 0x94, 0xf0, 0x93];
 /// `quoteBuy(uint256 paidWei)`
-const QUOTE_BUY: u32 = 0x4beb394c;
+const QUOTE_BUY: Selector = [0x4b, 0xeb, 0x39, 0x4c];
 /// `quoteSell(uint256 tokens)`
-const QUOTE_SELL: u32 = 0xa64190c4;
+const QUOTE_SELL: Selector = [0xa6, 0x41, 0x90, 0xc4];
 /// `reserves()`
-const RESERVES: u32 = 0x75172a8b;
+const RESERVES: Selector = [0x75, 0x17, 0x2a, 0x8b];
 /// `graduated()`
-const GRADUATED: u32 = 0xe7c2b772;
+const GRADUATED: Selector = [0xe7, 0xc2, 0xb7, 0x72];
 /// `feesOwed()`
-const FEES_OWED: u32 = 0x326e7a85;
-
-const LOCK_SLOT: u64 = 0;
+const FEES_OWED: Selector = [0x32, 0x6e, 0x7a, 0x85];
 
 /// `init(token, feeTo, factory, wbnb, pairCodeHash, virtualWei, virtualTokens, saleTokens, thresholdWei)`
 pub fn init(input: &[u8]) -> Result<(), Vec<u8>> {
-    let terms = read_terms(input).map_err(Refusal::data)?;
+    let terms = read_terms(&Reader::of_data(input)).map_err(Refusal::data)?;
     if !is_sound(&terms) {
         return Err(Refusal::BadInput.data());
     }
@@ -46,30 +46,37 @@ pub fn init(input: &[u8]) -> Result<(), Vec<u8>> {
     Ok(())
 }
 
-fn read_terms(input: &[u8]) -> Result<Terms, Refusal> {
-    let mut reader = Reader::new(input);
-    let token = reader.address().map_err(|_| Refusal::BadInput)?;
-    let fee_to = reader.address().map_err(|_| Refusal::BadInput)?;
-    let factory = reader.address().map_err(|_| Refusal::BadInput)?;
-    let wbnb = reader.address().map_err(|_| Refusal::BadInput)?;
-    let code_hash: Word = reader.bytes32().map_err(|_| Refusal::BadInput)?;
+fn read_terms(fields: &Reader) -> Result<Terms, Refusal> {
+    let token = fields.address(0).map_err(Refusal::of_input)?;
+    let deployment = Deployment {
+        factory: fields.address(2).map_err(Refusal::of_input)?,
+        wbnb: fields.address(3).map_err(Refusal::of_input)?,
+        init_code_hash: fields.bytes32(4).map_err(Refusal::of_input)?,
+    };
+    let pair = match pancake::pair_address(&deployment, token, deployment.wbnb) {
+        Ok(pair) => pair,
+        Err(_) => return Err(Refusal::BadInput),
+    };
     Ok(Terms {
-        virtual_wei: read_amount(&mut reader)?,
-        virtual_tokens: read_amount(&mut reader)?,
-        sale_tokens: read_amount(&mut reader)?,
-        threshold_wei: read_amount(&mut reader)?,
+        virtual_wei: fields.amount(5).map_err(Refusal::of_input)?,
+        virtual_tokens: fields.amount(6).map_err(Refusal::of_input)?,
+        sale_tokens: fields.amount(7).map_err(Refusal::of_input)?,
+        threshold_wei: fields.amount(8).map_err(Refusal::of_input)?,
         token,
-        fee_to,
-        wbnb,
-        factory,
-        pair: pancake::pair_address(&factory, &token, &wbnb, &code_hash),
+        fee_to: fields.address(1).map_err(Refusal::of_input)?,
+        wbnb: deployment.wbnb,
+        factory: deployment.factory,
+        pair_code_hash: deployment.init_code_hash,
+        pair,
     })
 }
 
 /// Refuses terms under which no sale up to the threshold is possible, so the curve could never graduate.
+#[unconfined]
 pub fn is_sound(terms: &Terms) -> bool
     ensures { result ≡ true →
         specs.Sound terms.now.virtual_wei terms.now.virtual_tokens terms.now.sale_tokens terms.now.threshold_wei }
+    spec { λ run. limited_to (λ _ _. call_named "u256" ∪ call_named "exit") this-clauses run }
 {
     if terms.virtual_wei == 0 || terms.threshold_wei == 0 || terms.sale_tokens >= terms.virtual_tokens {
         return false;
@@ -84,64 +91,53 @@ pub fn is_sound(terms: &Terms) -> bool
     }
 }
 
+/// `call::call` holds the lock during every outgoing call, so a call back into the curve is refused here.
 pub fn main(input: &[u8]) -> Result<Vec<u8>, Vec<u8>> {
-    let lock = Lock::at(LOCK_SLOT);
-    if !lock.try_hold() {
-        return Err(Refusal::Reentered.data());
-    }
-    let answer = dispatch(input);
-    lock.release();
-    answer.map_err(Refusal::data)
+    Lock::check().map_err(Reentered::revert_data)?;
+    dispatch(input).map_err(Refusal::data)
 }
 
 fn dispatch(input: &[u8]) -> Result<Vec<u8>, Refusal> {
-    let mut reader = Reader::new(input);
-    let selector = reader.selector().map_err(|_| Refusal::UnknownSelector)?;
+    let selector = selector_of(input).map_err(|_| Refusal::UnknownSelector)?;
+    let arguments = Reader::of_call(input).map_err(Refusal::of_input)?;
     let terms = Terms::load();
     if selector == BUY {
-        let min_tokens = read_amount(&mut reader)?;
+        let min_tokens = arguments.amount(0).map_err(Refusal::of_input)?;
         return trade::buy(&terms, &env::caller(), env::value(), min_tokens);
     }
     if env::value() != 0 {
         return Err(Refusal::ValueNotAccepted);
     }
     if selector == SELL {
-        let tokens = read_amount(&mut reader)?;
-        let min_wei = read_amount(&mut reader)?;
+        let tokens = arguments.amount(0).map_err(Refusal::of_input)?;
+        let min_wei = arguments.amount(1).map_err(Refusal::of_input)?;
         trade::sell(&terms, &env::caller(), tokens, min_wei)
     } else if selector == CLAIM_FEES {
         trade::claim_fees(&terms)
     } else {
-        view(selector, &terms, &mut reader)
+        view(selector, &terms, &arguments)
     }
 }
 
-fn view(selector: u32, terms: &Terms, reader: &mut Reader) -> Result<Vec<u8>, Refusal> {
+fn view(selector: Selector, terms: &Terms, arguments: &Reader) -> Result<Vec<u8>, Refusal> {
     let book = Book::load();
     if selector == QUOTE_BUY {
-        let paid_wei = read_amount(reader)?;
+        let paid_wei = arguments.amount(0).map_err(Refusal::of_input)?;
         Ok(trade::amount(book::quote_buy(terms, &book, paid_wei, 0)?.tokens))
     } else if selector == QUOTE_SELL {
-        let tokens = read_amount(reader)?;
+        let tokens = arguments.amount(0).map_err(Refusal::of_input)?;
         Ok(trade::amount(book::quote_sell(terms, &book, tokens, 0)?.trader_wei))
     } else if selector == RESERVES {
         let (wei, tokens) = book::reserves(terms, &book)?;
-        let mut out = Writer::new();
-        out.uint256(U256::from_u128(wei));
-        out.uint256(U256::from_u128(tokens));
+        let mut out = Writer::new(2);
+        out.amount(wei);
+        out.amount(tokens);
         Ok(out.finish())
     } else if selector == GRADUATED {
-        let mut out = Writer::new();
-        out.bool(book.is_closed);
-        Ok(out.finish())
+        Ok(word_of_bool(book.is_closed).to_vec())
     } else if selector == FEES_OWED {
         Ok(trade::amount(book.fees_owed_wei))
     } else {
         Err(Refusal::UnknownSelector)
     }
-}
-
-fn read_amount(reader: &mut Reader) -> Result<u128, Refusal> {
-    let value = reader.uint256().map_err(|_| Refusal::BadInput)?;
-    value.to_u128().ok_or(Refusal::Overflow)
 }
