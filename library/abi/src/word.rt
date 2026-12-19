@@ -5,13 +5,23 @@
 
 use core::marker::Model;
 
+/// The bytes of a word.
+pub const WORD_BYTES: usize = 32;
+
+/// The bytes of an address.
+pub const ADDRESS_BYTES: usize = 20;
+
+const ADDRESS_PADDING: usize = WORD_BYTES - ADDRESS_BYTES;
+const AMOUNT_BYTES: usize = 16;
+const AMOUNT_PADDING: usize = WORD_BYTES - AMOUNT_BYTES;
+
 /// 32 bytes, most significant first: one stack item, storage key, storage value or event topic.
-pub type Word = [u8; 32];
+pub type Word = [u8; WORD_BYTES];
 
 /// The 20 bytes of an account's address. A clause sees the list of its bytes.
 #[derive(Clone, Copy, PartialEq, Eq)]
 pub struct Address {
-    bytes: [u8; 20],
+    bytes: [u8; ADDRESS_BYTES],
 }
 
 impl Model for Address {
@@ -22,7 +32,7 @@ impl Model for Address {
 impl Address {
     /// The address with these bytes.
     #[inline]
-    pub const fn from_bytes(bytes: [u8; 20]) -> Address
+    pub const fn from_bytes(bytes: [u8; ADDRESS_BYTES]) -> Address
         ensures { result ≡ bytes }
     {
         Address { bytes }
@@ -33,12 +43,12 @@ impl Address {
     pub const fn zero() -> Address
         ensures { result ≡ replicate 20 0 }
     {
-        Address { bytes: [0; 20] }
+        Address { bytes: [0; ADDRESS_BYTES] }
     }
 
     /// Its 20 bytes.
     #[inline]
-    pub const fn to_bytes(self) -> [u8; 20]
+    pub const fn to_bytes(self) -> [u8; ADDRESS_BYTES]
         ensures { result ≡ self }
     {
         self.bytes
@@ -48,9 +58,9 @@ impl Address {
     pub fn to_word(self) -> Word
         ensures { result ≡ specs.address_word self }
     {
-        let mut word = [0u8; 32];
-        for i in 0..20 {
-            word[12 + i] = self.bytes[i];
+        let mut word = [0u8; WORD_BYTES];
+        for i in 0..ADDRESS_BYTES {
+            word[ADDRESS_PADDING + i] = self.bytes[i];
         }
         word
     }
@@ -59,9 +69,9 @@ impl Address {
     pub fn from_word_end(word: &Word) -> Address
         ensures { result ≡ drop 12 word.now }
     {
-        let mut bytes = [0u8; 20];
-        for i in 0..20 {
-            bytes[i] = word[12 + i];
+        let mut bytes = [0u8; ADDRESS_BYTES];
+        for i in 0..ADDRESS_BYTES {
+            bytes[i] = word[ADDRESS_PADDING + i];
         }
         Address { bytes }
     }
@@ -70,7 +80,7 @@ impl Address {
     pub fn from_word(word: &Word) -> Result<Address, crate::DecodeError>
         ensures { result ≡ specs.address_of word.now }
     {
-        for i in 0..12 {
+        for i in 0..ADDRESS_PADDING {
             if word[i] != 0 {
                 return Err(crate::DecodeError::AddressNotClean);
             }
@@ -96,7 +106,7 @@ impl U256 {
     pub const fn zero() -> U256
         ensures { result ≡ 0 }
     {
-        U256 { word: [0; 32] }
+        U256 { word: [0; WORD_BYTES] }
     }
 
     /// 2^256 - 1, the largest number a word holds. An allowance this large is never spent down.
@@ -104,7 +114,7 @@ impl U256 {
     pub const fn max() -> U256
         ensures { result ≡ 2 ^ 256 - 1 }
     {
-        U256 { word: [0xff; 32] }
+        U256 { word: [u8::MAX; WORD_BYTES] }
     }
 
     /// The number that a word holds.
@@ -128,9 +138,9 @@ impl U256 {
         ensures { result ≡ amount }
     {
         let low = amount.to_be_bytes();
-        let mut word = [0u8; 32];
-        for i in 0..16 {
-            word[16 + i] = low[i];
+        let mut word = [0u8; WORD_BYTES];
+        for i in 0..AMOUNT_BYTES {
+            word[AMOUNT_PADDING + i] = low[i];
         }
         U256 { word }
     }
@@ -139,27 +149,48 @@ impl U256 {
     pub fn to_u128(self) -> Option<u128>
         ensures { specs.int.SomeIf result (self < 2 ^ 128) self }
     {
-        let mut low = [0u8; 16];
-        for i in 0..16 {
+        for i in 0..AMOUNT_PADDING {
             if self.word[i] != 0 {
                 return None;
             }
-            low[i] = self.word[16 + i];
         }
-        Some(u128::from_be_bytes(low))
+        Some(self.low_u128())
+    }
+
+    /// Its low 128 bits; the rest are dropped.
+    pub fn low_u128(self) -> u128
+        ensures { result ≡ self % 2 ^ 128 }
+    {
+        let mut low = [0u8; AMOUNT_BYTES];
+        for i in 0..AMOUNT_BYTES {
+            low[i] = self.word[AMOUNT_PADDING + i];
+        }
+        u128::from_be_bytes(low)
     }
 
     /// Whether it is 0.
     pub fn is_zero(self) -> bool
         ensures { result ≡ eqb self 0 }
     {
-        self.word == [0u8; 32]
+        self.word == [0u8; WORD_BYTES]
     }
 
     /// Whether it is 2^256 - 1.
     pub fn is_max(self) -> bool
         ensures { result ≡ eqb self (2 ^ 256 - 1) }
     {
-        self.word == [0xffu8; 32]
+        self.word == [u8::MAX; WORD_BYTES]
     }
+}
+
+/// The word of a `bool`: 1 for true, 0 for false.
+#[total]
+pub fn word_of_bool(value: bool) -> Word
+    ensures { result ≡ specs.word_of (cond value 1 0) }
+{
+    let mut word = [0u8; WORD_BYTES];
+    if value {
+        word[WORD_BYTES - 1] = 1;
+    }
+    word
 }

@@ -6,7 +6,7 @@
 use alloc::vec::Vec;
 use core::marker::Model;
 use crate::selectors::{ERROR, Selector};
-use crate::word::{Address, U256, Word};
+use crate::word::{Address, U256, WORD_BYTES, Word, word_of_bool};
 
 /// A tuple being written, field by field in order. A clause sees its head, its tail and how many fields it has.
 #[derive(Drop)]
@@ -74,11 +74,7 @@ impl Writer {
         requires { length self.old.0 < 32 * self.old.2 }
         ensures { self.new ≡ (self.old.0 ++ specs.word_of (cond value 1 0), self.old.1, self.old.2) }
     {
-        let mut word = [0u8; 32];
-        if value {
-            word[31] = 1;
-        }
-        self.word(&word);
+        self.word(&word_of_bool(value));
     }
 
     /// Writes the next field as dynamic `bytes`: the head gets their offset from the start of the tuple, and the tail
@@ -94,11 +90,11 @@ impl Writer {
             )
         }
     {
-        let offset = 32 * self.fields + self.tail.len();
+        let offset = WORD_BYTES * self.fields + self.tail.len();
         self.word(&U256::from_u128(offset as u128).to_word());
         self.tail.extend_from_slice(&U256::from_u128(data.len() as u128).to_word());
         self.tail.extend_from_slice(data);
-        let padding = (32 - data.len() % 32) % 32;
+        let padding = (WORD_BYTES - data.len() % WORD_BYTES) % WORD_BYTES;
         for _ in 0..padding {
             self.tail.push(0);
         }

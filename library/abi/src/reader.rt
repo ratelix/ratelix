@@ -5,8 +5,11 @@
 
 use core::marker::Model;
 use crate::DecodeError;
-use crate::selectors::Selector;
-use crate::word::{Address, U256, Word};
+use crate::selectors::{SELECTOR_BYTES, Selector};
+use crate::word::{Address, U256, WORD_BYTES, Word, word_of_bool};
+
+const OFFSET_BYTES: usize = 8;
+const OFFSET_PADDING: usize = WORD_BYTES - OFFSET_BYTES;
 
 /// The arguments of one call, read by field index. A clause sees the list of their bytes.
 #[derive(Clone, Copy)]
@@ -23,10 +26,14 @@ impl<'a> Model for Reader<'a> {
 pub fn selector_of(calldata: &[u8]) -> Result<Selector, DecodeError>
     ensures { result ≡ specs.selector_of calldata.now }
 {
-    if calldata.len() < 4 {
+    if calldata.len() < SELECTOR_BYTES {
         return Err(DecodeError::TooShort);
     }
-    Ok([calldata[0], calldata[1], calldata[2], calldata[3]])
+    let mut selector = [0u8; SELECTOR_BYTES];
+    for i in 0..SELECTOR_BYTES {
+        selector[i] = calldata[i];
+    }
+    Ok(selector)
 }
 
 impl<'a> Reader<'a> {
@@ -34,10 +41,10 @@ impl<'a> Reader<'a> {
     pub fn of_call(calldata: &'a [u8]) -> Result<Reader<'a>, DecodeError>
         ensures { result ≡ specs.after_selector calldata.now }
     {
-        if calldata.len() < 4 {
+        if calldata.len() < SELECTOR_BYTES {
             return Err(DecodeError::TooShort);
         }
-        Ok(Reader { arguments: &calldata[4..] })
+        Ok(Reader { arguments: &calldata[SELECTOR_BYTES..] })
     }
 
     /// Reads data that has no selector, such as what a call returned.
@@ -52,15 +59,15 @@ impl<'a> Reader<'a> {
     pub fn word(&self, index: usize) -> Result<Word, DecodeError>
         ensures { result ≡ specs.read_word self.now index }
     {
-        let start = match index.checked_mul(32) {
+        let start = match index.checked_mul(WORD_BYTES) {
             Some(start) => start,
             None => return Err(DecodeError::TooShort),
         };
-        if start > self.arguments.len() || self.arguments.len() - start < 32 {
+        if start > self.arguments.len() || self.arguments.len() - start < WORD_BYTES {
             return Err(DecodeError::TooShort);
         }
-        let mut word = [0u8; 32];
-        for i in 0..32 {
+        let mut word = [0u8; WORD_BYTES];
+        for i in 0..WORD_BYTES {
             word[i] = self.arguments[start + i];
         }
         Ok(word)
@@ -105,16 +112,13 @@ impl<'a> Reader<'a> {
         ensures { result ≡ specs.read_bool self.now index }
     {
         let word = self.word(index)?;
-        for i in 0..31 {
-            if word[i] != 0 {
-                return Err(DecodeError::BoolNotClean);
-            }
+        if word == word_of_bool(false) {
+            return Ok(false);
         }
-        match word[31] {
-            0 => Ok(false),
-            1 => Ok(true),
-            _ => Err(DecodeError::BoolNotClean),
+        if word == word_of_bool(true) {
+            return Ok(true);
         }
+        Err(DecodeError::BoolNotClean)
     }
 
     /// Field `index` as dynamic `bytes`: the bytes its offset and length name, all inside the arguments.
@@ -128,7 +132,7 @@ impl<'a> Reader<'a> {
             Err(_) => return Err(DecodeError::OutOfRange),
         };
         let size = self.position(&length_word)?;
-        let start = offset + 32;
+        let start = offset + WORD_BYTES;
         if self.arguments.len() - start < size {
             return Err(DecodeError::OutOfRange);
         }
@@ -139,12 +143,16 @@ impl<'a> Reader<'a> {
     fn position(&self, word: &Word) -> Result<usize, DecodeError>
         ensures { result ≡ specs.position_in self.now word.now }
     {
-        for i in 0..24 {
+        for i in 0..OFFSET_PADDING {
             if word[i] != 0 {
                 return Err(DecodeError::OutOfRange);
             }
         }
-        let low = u64::from_be_bytes([word[24], word[25], word[26], word[27], word[28], word[29], word[30], word[31]]);
+        let mut low_bytes = [0u8; OFFSET_BYTES];
+        for i in 0..OFFSET_BYTES {
+            low_bytes[i] = word[OFFSET_PADDING + i];
+        }
+        let low = u64::from_be_bytes(low_bytes);
         if low > self.arguments.len() as u64 {
             return Err(DecodeError::OutOfRange);
         }

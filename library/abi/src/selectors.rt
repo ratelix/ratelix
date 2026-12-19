@@ -5,10 +5,11 @@
 
 use crate::word::Word;
 
-/// The first 4 bytes of a call's input, naming the function it calls.
-pub type Selector = [u8; 4];
+/// The bytes of a selector.
+pub const SELECTOR_BYTES: usize = 4;
 
-// ---- BEP-20, as EIP-20 defines it
+/// The first bytes of a call's input, naming the function it calls.
+pub type Selector = [u8; SELECTOR_BYTES];
 
 /// `totalSupply()`
 pub const TOTAL_SUPPLY: Selector = [0x18, 0x16, 0x0d, 0xdd];
@@ -37,8 +38,6 @@ pub const SYMBOL: Selector = [0x95, 0xd8, 0x9b, 0x41];
 /// `decimals()`
 pub const DECIMALS: Selector = [0x31, 0x3c, 0xe5, 0x67];
 
-// ---- PancakeSwap V2's factory and pair
-
 /// `getPair(address,address)`
 pub const GET_PAIR: Selector = [0xe6, 0xa4, 0x39, 0x05];
 
@@ -63,15 +62,11 @@ pub const TOKEN0: Selector = [0x0d, 0xfe, 0x16, 0x81];
 /// `token1()`
 pub const TOKEN1: Selector = [0xd2, 0x12, 0x20, 0xa7];
 
-// ---- WBNB
-
 /// `deposit()`
 pub const DEPOSIT: Selector = [0xd0, 0xe3, 0x0d, 0xb0];
 
 /// `Error(string)`, the revert data that wallets and explorers show as a message
 pub const ERROR: Selector = [0x08, 0xc3, 0x79, 0xa0];
-
-// ---- Event topics: the whole hash of the event's signature
 
 /// `Transfer(address,address,uint256)`
 pub const TRANSFER_TOPIC: Word = [
