@@ -4,7 +4,8 @@
 //! Graduation: the curve's tokens and BNB go to the PancakeSwap V2 pair, and the LP tokens to the dead address.
 
 use abi::Writer;
-use bsc::{Address, Word, env, event, pancake, token_calls, wbnb};
+use abi::selectors::GRADUATED_TOPIC;
+use bsc::{Address, env, event, pancake, token_calls, wbnb};
 
 use crate::book::{Book, Terms};
 use crate::calls;
@@ -12,12 +13,6 @@ use crate::refusal::Refusal;
 
 /// `0x000000000000000000000000000000000000dEaD`, which no key controls.
 const DEAD: Address = Address::from_bytes([0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0xde, 0xad]);
-
-/// `Graduated(address pair, uint256 tokens, uint256 wei, uint256 liquidity)`
-const GRADUATED: Word = [
-    0xcb, 0x64, 0xf2, 0x43, 0x60, 0x60, 0xc9, 0x57, 0x5d, 0xb2, 0x0c, 0x5d, 0xcf, 0x9c, 0xdc, 0x11,
-    0x65, 0x70, 0x17, 0xee, 0x5b, 0x03, 0x01, 0x94, 0x9f, 0x53, 0x1b, 0x3d, 0xd7, 0xda, 0x6b, 0x19,
-];
 
 #[total]
 pub fn is_due(terms: &Terms, book: &Book) -> bool
@@ -60,7 +55,7 @@ pub fn graduate(terms: &Terms, wei: u128) -> Result<(), Refusal>
     data.amount(tokens);
     data.amount(wei);
     data.uint256(liquidity);
-    event::emit(&[GRADUATED], &data.finish());
+    event::emit(&[GRADUATED_TOPIC], &data.finish());
     Ok(())
 }
 

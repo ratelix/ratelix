@@ -2,7 +2,8 @@
 // SPDX-License-Identifier: Apache-2.0
 
 use crate::launch::{Announced, Side, Terms, Trade};
-use abi::{Address, DecodeError, Reader, SELECTOR_BYTES, Selector, Word, Writer};
+use abi::selectors::{BOUGHT_TOPIC, GRADUATED_TOPIC, LAUNCHED_TOPIC, QUOTE_BUY, QUOTE_SELL, SOLD_TOPIC};
+use abi::{Address, DecodeError, Reader, Selector, Writer};
 use rpc::{Block, Client, Log, RpcError};
 use text::address;
 
@@ -23,103 +24,79 @@ pub enum Quote {
     SellTokens(u128),
 }
 
-/// The topics and selectors of the factory and curve that the server reads, hashed once at start-up.
-#[derive(Clone, Copy)]
-pub struct Interface {
-    launched: Word,
-    bought: Word,
-    sold: Word,
-    graduated: Word,
-    quote_buy: Selector,
-    quote_sell: Selector,
+/// The `eth_getLogs` topic filter for the factory's launches.
+pub fn launch_filter() -> Vec<Vec<String>> {
+    vec![vec![hex::encode(&LAUNCHED_TOPIC)]]
 }
 
-impl Interface {
-    pub fn new() -> Interface {
-        Interface {
-            launched: keccak::keccak256(b"Launched(address,address,address,string,string)"),
-            bought: keccak::keccak256(b"Bought(address,uint256,uint256,uint256)"),
-            sold: keccak::keccak256(b"Sold(address,uint256,uint256,uint256)"),
-            graduated: keccak::keccak256(b"Graduated(address,uint256,uint256,uint256)"),
-            quote_buy: selector(b"quoteBuy(uint256)"),
-            quote_sell: selector(b"quoteSell(uint256)"),
-        }
-    }
+/// The `eth_getLogs` topic filter for every curve's trades and graduation.
+pub fn curve_filter() -> Vec<Vec<String>> {
+    vec![[BOUGHT_TOPIC, SOLD_TOPIC, GRADUATED_TOPIC].iter().map(|topic| hex::encode(topic)).collect()]
+}
 
-    /// The `eth_getLogs` topic filter for the factory's launches.
-    pub fn launch_filter(&self) -> Vec<Vec<String>> {
-        vec![vec![hex::encode(&self.launched)]]
+/// `Launched(address indexed token, address indexed curve, address indexed creator, string name, string symbol)`
+pub fn announced(log: &Log) -> Result<Option<Announced>, DecodeError> {
+    let [topic, token, curve, creator] = log.topics.as_slice() else {
+        return Ok(None);
+    };
+    if *topic != LAUNCHED_TOPIC {
+        return Ok(None);
     }
+    let fields = Reader::of_data(&log.data);
+    Ok(Some(Announced {
+        token: Address::from_word(token)?,
+        curve: Address::from_word(curve)?,
+        creator: Address::from_word(creator)?,
+        name: String::from_utf8_lossy(fields.bytes(0)?).into_owned(),
+        symbol: String::from_utf8_lossy(fields.bytes(1)?).into_owned(),
+        block: log.block,
+    }))
+}
 
-    /// The `eth_getLogs` topic filter for every curve's trades and graduation.
-    pub fn curve_filter(&self) -> Vec<Vec<String>> {
-        vec![[self.bought, self.sold, self.graduated].iter().map(|topic| hex::encode(topic)).collect()]
+/// `Bought(address buyer, uint256 paidWei, uint256 tokens, uint256 feeWei)`,
+/// `Sold(address seller, uint256 tokens, uint256 paidWei, uint256 feeWei)` and
+/// `Graduated(address pair, uint256 tokens, uint256 wei, uint256 liquidity)`, none indexed.
+pub fn curve_event(log: &Log) -> Result<Option<CurveEvent>, DecodeError> {
+    let [topic] = log.topics.as_slice() else {
+        return Ok(None);
+    };
+    let fields = Reader::of_data(&log.data);
+    let curve = log.address;
+    if *topic == GRADUATED_TOPIC {
+        return Ok(Some(CurveEvent::Graduated { curve, pair: fields.address(0)? }));
     }
+    let side = if *topic == BOUGHT_TOPIC {
+        Side::Buy
+    } else if *topic == SOLD_TOPIC {
+        Side::Sell
+    } else {
+        return Ok(None);
+    };
+    let (wei, tokens) = match side {
+        Side::Buy => (fields.amount(1)?, fields.amount(2)?),
+        Side::Sell => (fields.amount(2)?, fields.amount(1)?),
+    };
+    let trade = Trade {
+        side,
+        trader: fields.address(0)?,
+        wei,
+        tokens,
+        fee_wei: fields.amount(3)?,
+        block: log.block,
+        tx: log.tx,
+    };
+    Ok(Some(CurveEvent::Traded { curve, trade }))
+}
 
-    /// `Launched(address indexed token, address indexed curve, address indexed creator, string name, string symbol)`
-    pub fn announced(&self, log: &Log) -> Result<Option<Announced>, DecodeError> {
-        let [topic, token, curve, creator] = log.topics.as_slice() else {
-            return Ok(None);
-        };
-        if *topic != self.launched {
-            return Ok(None);
-        }
-        let fields = Reader::of_data(&log.data);
-        Ok(Some(Announced {
-            token: Address::from_word(token)?,
-            curve: Address::from_word(curve)?,
-            creator: Address::from_word(creator)?,
-            name: String::from_utf8_lossy(fields.bytes(0)?).into_owned(),
-            symbol: String::from_utf8_lossy(fields.bytes(1)?).into_owned(),
-            block: log.block,
-        }))
-    }
-
-    /// `Bought(address buyer, uint256 paidWei, uint256 tokens, uint256 feeWei)`,
-    /// `Sold(address seller, uint256 tokens, uint256 paidWei, uint256 feeWei)` and
-    /// `Graduated(address pair, uint256 tokens, uint256 wei, uint256 liquidity)`, none indexed.
-    pub fn curve_event(&self, log: &Log) -> Result<Option<CurveEvent>, DecodeError> {
-        let [topic] = log.topics.as_slice() else {
-            return Ok(None);
-        };
-        let fields = Reader::of_data(&log.data);
-        let curve = log.address;
-        if *topic == self.graduated {
-            return Ok(Some(CurveEvent::Graduated { curve, pair: fields.address(0)? }));
-        }
-        let side = if *topic == self.bought {
-            Side::Buy
-        } else if *topic == self.sold {
-            Side::Sell
-        } else {
-            return Ok(None);
-        };
-        let (wei, tokens) = match side {
-            Side::Buy => (fields.amount(1)?, fields.amount(2)?),
-            Side::Sell => (fields.amount(2)?, fields.amount(1)?),
-        };
-        let trade = Trade {
-            side,
-            trader: fields.address(0)?,
-            wei,
-            tokens,
-            fee_wei: fields.amount(3)?,
-            block: log.block,
-            tx: log.tx,
-        };
-        Ok(Some(CurveEvent::Traded { curve, trade }))
-    }
-
-    /// The input of `quoteBuy(uint256)` or `quoteSell(uint256)`.
-    pub fn quote_call(&self, quote: Quote) -> Vec<u8> {
-        let (selector, amount) = match quote {
-            Quote::BuyWei(wei) => (self.quote_buy, wei),
-            Quote::SellTokens(tokens) => (self.quote_sell, tokens),
-        };
-        let mut input = Writer::new(1);
-        input.amount(amount);
-        input.finish_call(selector)
-    }
+/// The input of `quoteBuy(uint256)` or `quoteSell(uint256)`.
+pub fn quote_call(quote: Quote) -> Vec<u8> {
+    let (selector, amount) = match quote {
+        Quote::BuyWei(wei) => (QUOTE_BUY, wei),
+        Quote::SellTokens(tokens) => (QUOTE_SELL, tokens),
+    };
+    let mut input = Writer::new(1);
+    input.amount(amount);
+    input.finish_call(selector)
 }
 
 /// What calling `to` with `input` returns at the latest block.
@@ -147,16 +124,10 @@ pub fn returned_amount(data: &[u8]) -> Result<u128, DecodeError> {
     Reader::of_data(data).amount(0)
 }
 
-fn selector(signature: &[u8]) -> Selector {
-    let hash = keccak::keccak256(signature);
-    let mut selector = [0u8; SELECTOR_BYTES];
-    selector.copy_from_slice(&hash[..SELECTOR_BYTES]);
-    selector
-}
-
 #[cfg(test)]
 mod tests {
     use super::*;
+    use abi::Word;
 
     fn address(last: u8) -> Address {
         let mut bytes = [0u8; abi::ADDRESS_BYTES];
@@ -169,27 +140,18 @@ mod tests {
     }
 
     #[test]
-    fn hashes_the_signatures_it_reads() {
-        let interface = Interface::new();
-        assert_eq!(interface.quote_buy, [0x4b, 0xeb, 0x39, 0x4c]);
-        assert_eq!(interface.quote_sell, [0xa6, 0x41, 0x90, 0xc4]);
-    }
-
-    #[test]
     fn reads_a_launch_from_its_indexed_addresses_and_strings() {
-        let interface = Interface::new();
         let mut data = Writer::new(2);
         data.bytes(b"Moon Cat");
         data.bytes(b"MCAT");
-        let topics = vec![interface.launched, address(1).to_word(), address(2).to_word(), address(3).to_word()];
-        let announced = interface.announced(&log(address(9), topics, data.finish())).ok().flatten().unwrap();
+        let topics = vec![LAUNCHED_TOPIC, address(1).to_word(), address(2).to_word(), address(3).to_word()];
+        let announced = announced(&log(address(9), topics, data.finish())).ok().flatten().unwrap();
         assert!(announced.token == address(1) && announced.curve == address(2) && announced.creator == address(3));
         assert_eq!((announced.name.as_str(), announced.symbol.as_str(), announced.block), ("Moon Cat", "MCAT", 9));
     }
 
     #[test]
     fn reads_buys_and_sales_in_their_own_field_orders() {
-        let interface = Interface::new();
         let fields = |first: u128, second: u128| {
             let mut data = Writer::new(4);
             data.address(address(4));
@@ -198,10 +160,10 @@ mod tests {
             data.amount(3);
             data.finish()
         };
-        let bought = log(address(2), vec![interface.bought], fields(100, 5_000));
-        let sold = log(address(2), vec![interface.sold], fields(5_000, 97));
+        let bought = log(address(2), vec![BOUGHT_TOPIC], fields(100, 5_000));
+        let sold = log(address(2), vec![SOLD_TOPIC], fields(5_000, 97));
         for (event, side) in [(bought, Side::Buy), (sold, Side::Sell)] {
-            let Ok(Some(CurveEvent::Traded { curve, trade })) = interface.curve_event(&event) else {
+            let Ok(Some(CurveEvent::Traded { curve, trade })) = curve_event(&event) else {
                 panic!("not a trade");
             };
             assert!(curve == address(2) && trade.side == side && trade.trader == address(4));
@@ -211,26 +173,24 @@ mod tests {
 
     #[test]
     fn reads_a_graduation_and_ignores_other_events() {
-        let interface = Interface::new();
         let mut data = Writer::new(4);
         data.address(address(5));
         data.amount(1);
         data.amount(2);
         data.amount(3);
-        let graduated = log(address(2), vec![interface.graduated], data.finish());
-        let event = interface.curve_event(&graduated);
+        let graduated = log(address(2), vec![GRADUATED_TOPIC], data.finish());
+        let event = curve_event(&graduated);
         let into_pair = |curve: Address, pair: Address| curve == address(2) && pair == address(5);
         assert!(matches!(event, Ok(Some(CurveEvent::Graduated { curve, pair })) if into_pair(curve, pair)));
         let other = log(address(2), vec![[1; 32]], Vec::new());
-        assert!(matches!(interface.curve_event(&other), Ok(None)));
+        assert!(matches!(curve_event(&other), Ok(None)));
     }
 
     #[test]
     fn refuses_a_trade_with_a_dirty_address_word() {
-        let interface = Interface::new();
         let mut data = vec![0u8; 4 * abi::WORD_BYTES];
         data[0] = 1;
-        let bought = log(address(2), vec![interface.bought], data);
-        assert!(interface.curve_event(&bought).is_err());
+        let bought = log(address(2), vec![BOUGHT_TOPIC], data);
+        assert!(curve_event(&bought).is_err());
     }
 }

@@ -21,7 +21,7 @@ mod store;
 use abi::Address;
 use abi::selectors::TERMS;
 use config::{Config, ConfigError};
-use contract::{Interface, Quote};
+use contract::Quote;
 use http::{Response, Status};
 use indexer::Indexer;
 use json::Value;
@@ -52,7 +52,6 @@ struct App {
     config: Config,
     terms: Terms,
     client: Client,
-    interface: Interface,
     promises: Value,
     store: Arc<Mutex<Store>>,
 }
@@ -73,16 +72,14 @@ fn start() -> Result<(), StartError> {
     let config = config::load(&path).map_err(StartError::Config)?;
     let listener = TcpListener::bind(config.listen.as_str()).map_err(|error| StartError::Listen(error.kind()))?;
     let store = Arc::new(Mutex::new(Store::new()));
-    let interface = Interface::new();
     let indexer_client = Client::new(&config.rpc_url).map_err(StartError::Rpc)?;
-    let indexer = Indexer::new(indexer_client, interface, config.factory, config.start_block, store.clone());
+    let indexer = Indexer::new(indexer_client, config.factory, config.start_block, store.clone());
     let client = Client::new(&config.rpc_url).map_err(StartError::Rpc)?;
     let app = App {
         terms: read_terms(&client, config.factory)?,
         client,
         promises: promises::load().map_err(StartError::Promises)?,
         config,
-        interface,
         store,
     };
     thread::spawn_endless(move || indexer.run());
@@ -155,7 +152,7 @@ fn answer_quote(app: &App, curve: Address, quote: Quote) -> Response {
     if !app.store.lock().has_curve(curve) {
         return Response::error(Status::NotFound, "no launch has this curve");
     }
-    let output = match contract::call(&app.client, curve, &app.interface.quote_call(quote)) {
+    let output = match contract::call(&app.client, curve, &contract::quote_call(quote)) {
         Ok(output) => output,
         Err(RpcError::Node { message, .. }) => return Response::error(Status::BadRequest, &message),
         Err(error) => {

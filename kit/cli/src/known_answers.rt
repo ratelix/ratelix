@@ -25,7 +25,7 @@ fn selector_of(text: &str) -> Selector {
 
 #[test]
 fn hashes_each_selector_of_the_abi_library() {
-    let cases: [(&str, Selector); 24] = [
+    let cases: [(&str, Selector); 35] = [
         ("totalSupply()", selectors::TOTAL_SUPPLY),
         ("balanceOf(address)", selectors::BALANCE_OF),
         ("transfer(address,uint256)", selectors::TRANSFER),
@@ -46,10 +46,21 @@ fn hashes_each_selector_of_the_abi_library() {
         ("deposit()", selectors::DEPOSIT),
         ("withdraw(uint256)", selectors::WITHDRAW),
         ("openPool()", selectors::OPEN_POOL),
+        ("buy(uint256)", selectors::BUY),
+        ("quoteBuy(uint256)", selectors::QUOTE_BUY),
+        ("quoteSell(uint256)", selectors::QUOTE_SELL),
+        ("constructorArguments()", selectors::CONSTRUCTOR_ARGUMENTS),
+        ("launch(string,string,bytes32,uint256)", selectors::LAUNCH),
+        ("launchCount()", selectors::LAUNCH_COUNT),
+        ("launchAt(uint256)", selectors::LAUNCH_AT),
+        ("predict(address,bytes32)", selectors::PREDICT),
+        ("terms()", selectors::TERMS),
         ("Error(string)", selectors::ERROR),
         ("BadInput()", selectors::BAD_INPUT),
         ("UnknownSelector()", selectors::UNKNOWN_SELECTOR),
         ("Overflow()", selectors::OVERFLOW),
+        ("ValueNotAccepted()", selectors::VALUE_NOT_ACCEPTED),
+        ("CallFailed()", selectors::CALL_FAILED),
     ];
     for (text, expected) in cases {
         assert_eq!(selector_of(text), expected, "{text}");
@@ -58,9 +69,13 @@ fn hashes_each_selector_of_the_abi_library() {
 
 #[test]
 fn hashes_each_event_topic_of_the_abi_library() {
-    let cases: [(&str, Word); 2] = [
+    let cases: [(&str, Word); 6] = [
         ("Transfer(address,address,uint256)", selectors::TRANSFER_TOPIC),
         ("Approval(address,address,uint256)", selectors::APPROVAL_TOPIC),
+        ("Bought(address,uint256,uint256,uint256)", selectors::BOUGHT_TOPIC),
+        ("Sold(address,uint256,uint256,uint256)", selectors::SOLD_TOPIC),
+        ("Graduated(address,uint256,uint256,uint256)", selectors::GRADUATED_TOPIC),
+        ("Launched(address,address,address,string,string)", selectors::LAUNCHED_TOPIC),
     ];
     for (text, expected) in cases {
         assert_eq!(keccak::keccak256(text.as_bytes()), expected, "{text}");

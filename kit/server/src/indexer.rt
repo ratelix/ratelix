@@ -1,7 +1,7 @@
 // Copyright 2026 The Ratelix Authors
 // SPDX-License-Identifier: Apache-2.0
 
-use crate::contract::{self, CurveEvent, Interface};
+use crate::contract::{self, CurveEvent};
 use crate::launch::Launch;
 use crate::store::{Batch, Store};
 use abi::Address;
@@ -22,7 +22,6 @@ const RETRY: Duration = Duration::from_secs(10);
 /// Follows the factory and its curves from a start block, and puts what they emit into the store.
 pub struct Indexer {
     client: Client,
-    interface: Interface,
     factory: Address,
     next_block: u64,
     blocks_per_query: u64,
@@ -36,14 +35,8 @@ enum Progress {
 }
 
 impl Indexer {
-    pub fn new(
-        client: Client,
-        interface: Interface,
-        factory: Address,
-        start_block: u64,
-        store: Arc<Mutex<Store>>,
-    ) -> Indexer {
-        Indexer { client, interface, factory, next_block: start_block, blocks_per_query: MAX_BLOCKS_PER_QUERY, store }
+    pub fn new(client: Client, factory: Address, start_block: u64, store: Arc<Mutex<Store>>) -> Indexer {
+        Indexer { client, factory, next_block: start_block, blocks_per_query: MAX_BLOCKS_PER_QUERY, store }
     }
 
     /// Polls forever. A failed range is retried whole, so the store never holds half of one.
@@ -82,15 +75,15 @@ impl Indexer {
 
     fn fetch(&self, from: u64, to: u64) -> Result<Batch, RpcError> {
         let factory = address::show(self.factory);
-        let launch_logs = self.client.get_logs(Some(&factory), &self.interface.launch_filter(), from, to)?;
-        let mut curve_logs = self.client.get_logs(None, &self.interface.curve_filter(), from, to)?;
+        let launch_logs = self.client.get_logs(Some(&factory), &contract::launch_filter(), from, to)?;
+        let mut curve_logs = self.client.get_logs(None, &contract::curve_filter(), from, to)?;
         curve_logs.sort_by_key(|log| (log.block, log.index));
         let mut launches = Vec::new();
-        for announced in kept(&launch_logs, |log| self.interface.announced(log)) {
+        for announced in kept(&launch_logs, contract::announced) {
             let supply = self.supply(announced.token)?;
             launches.push(Launch::new(announced, supply));
         }
-        let events: Vec<CurveEvent> = kept(&curve_logs, |log| self.interface.curve_event(log));
+        let events: Vec<CurveEvent> = kept(&curve_logs, contract::curve_event);
         Ok(Batch { launches, events })
     }
 

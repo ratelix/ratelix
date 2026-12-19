@@ -10,7 +10,7 @@ mod price;
 mod refusal;
 mod trade;
 
-use abi::selectors::BUY;
+use abi::selectors::{BUY, QUOTE_BUY, QUOTE_SELL};
 use abi::{Reader, Selector, Writer, selector_of, word_of_bool};
 use alloc::vec::Vec;
 use bsc::call::constructor_arguments;
@@ -25,10 +25,6 @@ use refusal::Refusal;
 const SELL: Selector = [0xd7, 0x98, 0x75, 0xeb];
 /// `claimFees()`
 const CLAIM_FEES: Selector = [0xd2, 0x94, 0xf0, 0x93];
-/// `quoteBuy(uint256 paidWei)`
-const QUOTE_BUY: Selector = [0x4b, 0xeb, 0x39, 0x4c];
-/// `quoteSell(uint256 tokens)`
-const QUOTE_SELL: Selector = [0xa6, 0x41, 0x90, 0xc4];
 /// `reserves()`
 const RESERVES: Selector = [0x75, 0x17, 0x2a, 0x8b];
 /// `graduated()`
