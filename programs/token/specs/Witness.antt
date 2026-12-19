@@ -1,0 +1,40 @@
+-- Copyright 2026 The Ratelix Authors
+-- SPDX-License-Identifier: Apache-2.0
+
+-- Runs that meet each promise's assumptions: the curve at address 1 sends 5 units to address 3, and the pool is
+-- at address 2.
+
+from RattleGenerated.Prelude use None, Some, false, refl, tt, ℕ, ◌≡◌
+from std.List use List, [], ◌∷◌
+from Rattle.token.specs.Model use
+    Book, Distinct, Reachable, Terms, after, at_init, minted, moved, open_pool, step, sum_over, supply, transfer
+
+abbrev terms : Terms
+terms = record { curve = 1; pool = 2 }
+
+abbrev sent : Book
+sent = record (minted terms) { balance = moved (minted terms).balance 1 3 5 }
+
+-- Fixed supply and not a honeypot: the transfer is accepted, and the two holders still hold the whole supply.
+pub curve_sends : step terms (minted terms) (transfer 1 3 5) ≡ Some sent
+curve_sends = refl
+
+pub sent_is_reachable : Reachable terms sent
+sent_is_reachable = after (minted terms) sent (transfer 1 3 5) at_init curve_sends
+
+pub holders_are_distinct : Distinct [ 1, 3 ]
+holders_are_distinct = (refl, (refl, tt))
+
+pub supply_is_kept : sum_over [ 1, 3 ] sent.balance ≡ supply
+supply_is_kept = refl
+
+-- The pool is shut: the same transfer to the pool is refused.
+pub pool_refuses : step terms (minted terms) (transfer 1 2 5) ≡ None
+pool_refuses = refl
+
+-- Only the curve opens it.
+pub curve_opens : step terms (minted terms) (open_pool 1) ≡ Some (record (minted terms) { pool_open = true })
+curve_opens = refl
+
+pub stranger_cannot_open : step terms (minted terms) (open_pool 3) ≡ None
+stranger_cannot_open = refl

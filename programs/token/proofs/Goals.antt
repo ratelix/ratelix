@@ -1,0 +1,21 @@
+-- Copyright 2026 The Ratelix Authors
+-- SPDX-License-Identifier: Apache-2.0
+
+-- The token's promises over every set of terms, stated as goals. None is proved yet.
+
+from Rattle.token.specs.Model use FixedSupply, NoHoneypot, NoHoneypotFrom, OpensOnce, PoolShut, Terms
+
+abbrev pub fixed-supply : Type 0
+fixed-supply = (terms : Terms) → FixedSupply terms
+
+abbrev pub no-honeypot : Type 0
+no-honeypot = (terms : Terms) → NoHoneypot terms
+
+abbrev pub no-honeypot-from : Type 0
+no-honeypot-from = (terms : Terms) → NoHoneypotFrom terms
+
+abbrev pub pool-shut : Type 0
+pool-shut = (terms : Terms) → PoolShut terms
+
+abbrev pub opens-once : Type 0
+opens-once = (terms : Terms) → OpensOnce terms

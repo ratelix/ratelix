@@ -1,0 +1,8 @@
+-- Copyright 2026 The Ratelix Authors
+-- SPDX-License-Identifier: Apache-2.0
+
+pub mod Model
+pub mod Witness
+pub from Rattle.token.specs.Model use
+    Book, FixedSupply, NoHoneypot, NoHoneypotFrom, OpensOnce, PoolShut, Reachable, Step, Terms, minted,
+    may_receive, step, supply, unlimited

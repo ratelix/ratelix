@@ -1,0 +1,148 @@
+-- Copyright 2026 The Ratelix Authors
+-- SPDX-License-Identifier: Apache-2.0
+
+-- The token as a state machine: its books, the steps a call can take, and its promises. An address is the number
+-- its 20 bytes stand for, big-endian.
+
+from Prim.Native.Nat use suc, zero
+from RattleGenerated.Prelude use
+    Bool, None, Option, Some, cond, eqb, false, leb, not, true, ℕ, ⊤, ◌&&◌, ◌+◌, ◌-◌, ◌<◌, ◌||◌, ◌≡◌, ◌≢◌,
+    ◌≤◌, ◌⊎◌
+from native.List use get_elem?
+from std.List use List, [], ◌∷◌
+
+-- 10^9 tokens of 10^18 units. The code's `SUPPLY` must equal it.
+abbrev pub supply : ℕ
+supply = 1000000000000000000000000000
+
+-- 2^256 - 1: an allowance this large is never spent down.
+abbrev pub unlimited : ℕ
+unlimited = 115792089237316195423570985008687907853269984665640564039457584007913129639935
+
+-- Fixed at `init`.
+pub record Terms : Type 0 where
+  pub curve : ℕ
+  pub pool : ℕ
+
+pub record Book : Type 0 where
+  pub balance : ℕ → ℕ
+  pub allowance : ℕ → ℕ → ℕ
+  pub pool_open : Bool
+
+abbrev pub with_value : (ℕ → ℕ) → (who value : ℕ) → ℕ → ℕ
+with_value balance who value other = cond (eqb other who) value (balance other)
+
+-- The balances after `amount` moves from `from` to `to`. Moving to oneself changes nothing.
+abbrev pub moved : (ℕ → ℕ) → (from to amount : ℕ) → ℕ → ℕ
+moved balance from to amount =
+    with_value (with_value balance from (balance from - amount)) to
+        (with_value balance from (balance from - amount) to + amount)
+
+abbrev pub with_allowance : (ℕ → ℕ → ℕ) → (owner spender value : ℕ) → ℕ → ℕ → ℕ
+with_allowance allowance owner spender value o s =
+    cond (eqb o owner && eqb s spender) value (allowance o s)
+
+abbrev pub spent : (allowed amount : ℕ) → ℕ
+spent allowed amount = cond (eqb allowed unlimited) allowed (allowed - amount)
+
+-- The only rule a plain BEP-20 lacks: before graduation, the pool receives nothing.
+abbrev pub may_receive : Terms → Book → ℕ → Bool
+may_receive terms book to = book.pool_open || not (eqb to terms.pool)
+
+pub data Step : Type 0 where
+  transfer : (sender to amount : ℕ) → Step
+  transfer_from : (spender owner to amount : ℕ) → Step
+  approve : (owner spender amount : ℕ) → Step
+  open_pool : (sender : ℕ) → Step
+
+-- What a step makes of the books, or `None` if the call is refused.
+abbrev pub step : Terms → Book → Step → Option Book
+step terms book (transfer sender to amount) =
+    cond (may_receive terms book to && leb amount (book.balance sender))
+        (Some (record book { balance = moved book.balance sender to amount }))
+        None
+step terms book (transfer_from spender owner to amount) =
+    cond (may_receive terms book to && leb amount (book.balance owner)
+            && leb amount (book.allowance owner spender))
+        (Some (record book {
+            balance = moved book.balance owner to amount;
+            allowance = with_allowance book.allowance owner spender (spent (book.allowance owner spender) amount);
+        }))
+        None
+step terms book (approve owner spender amount) =
+    Some (record book { allowance = with_allowance book.allowance owner spender amount })
+step terms book (open_pool sender) =
+    cond (eqb sender terms.curve) (Some (record book { pool_open = true })) None
+
+-- After `init`: the whole supply is the curve's, nobody may spend for anybody, and the pool is shut.
+abbrev pub minted : Terms → Book
+minted terms = record {
+  balance = λ who. cond (eqb who terms.curve) supply 0;
+  allowance = λ _ _. 0;
+  pool_open = false;
+}
+
+-- The books any sequence of calls can reach.
+pub data Reachable (terms : Terms) : Book → Type 0 where
+  at_init : Reachable terms (minted terms)
+  after : (before later : Book) (call : Step)
+      → Reachable terms before → step terms before call ≡ Some later → Reachable terms later
+
+abbrev pub sum_over : List ℕ → (ℕ → ℕ) → ℕ
+sum_over [] _ = 0
+sum_over (who ∷ rest) balance = balance who + sum_over rest balance
+
+abbrev pub is_in : ℕ → List ℕ → Bool
+is_in _ [] = false
+is_in who (other ∷ rest) = eqb who other || is_in who rest
+
+abbrev pub Distinct : List ℕ → Type 0
+Distinct [] = ⊤
+Distinct (who ∷ rest) = (is_in who rest ≡ false) × Distinct rest
+
+-- Every address left out of `holders` holds nothing.
+abbrev pub Covers : List ℕ → (ℕ → ℕ) → Type 0
+Covers holders balance = (who : ℕ) → is_in who holders ≡ false → balance who ≡ 0
+
+-- The assumption under which storage keeps these books: Keccak (the model's `hash`) gives distinct slots to the
+-- distinct keys hashed in a run. Every promise below, once tied to storage, assumes it of that run's keys.
+abbrev pub NoCollision : (hash : List ℕ → ℕ) → List (List ℕ) → Type 0
+NoCollision hash keys =
+    (i j : ℕ) (a b : List ℕ) → get_elem? keys i ≡ Some a → get_elem? keys j ≡ Some b → hash a ≡ hash b → a ≡ b
+
+-- Promise, fixed supply: after any calls, the balances add up to exactly 10^9 tokens, summed over any list of
+-- distinct addresses that includes every holder. No call mints or burns.
+abbrev pub FixedSupply : Terms → Type 0
+FixedSupply terms =
+    (book : Book) → Reachable terms book → (holders : List ℕ) → Distinct holders → Covers holders book.balance
+    → sum_over holders book.balance ≡ supply
+
+-- Promise, not a honeypot: given enough gas, a holder can always send up to their balance to any address, except
+-- to the pool before graduation.
+abbrev pub NoHoneypot : Terms → Type 0
+NoHoneypot terms =
+    (book : Book) → Reachable terms book → (sender to amount : ℕ) → amount ≤ book.balance sender
+    → (book.pool_open ≡ true) ⊎ (to ≢ terms.pool)
+    → (later : Book) × (step terms book (transfer sender to amount) ≡ Some later)
+
+-- The same through an allowance: a spender can always move what both the balance and the allowance cover.
+abbrev pub NoHoneypotFrom : Terms → Type 0
+NoHoneypotFrom terms =
+    (book : Book) → Reachable terms book → (spender owner to amount : ℕ)
+    → amount ≤ book.balance owner → amount ≤ book.allowance owner spender
+    → (book.pool_open ≡ true) ⊎ (to ≢ terms.pool)
+    → (later : Book) × (step terms book (transfer_from spender owner to amount) ≡ Some later)
+
+-- Promise, the pool is shut until graduation: while it is shut, every transfer to it is refused.
+abbrev pub PoolShut : Terms → Type 0
+PoolShut terms =
+    (book : Book) → book.pool_open ≡ false → (sender spender amount : ℕ)
+    → (step terms book (transfer sender terms.pool amount) ≡ None)
+      × (step terms book (transfer_from spender sender terms.pool amount) ≡ None)
+
+-- Promise: only the curve opens the pool, and once open it never shuts.
+abbrev pub OpensOnce : Terms → Type 0
+OpensOnce terms =
+    (book later : Book) (call : Step) → step terms book call ≡ Some later
+    → (book.pool_open ≡ true → later.pool_open ≡ true)
+      × (book.pool_open ≡ false → later.pool_open ≡ true → call ≡ open_pool terms.curve)
