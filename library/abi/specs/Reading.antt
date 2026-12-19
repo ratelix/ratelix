@@ -33,9 +33,12 @@ read_address input index = and_then (read_word input index) address_of
 abbrev pub read_number : List ℕ → ℕ → Result ℕ DecodeError
 read_number input index = and_then (read_word input index) (λ word. Ok (number_of word))
 
+-- A number that fits 128 bits.
+abbrev pub amount_of : ℕ → Result ℕ DecodeError
+amount_of n = cond (ltb n (2 ^ 128)) (Ok n) (Err TooLarge)
+
 abbrev pub read_amount : List ℕ → ℕ → Result ℕ DecodeError
-read_amount input index =
-    and_then (read_number input index) (λ n. cond (ltb n (2 ^ 128)) (Ok n) (Err TooLarge))
+read_amount input index = and_then (read_number input index) amount_of
 
 abbrev pub bool_of : List ℕ → Result Bool DecodeError
 bool_of word =

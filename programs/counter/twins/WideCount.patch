@@ -1,0 +1,22 @@
+A u128 slot keeps the low 128 bits of a wider stored word, as the library first did.
+A stored 2^128 + 5 then reads as 5 and increment stores 6, so CountsByOne must fail at the store.
+
+--- a/library/bsc/src/storage.rt
++++ b/library/bsc/src/storage.rt
+@@ -51,14 +51,14 @@
+ 
+ impl StorageValue for u128 {
+     ghost encode = { λ n. specs.abi.word_of n };
+-    ghost decode = { λ word. specs.abi.amount_of (specs.abi.number_of word) };
++    ghost decode = { λ word. Ok (specs.abi.number_of word % 2 ^ 128) };
+ 
+     fn to_word(self) -> Word {
+         U256::from_u128(self).to_word()
+     }
+ 
+     fn from_word(word: Word) -> Result<u128, DecodeError> {
+-        U256::from_word(word).to_amount()
++        Ok(U256::from_word(word).low_u128())
+     }
+ }
+ 

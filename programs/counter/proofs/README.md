@@ -5,17 +5,15 @@ Evidence level E0: AnTT has not checked any file here.
 | File | What it holds |
 |---|---|
 | `Steps.antt` | How one more call keeps `CountsByOne`: a call that touches no count, a store of one more than the one value read, and any call while nothing is written |
-| `WideCount.antt` | A run that reads 2^128 + 5 from the count and stores 6, which `increment` can make, and which breaks `CountsByOne` |
 
 ## CountsByOne: open, and false of the code as it stands
 
 `always io` on `increment`, `read` and `main` asks that the calls so far meet `CountsByOne` after each system call.
 Three things stand in the way.
 
-1. `Slot<u128>::get` keeps the low 128 bits of the word it reads, and the model leaves storage from before a call
-   unknown, so `WideCount.antt` is a run of `increment` that breaks the promise. Either the count is read as a full
-   word and a value above `LARGEST` refused, or the promise rests on an invariant across transactions that slot 0
-   stays below 2^128. That choice changes the contract or the promise, so it is not made here.
+1. `Slot<u128>::get` now reverts on a stored word of 2^128 or more, so a wide count is never read as a smaller one.
+   `../twins/WideCount.patch` restores the truncating read, under which a stored 2^128 + 5 reads as 5 and
+   `increment` stores 6, so it must fail.
 2. `Slot::get`, `Slot::set` and `event::emit` in `library/bsc` have `ensures` clauses but no `always io` and no
    `ensures io`. A callee without `always io` may make any call, so each of the goals they raise in `increment` knows
    nothing of the exchange the call added. Missing, on each: `always io` saying its own calls are the one exchange its

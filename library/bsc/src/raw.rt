@@ -16,4 +16,4 @@ pub use context::{balance, call_value, caller, chain_id, number, self_balance, t
 pub use heap::Heap;
 pub use outside::{call, create2, log, return_data, static_call};
 pub use state::{sload, sstore, tload, tstore};
-pub use stop::finish;
+pub use stop::{finish, refuse};

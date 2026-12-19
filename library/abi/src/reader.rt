@@ -6,7 +6,7 @@
 use core::marker::Model;
 use crate::DecodeError;
 use crate::selectors::{SELECTOR_BYTES, Selector};
-use crate::word::{Address, U256, WORD_BYTES, Word, word_of_bool};
+use crate::word::{Address, U256, WORD_BYTES, Word, bool_of_word};
 
 const OFFSET_BYTES: usize = 8;
 const OFFSET_PADDING: usize = WORD_BYTES - OFFSET_BYTES;
@@ -101,24 +101,14 @@ impl<'a> Reader<'a> {
     pub fn amount(&self, index: usize) -> Result<u128, DecodeError>
         ensures { result ≡ specs.read_amount self.now index }
     {
-        match self.uint256(index)?.to_u128() {
-            Some(amount) => Ok(amount),
-            None => Err(DecodeError::TooLarge),
-        }
+        self.uint256(index)?.to_amount()
     }
 
     /// Field `index` as a `bool`: its word has to be 0 or 1, or `BoolNotClean`.
     pub fn boolean(&self, index: usize) -> Result<bool, DecodeError>
         ensures { result ≡ specs.read_bool self.now index }
     {
-        let word = self.word(index)?;
-        if word == word_of_bool(false) {
-            return Ok(false);
-        }
-        if word == word_of_bool(true) {
-            return Ok(true);
-        }
-        Err(DecodeError::BoolNotClean)
+        bool_of_word(&self.word(index)?)
     }
 
     /// Field `index` as dynamic `bytes`: the bytes its offset and length name, all inside the arguments.

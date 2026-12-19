@@ -9,4 +9,3 @@ from Rattle.core.specs.Lemmas.Auto use auto
 pub ruleset default_tactic = (auto)
 
 pub mod Steps
-pub mod WideCount

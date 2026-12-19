@@ -47,9 +47,10 @@ pub fn finish(succeeded: bool, data: &[u8]) -> !
     core::process::abort()
 }
 
+/// Reverts with no data.
 #[partial]
 #[unconfined]
-fn refuse() -> !
+pub fn refuse() -> !
     panics_only_if { ⊥ }
     spec { λ run. limited_to (λ _. call_named "exit") this-clauses run }
 {

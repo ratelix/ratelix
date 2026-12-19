@@ -157,6 +157,16 @@ impl U256 {
         Some(self.low_u128())
     }
 
+    /// The same number in 128 bits, or `TooLarge` if it is 2^128 or more.
+    pub fn to_amount(self) -> Result<u128, crate::DecodeError>
+        ensures { result ≡ specs.amount_of self }
+    {
+        match self.to_u128() {
+            Some(amount) => Ok(amount),
+            None => Err(crate::DecodeError::TooLarge),
+        }
+    }
+
     /// Its low 128 bits; the rest are dropped.
     pub fn low_u128(self) -> u128
         ensures { result ≡ self % 2 ^ 128 }
@@ -193,6 +203,19 @@ pub fn word_of_bool(value: bool) -> Word
         word[WORD_BYTES - 1] = 1;
     }
     word
+}
+
+/// The `bool` a word holds: its word has to be 0 or 1, or `BoolNotClean`.
+pub fn bool_of_word(word: &Word) -> Result<bool, crate::DecodeError>
+    ensures { result ≡ specs.bool_of word.now }
+{
+    if *word == word_of_bool(false) {
+        return Ok(false);
+    }
+    if *word == word_of_bool(true) {
+        return Ok(true);
+    }
+    Err(crate::DecodeError::BoolNotClean)
 }
 
 /// `bytes` at the start of a word with zeros after them, as Solidity turns a short `bytes` into a `bytes32`; `None` if
