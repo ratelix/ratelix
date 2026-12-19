@@ -1,0 +1,29 @@
+from Prim.Native.Nat use suc, zero, ℕ, ◌%◌, ◌*◌, ◌+◌, ◌/◌, ◌^◌
+from native.Bool use eqb, ltb
+from std.Bool use Bool, false, true, ◌&&◌
+from std.List use List, [], ◌∷◌
+
+abbrev pub byte_modulus : ℕ
+byte_modulus = 256
+
+-- The low `count` bytes of `n`, most significant first.
+abbrev pub to_big_endian : (count n : ℕ) → List ℕ
+to_big_endian zero _ = []
+to_big_endian (suc count) n =
+    ((n / (byte_modulus ^ count)) % byte_modulus) ∷ to_big_endian count n
+
+abbrev pub spell_after : (high : ℕ) (bytes : List ℕ) → ℕ
+spell_after high [] = high
+spell_after high (byte ∷ rest) = spell_after ((high * byte_modulus) + byte) rest
+
+abbrev pub from_big_endian : (bytes : List ℕ) → ℕ
+from_big_endian bytes = spell_after 0 bytes
+
+abbrev pub is_byte_list : List ℕ → Bool
+is_byte_list [] = true
+is_byte_list (n ∷ rest) = ltb n byte_modulus && is_byte_list rest
+
+abbrev pub equal_bytes : List ℕ → List ℕ → Bool
+equal_bytes [] [] = true
+equal_bytes (a ∷ rest) (b ∷ others) = eqb a b && equal_bytes rest others
+equal_bytes _ _ = false

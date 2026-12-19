@@ -1,0 +1,63 @@
+from Prim.Native.Nat use ℕ, ◌%◌, ◌*◌, ◌+◌, ◌-◌, ◌/◌, ◌^◌
+from RatelixEvm.Bytes use from_big_endian, to_big_endian
+from native.Bool use eqb, leb, ltb
+from std.Bool use Bool, cond, not, ◌&&◌
+from std.List use List
+
+abbrev pub bits_per_word : ℕ
+bits_per_word = 256
+
+abbrev pub bytes_per_word : ℕ
+bytes_per_word = 32
+
+abbrev pub word_modulus : ℕ
+word_modulus = 2 ^ bits_per_word
+
+abbrev pub is_word : ℕ → Bool
+is_word n = ltb n word_modulus
+
+abbrev pub wrapped : ℕ → ℕ
+wrapped n = n % word_modulus
+
+abbrev pub add_word : (a b : ℕ) → ℕ
+add_word a b = wrapped (a + b)
+
+abbrev pub sub_word : (a b : ℕ) → ℕ
+sub_word a b = wrapped ((a + word_modulus) - b)
+
+abbrev pub mul_word : (a b : ℕ) → ℕ
+mul_word a b = wrapped (a * b)
+
+-- DIV and MOD give 0 for a zero divisor (Yellow Paper, appendix H.2).
+abbrev pub div_word_down : (a b : ℕ) → ℕ
+div_word_down a b = cond (eqb b 0) 0 (a / b)
+
+abbrev pub mod_word : (a b : ℕ) → ℕ
+mod_word a b = cond (eqb b 0) 0 (a % b)
+
+abbrev pub lt_word : (a b : ℕ) → ℕ
+lt_word a b = cond (ltb a b) 1 0
+
+abbrev pub eq_word : (a b : ℕ) → ℕ
+eq_word a b = cond (eqb a b) 1 0
+
+abbrev pub adds_exactly : (a b : ℕ) → Bool
+adds_exactly a b = is_word (a + b)
+
+abbrev pub subtracts_exactly : (a b : ℕ) → Bool
+subtracts_exactly a b = leb b a
+
+abbrev pub multiplies_exactly : (a b : ℕ) → Bool
+multiplies_exactly a b = is_word (a * b)
+
+abbrev pub mul_div_down : (a b c : ℕ) → ℕ
+mul_div_down a b c = cond (eqb c 0) 0 ((a * b) / c)
+
+abbrev pub mul_divides_exactly : (a b c : ℕ) → Bool
+mul_divides_exactly a b c = not (eqb c 0) && is_word ((a * b) / c)
+
+abbrev pub word_to_bytes : ℕ → List ℕ
+word_to_bytes w = to_big_endian bytes_per_word w
+
+abbrev pub word_of_bytes : List ℕ → ℕ
+word_of_bytes bytes = from_big_endian bytes
