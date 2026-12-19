@@ -69,6 +69,8 @@ browser.
   [studies/](studies/evm-backend-cost.md), the [trace format](trace-format.md), [BSC's EVM](bsc-evm.md) and
   `records/`. The contribution guide is [CONTRIBUTING.md](../CONTRIBUTING.md) at the root.
 - `brand/`: the mark, the wordmark, lockups, social images and the brand guide.
+- `.github/`: the workflow that runs the checks on GitHub for every push and pull request, and Dependabot's
+  settings.
 
 ## Who may use what
 
@@ -87,7 +89,7 @@ table.
 | `programs/` | `library/abi/`, `library/bsc/`, `spec/`, `spec/bsc/`, `theory/` | `rattle/library/core/`, `rattle/library/alloc/`, `rattle/logic/`, `antt/lib/` |
 | `kit/` | `library/abi/` | `rattle/library/core/`, `rattle/library/std/` |
 | `toolchain/` | nothing | `antt/lib/` |
-| `web/`, `verify/`, `tools/`, `docs/`, `brand/` | nothing | nothing |
+| `web/`, `verify/`, `tools/`, `docs/`, `brand/`, `.github/` | nothing | nothing |
 
 Rattle's paths are read at the pinned commit. Some consequences of the table:
 
