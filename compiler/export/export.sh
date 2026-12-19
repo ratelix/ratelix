@@ -21,7 +21,7 @@ rm -f "$output"
 write_crates() {
   local crate
   for crate; do echo "${crate//@rattle\//$rattle/}"; done
-  echo "ratelix_entry $work/entry/main.rt alloc bump bsc $contract"
+  echo "ratelix_entry $work/entry/main.rt alloc bsc $contract"
 }
 
 sed "s/CONTRACT/$contract/g" "$here/entry.rt" > "$work/entry/main.rt"

@@ -6,7 +6,6 @@ _RATTLE_CRATES = [
     "core @rattle/library/core/src/lib.rt",
     "global @rattle/library/global/src/lib.rt",
     "alloc @rattle/library/alloc/src/lib.rt global",
-    "bump @rattle/library/bump/src/lib.rt",
 ]
 
 _LIBRARIES = [
