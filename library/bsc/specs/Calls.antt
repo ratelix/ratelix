@@ -3,7 +3,8 @@
 -- What the wrappers in `raw` say of a system call. The call table of `spec/bsc` says what each call may answer.
 
 from Prim.Native.String use String
-from RattleGenerated.Prelude use Bool, List, cond, length, pos, ℕ, ℤ, ◌++◌, ◌≡◌
+from RattleGenerated.Prelude use Bool, List, cond, eqb, length, not, pos, ℕ, ℤ, ◌++◌, ◌≡◌
+from Rattle.abi.specs use number_of, word_of
 from RatelixBsc.Calls use Exchange, IsCall, SystemRequest
 from std.List use [], ◌∷◌
 
@@ -47,3 +48,11 @@ Stored key word = Answered (request "sstore" [] [ key, word ]) []
 -- Where a `PairMap` at `slot` keeps the value for `first` and `second`.
 abbrev pub PairPlace : (slot first second place : List ℕ) → Type 0
 PairPlace slot first second place = (inner : List ℕ) × Hashed (first ++ slot) inner × Hashed (second ++ inner) place
+
+abbrev pub lock_key : List ℕ
+lock_key = word_of 0
+
+-- The lock's transient word was read, and `held` says whether it was not 0.
+abbrev pub LockSeen : Bool → Type 0
+LockSeen held =
+    (stored : List ℕ) × Answered (request "tload" [] [ lock_key ]) [ stored ] × (held ≡ not (eqb (number_of stored) 0))

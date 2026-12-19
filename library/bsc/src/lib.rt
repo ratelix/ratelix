@@ -5,6 +5,7 @@
 pub mod env;
 mod raw;
 pub mod storage;
+pub mod transient;
 pub mod u256;
 
 pub use abi::{self, Address, U256, Word};

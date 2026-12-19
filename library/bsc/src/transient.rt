@@ -1,0 +1,75 @@
+// SPDX-License-Identifier: Apache-2.0
+
+//! The re-entry lock, kept in transient storage so that the chain clears it when the transaction ends.
+
+use abi::{U256, Word};
+use alloc::vec::Vec;
+use crate::raw;
+
+/// Held by `call::call` for the whole of every outgoing call. A function that changes state checks it first, so a
+/// callee that calls back into this contract is refused.
+pub struct Lock;
+
+/// The lock was held: this call came back in during a call this contract made.
+#[derive(Clone, Copy, PartialEq, Eq)]
+pub struct Reentered;
+
+const LOCK_KEY: u128 = 0;
+const FREE: u128 = 0;
+const HELD: u128 = 1;
+
+impl Lock {
+    /// `Ok` unless an outgoing call of this contract is under way.
+    #[partial]
+    #[unconfined]
+    pub fn check() -> Result<(), Reentered>
+        ensures { specs.LockSeen (elim result [ Ok _ ↦ false | Err _ ↦ true ]) }
+        panics_only_if { ⊥ }
+        spec { λ run. limited_to (λ _. call_named "tload" ∪ call_named "exit") this-clauses run }
+    {
+        if Lock::is_held() { Err(Reentered) } else { Ok(()) }
+    }
+
+    /// Whether an outgoing call of this contract is under way.
+    #[partial]
+    #[unconfined]
+    pub fn is_held() -> bool
+        ensures { specs.LockSeen result }
+        panics_only_if { ⊥ }
+        spec { λ run. limited_to (λ _. call_named "tload" ∪ call_named "exit") this-clauses run }
+    {
+        !U256::from_word(raw::tload(&word(LOCK_KEY))).is_zero()
+    }
+
+    #[partial]
+    #[unconfined]
+    pub(crate) fn hold()
+        ensures { specs.Answered (specs.request "tstore" [] [ specs.lock_key, specs.abi.word_of 1 ]) [] }
+        panics_only_if { ⊥ }
+    {
+        raw::tstore(&word(LOCK_KEY), &word(HELD));
+    }
+
+    #[partial]
+    #[unconfined]
+    pub(crate) fn release()
+        ensures { specs.Answered (specs.request "tstore" [] [ specs.lock_key, specs.abi.word_of 0 ]) [] }
+        panics_only_if { ⊥ }
+    {
+        raw::tstore(&word(LOCK_KEY), &word(FREE));
+    }
+}
+
+impl Reentered {
+    /// The revert data for this refusal.
+    pub fn revert_data(self) -> Vec<u8> {
+        abi::error_message(b"re-entered")
+    }
+}
+
+#[total]
+fn word(number: u128) -> Word
+    ensures { result ≡ specs.abi.word_of number }
+{
+    U256::from_u128(number).to_word()
+}
