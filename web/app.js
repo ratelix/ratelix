@@ -49,7 +49,7 @@ const CHAINS = {
   97: {
     chainName: "BNB Smart Chain Testnet",
     nativeCurrency: { name: "tBNB", symbol: "tBNB", decimals: DECIMALS },
-    rpcUrls: ["https://data-seed-prebsc-1-s1.bnbchain.org:8545"],
+    rpcUrls: ["https://bsc-testnet-dataseed.bnbchain.org"],
   },
 };
 

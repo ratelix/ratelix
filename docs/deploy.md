@@ -255,10 +255,8 @@ the proxy as the container sees the host, and `listen` must be reachable through
 
 - `toolchain/rattle.rev` records the tree's SHA-256 as `pending`, so `fetch-rattle` prints the hash and stops. Record
   it and run again.
-- The repository has no `MODULE.bazel`. `toolchain/build-contract` writes one into its copy, but builds a package's
-  default target: a contract's crate rather than its `bytecode`, and no target at all for `kit/cli`. No script yet
-  runs the Bazel line of step 3.
-- `programs/launchpad/BUILD.bazel` has no `bytecode` target.
+- `MODULE.bazel` finds Rattle through `local_path_override` at `toolchain/rattle/rattle`, so `fetch-rattle` has to
+  leave the checkout there before step 3's Bazel line runs.
 - The fee address and the curve terms are not settled.
 
 ## Where mainnet differs
