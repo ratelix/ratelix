@@ -1,7 +1,8 @@
 // SPDX-License-Identifier: Apache-2.0
 
-//! Selectors and event topics. A selector is the first 4 bytes of the Keccak-256 hash of the function's signature,
-//! and a topic is the whole hash of the event's. The doc line on each constant is the signature that a test hashes.
+//! Selectors and event topics. A selector is the first 4 bytes of the Keccak-256 hash of a function's or an error's
+//! signature, and a topic is the whole hash of an event's. The doc line on each constant is the signature that a test
+//! hashes.
 
 use crate::word::Word;
 
@@ -65,8 +66,20 @@ pub const TOKEN1: Selector = [0xd2, 0x12, 0x20, 0xa7];
 /// `deposit()`
 pub const DEPOSIT: Selector = [0xd0, 0xe3, 0x0d, 0xb0];
 
+/// `openPool()`, which a launch token takes from its curve at graduation
+pub const OPEN_POOL: Selector = [0xeb, 0x57, 0x97, 0xa4];
+
 /// `Error(string)`, the revert data that wallets and explorers show as a message
 pub const ERROR: Selector = [0x08, 0xc3, 0x79, 0xa0];
+
+/// `BadInput()`
+pub const BAD_INPUT: Selector = [0x2b, 0xb9, 0xac, 0xf7];
+
+/// `UnknownSelector()`
+pub const UNKNOWN_SELECTOR: Selector = [0xdc, 0x66, 0xf6, 0x73];
+
+/// `Overflow()`
+pub const OVERFLOW: Selector = [0x35, 0x27, 0x8d, 0x12];
 
 /// `Transfer(address,address,uint256)`
 pub const TRANSFER_TOPIC: Word = [
