@@ -1,0 +1,99 @@
+from Prim.Native.Nat use ℕ, ◌*◌
+from RatelixBsc.Arithmetic use is_u256_op
+from RatelixBsc.Trace use exit_return, exit_revert
+from RatelixEvm.Addresses use bytes_per_address
+from RatelixEvm.Words use bytes_per_word
+from RattleDenotation.Platform use Buffer, Footprint
+from RattleIntegers.Integer use pos
+from RattleLanguage.Value use Pointer, Value, int, ptr
+from native.Bool use eqb, leb
+from std.Bool use Bool, cond, ◌||◌
+from std.List use List, [], ◌∷◌
+from std.Option use Option, none, some
+
+-- LOG0 to LOG4.
+abbrev pub max_log_topics : ℕ
+max_log_topics = 4
+
+abbrev pub buffer : Pointer → (size : ℕ) → Buffer
+buffer start size = record { start = start; size = size }
+
+abbrev pub word_at : Pointer → Buffer
+word_at start = buffer start bytes_per_word
+
+abbrev pub address_at : Pointer → Buffer
+address_at start = buffer start bytes_per_address
+
+abbrev pub footprint : (arguments : List ℕ) (sent filled : List Buffer) → Option Footprint
+footprint arguments sent filled = some (record { arguments = arguments; sent = sent; filled = filled })
+
+abbrev pub no_operands : List Value → Option Footprint
+no_operands [] = footprint [] [] []
+no_operands _ = none
+
+abbrev pub filling : (size : ℕ) → List Value → Option Footprint
+filling size [ ptr out ] = footprint [] [] [ buffer out size ]
+filling _ _ = none
+
+abbrev pub reading_slot : List Value → Option Footprint
+reading_slot [ ptr key, ptr out ] = footprint [] [ word_at key ] [ word_at out ]
+reading_slot _ = none
+
+abbrev pub writing_slot : List Value → Option Footprint
+writing_slot [ ptr key, ptr word ] = footprint [] [ word_at key, word_at word ] []
+writing_slot _ = none
+
+abbrev pub logging : List Value → Option Footprint
+logging [ ptr topics, int _ (pos count), ptr bytes, int _ (pos size) ] =
+    cond (leb count max_log_topics)
+      (footprint [ count, size ] [ buffer topics (bytes_per_word * count), buffer bytes size ] [])
+      none
+logging _ = none
+
+abbrev pub calling : List Value → Option Footprint
+calling [ ptr callee, ptr wei, ptr input, int _ (pos input_size), ptr out, int _ (pos out_size) ] =
+    footprint [ input_size, out_size ]
+      [ address_at callee, word_at wei, buffer input input_size ]
+      [ buffer out out_size ]
+calling _ = none
+
+abbrev pub static_calling : List Value → Option Footprint
+static_calling [ ptr callee, ptr input, int _ (pos input_size), ptr out, int _ (pos out_size) ] =
+    footprint [ input_size, out_size ] [ address_at callee, buffer input input_size ] [ buffer out out_size ]
+static_calling _ = none
+
+abbrev pub copying_return_data : List Value → Option Footprint
+copying_return_data [ ptr out, int _ (pos offset), int _ (pos size) ] =
+    footprint [ offset, size ] [] [ buffer out size ]
+copying_return_data _ = none
+
+abbrev pub creating : List Value → Option Footprint
+creating [ ptr wei, ptr salt, ptr code, int _ (pos code_size), ptr out ] =
+    footprint [ code_size ] [ word_at wei, word_at salt, buffer code code_size ] [ address_at out ]
+creating _ = none
+
+abbrev pub reading_balance : List Value → Option Footprint
+reading_balance [ ptr account, ptr out ] = footprint [] [ address_at account ] [ word_at out ]
+reading_balance _ = none
+
+abbrev pub hashing : List Value → Option Footprint
+hashing [ ptr bytes, int _ (pos size), ptr out ] = footprint [ size ] [ buffer bytes size ] [ word_at out ]
+hashing _ = none
+
+-- Every operation sends three words, even one that reads fewer.
+abbrev pub computing : List Value → Option Footprint
+computing [ int _ (pos op), ptr a, ptr b, ptr c, ptr out ] =
+    cond (is_u256_op op) (footprint [ op ] [ word_at a, word_at b, word_at c ] [ word_at out ]) none
+computing _ = none
+
+abbrev pub outputting : List Value → Option Footprint
+outputting [ ptr bytes, int _ (pos size) ] = footprint [ size ] [ buffer bytes size ] []
+outputting _ = none
+
+abbrev pub is_exit_status : ℕ → Bool
+is_exit_status status = eqb status exit_return || eqb status exit_revert
+
+-- Rattle's `IsExit` needs an exit to send nothing and pass its status alone.
+abbrev pub exiting : List Value → Option Footprint
+exiting [ int _ (pos status) ] = cond (is_exit_status status) (footprint [ status ] [] []) none
+exiting _ = none

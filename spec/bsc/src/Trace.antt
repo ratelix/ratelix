@@ -1,0 +1,106 @@
+from Prim.Native.Nat use Ordering, ℕ
+from Prim.Native.String use String, compare
+from RatelixEvm.Bytes use equal_bytes
+from RattleDenotation.Platform use Event, Exchange, replied
+from RattleIntegers.Integer use negsuc, pos, ℤ
+from native.Bool use eqb
+from native.List use get_or, length
+from std.Bool use Bool, cond, false, true, ◌&&◌, ◌||◌
+from std.List use List, [], ◌∷◌
+from std.Option use Option, none, some
+
+-- What a call that did its work answers.
+abbrev pub done_result : ℕ
+done_result = 0
+
+abbrev pub call_failed : ℕ
+call_failed = 0
+
+abbrev pub call_succeeded : ℕ
+call_succeeded = 1
+
+abbrev pub exit_return : ℕ
+exit_return = 0
+
+abbrev pub exit_revert : ℕ
+exit_revert = 1
+
+abbrev pub failure : ℤ
+failure = negsuc 0
+
+abbrev pub is_failure : ℤ → Bool
+is_failure (pos _) = false
+is_failure (negsuc n) = eqb n 0
+
+abbrev pub same_name : String → String → Bool
+same_name a b = elim (compare a b) [ Ordering.eq ↦ true | _ ↦ false ]
+
+abbrev pub is_named : String → Exchange → Bool
+is_named name call = same_name call.request.name name
+
+abbrev pub sent_at : Exchange → (index : ℕ) → List ℕ
+sent_at call index = get_or call.request.sent index []
+
+abbrev pub received_at : Exchange → (index : ℕ) → List ℕ
+received_at call index = get_or call.received index []
+
+abbrev pub argument_at : Exchange → (index : ℕ) → ℕ
+argument_at call index = get_or call.request.arguments index 0
+
+abbrev pub fills_nothing : Exchange → Bool
+fills_nothing call = eqb (length call.received) 0
+
+abbrev pub answered : (result : ℕ) → Exchange → Bool
+answered result call = elim call.result [ pos n ↦ eqb n result | negsuc _ ↦ false ]
+
+abbrev pub succeeded : Exchange → Bool
+succeeded call = elim call.result [ pos _ ↦ true | negsuc _ ↦ false ]
+
+abbrev pub result_number : Exchange → ℕ
+result_number call = elim call.result [ pos n ↦ n | negsuc _ ↦ 0 ]
+
+abbrev pub replies : List Event → List Exchange
+replies [] = []
+replies (replied _ call ∷ rest) = call ∷ replies rest
+replies (_ ∷ rest) = replies rest
+
+abbrev pub first_result : (name : String) → List Exchange → Option ℕ
+first_result _ [] = none
+first_result name (call ∷ rest) =
+    cond (is_named name call && succeeded call) (some (result_number call)) (first_result name rest)
+
+abbrev pub first_received : (name : String) → List Exchange → Option (List ℕ)
+first_received _ [] = none
+first_received name (call ∷ rest) =
+    cond (is_named name call && succeeded call) (some (received_at call 0)) (first_received name rest)
+
+abbrev pub repeats : Option ℕ → ℕ → Bool
+repeats none _ = true
+repeats (some first) n = eqb first n
+
+abbrev pub repeats_bytes : Option (List ℕ) → List ℕ → Bool
+repeats_bytes none _ = true
+repeats_bytes (some first) bytes = equal_bytes first bytes
+
+-- A successful call or CREATE2 may have re-entered this contract and written its storage. A failed
+-- one was undone with all it did, and a static call can write nothing.
+abbrev pub may_reenter : Exchange → Bool
+may_reenter call =
+    (is_named "call" call || is_named "create2" call) && answered call_succeeded call
+
+abbrev pub touches : (name : String) (key : List ℕ) → Exchange → Bool
+touches name key call = is_named name call && equal_bytes (sent_at call 0) key && succeeded call
+
+abbrev pub slot_after :
+    (write read : String) (key : List ℕ) → Option (List ℕ) → Exchange → Option (List ℕ)
+slot_after write read key known call =
+    cond (may_reenter call) none (
+      cond (touches write key call) (some (sent_at call 1)) (
+        cond (touches read key call) (some (received_at call 0)) known))
+
+-- Storage from before the run, or written by a run that re-entered it, is unknown.
+abbrev pub known_slot :
+    (write read : String) (key : List ℕ) → Option (List ℕ) → List Exchange → Option (List ℕ)
+known_slot _ _ _ known [] = known
+known_slot write read key known (call ∷ rest) =
+    known_slot write read key (slot_after write read key known call) rest
