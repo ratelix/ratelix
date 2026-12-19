@@ -1,0 +1,60 @@
+-- Copyright 2026 The Ratelix Authors
+-- SPDX-License-Identifier: Apache-2.0
+
+-- Runs that meet each promise's assumptions, on reserves of 1,000 wei and 1,000 tokens and a threshold of 500 wei.
+
+from RattleGenerated.Prelude use None, Some, false, refl, true, ℕ, ◌≡◌, ◌≤◌
+from std.List use [], ◌∷◌
+from Rattle.curve.specs.Model use
+    Book, Outcome, Reachable, Terms, after, at_init, buy, dead, gross_of, opening, sell, step, trading
+
+abbrev terms : Terms
+terms = record {
+  virtual_wei = 1000;
+  virtual_tokens = 1000;
+  sale_tokens = 800;
+  threshold_wei = 500;
+  fee_to = 7;
+  wbnb = 8;
+  pair = 9;
+  sound = (omega, omega, omega, omega);
+}
+
+-- Paying 100 wei: a fee of 1, and 99 wei buy 90 tokens (1,000,000 / 1,099 rounds up to 910 left).
+abbrev after_buying : Book
+after_buying = record { raised_wei = 99; sold = 90; fees_owed_wei = 1; closed = false }
+
+pub buying : step terms opening (buy 3 100 0) ≡ Some (trading after_buying [])
+buying = refl
+
+pub bought_is_reachable : Reachable terms after_buying
+bought_is_reachable = after opening (buy 3 100 0) (trading after_buying []) at_init buying
+
+-- Solvent: selling all 90 back would pay 98 wei, below the 99 kept.
+pub buy_back_is_covered : gross_of terms after_buying 90 ≤ 99
+buy_back_is_covered = omega
+
+-- Fee and payments: the sale pays the seller 98 wei and owes a fee of 0 (1% of 98, rounded down).
+abbrev after_selling : Book
+after_selling = record { raised_wei = 1; sold = 0; fees_owed_wei = 1; closed = false }
+
+pub selling : step terms after_buying (sell 3 90 0)
+    ≡ Some (trading after_selling [ record { to = 3; wei = 98 } ])
+selling = refl
+
+-- Graduation: paying 600 wei from the start reaches the threshold; 594 wei go to the pair, LP tokens to dead.
+abbrev graduated : Outcome
+graduated = record {
+  book = record { raised_wei = 0; sold = 372; fees_owed_wei = 6; closed = true };
+  payments = [ record { to = 8; wei = 594 } ];
+  to_pair_wei = 594;
+  lp_to = dead;
+  graduated = true;
+}
+
+pub graduating : step terms opening (buy 3 600 0) ≡ Some graduated
+graduating = refl
+
+-- Closed forever: after graduation the same buy is refused.
+pub closed_refuses : step terms graduated.book (buy 3 600 0) ≡ None
+closed_refuses = refl

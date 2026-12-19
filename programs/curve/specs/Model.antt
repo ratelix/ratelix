@@ -1,0 +1,226 @@
+-- Copyright 2026 The Ratelix Authors
+-- SPDX-License-Identifier: Apache-2.0
+
+-- The curve as a state machine. An address is the number its 20 bytes stand for, big-endian.
+
+from Prim.Native.Nat use suc, zero
+from RattleGenerated.Prelude use
+    Bool, None, Option, Some, cond, false, leb, ltb, not, true, ℕ, ⊤, ◌&&◌, ◌*◌, ◌+◌, ◌-◌, ◌/◌, ◌<◌, ◌≡◌, ◌≢◌,
+    ◌≤◌, ◌⊎◌
+from std.List use List, [], ◌∷◌
+
+abbrev pub fee_divisor : ℕ
+fee_divisor = 100
+
+abbrev pub fee_of : ℕ → ℕ
+fee_of wei = wei / fee_divisor
+
+abbrev pub div_up : ℕ → ℕ → ℕ
+div_up a d = (a + (d - 1)) / d
+
+-- Rounding the new token reserve up rounds the buyer's tokens down.
+abbrev pub tokens_out_of : (wei tokens net_wei : ℕ) → ℕ
+tokens_out_of wei tokens net_wei = tokens - div_up (wei * tokens) (wei + net_wei)
+
+-- Rounding the new BNB reserve up rounds the seller's BNB down.
+abbrev pub wei_out_of : (wei tokens tokens_in : ℕ) → ℕ
+wei_out_of wei tokens tokens_in = wei - div_up (wei * tokens) (tokens + tokens_in)
+
+-- The terms `init` accepts: no sale can empty the token reserve, and the tokens for sale reach the threshold.
+abbrev pub Sound : (virtual_wei virtual_tokens sale_tokens threshold_wei : ℕ) → Type 0
+Sound virtual_wei virtual_tokens sale_tokens threshold_wei =
+    (0 < virtual_wei) × (sale_tokens < virtual_tokens) × (0 < threshold_wei)
+    × (tokens_out_of virtual_wei virtual_tokens threshold_wei ≤ sale_tokens)
+
+pub record Terms : Type 0 where
+  pub virtual_wei : ℕ
+  pub virtual_tokens : ℕ
+  pub sale_tokens : ℕ
+  pub threshold_wei : ℕ
+  pub fee_to : ℕ
+  pub wbnb : ℕ
+  pub pair : ℕ
+  pub sound : Sound virtual_wei virtual_tokens sale_tokens threshold_wei
+
+pub record Book : Type 0 where
+  pub raised_wei : ℕ
+  pub sold : ℕ
+  pub fees_owed_wei : ℕ
+  pub closed : Bool
+
+abbrev pub opening : Book
+opening = record { raised_wei = 0; sold = 0; fees_owed_wei = 0; closed = false }
+
+abbrev pub wei_reserve : Terms → Book → ℕ
+wei_reserve terms book = terms.virtual_wei + book.raised_wei
+
+abbrev pub token_reserve : Terms → Book → ℕ
+token_reserve terms book = terms.virtual_tokens - book.sold
+
+-- 0x000000000000000000000000000000000000dEaD
+abbrev pub dead : ℕ
+dead = 57005
+
+pub record Payment : Type 0 where
+  pub to : ℕ
+  pub wei : ℕ
+
+pub data Step : Type 0 where
+  buy : (buyer paid_wei min_tokens : ℕ) → Step
+  sell : (seller tokens min_wei : ℕ) → Step
+  claim_fees : Step
+
+pub record Outcome : Type 0 where
+  pub book : Book
+  pub payments : List Payment
+  -- WBNB moved to the pair at graduation, after wrapping as much BNB.
+  pub to_pair_wei : ℕ
+  pub lp_to : ℕ
+  pub graduated : Bool
+
+abbrev pub trading : Book → List Payment → Outcome
+trading book payments = record { book = book; payments = payments; to_pair_wei = 0; lp_to = 0; graduated = false }
+
+abbrev pub graduating : Terms → Book → Outcome
+graduating terms book = record {
+  book = record book { raised_wei = 0; closed = true };
+  payments = [ record { to = terms.wbnb; wei = book.raised_wei } ];
+  to_pair_wei = book.raised_wei;
+  lp_to = dead;
+  graduated = true;
+}
+
+abbrev pub bought : Terms → Book → (paid_wei : ℕ) → ℕ
+bought terms book paid_wei =
+    tokens_out_of (wei_reserve terms book) (token_reserve terms book) (paid_wei - fee_of paid_wei)
+
+abbrev pub after_buy : Terms → Book → (paid_wei : ℕ) → Book
+after_buy terms book paid_wei = record book {
+  raised_wei = book.raised_wei + (paid_wei - fee_of paid_wei);
+  sold = book.sold + bought terms book paid_wei;
+  fees_owed_wei = book.fees_owed_wei + fee_of paid_wei;
+}
+
+abbrev pub buy_accepted : Terms → Book → (paid_wei min_tokens : ℕ) → Bool
+buy_accepted terms book paid_wei min_tokens =
+    not book.closed && ltb 0 (bought terms book paid_wei) && leb min_tokens (bought terms book paid_wei)
+    && leb (book.sold + bought terms book paid_wei) terms.sale_tokens
+
+abbrev pub gross_of : Terms → Book → (tokens : ℕ) → ℕ
+gross_of terms book tokens = wei_out_of (wei_reserve terms book) (token_reserve terms book) tokens
+
+abbrev pub seller_gets : Terms → Book → (tokens : ℕ) → ℕ
+seller_gets terms book tokens = gross_of terms book tokens - fee_of (gross_of terms book tokens)
+
+abbrev pub after_sell : Terms → Book → (tokens : ℕ) → Book
+after_sell terms book tokens = record book {
+  raised_wei = book.raised_wei - gross_of terms book tokens;
+  sold = book.sold - tokens;
+  fees_owed_wei = book.fees_owed_wei + fee_of (gross_of terms book tokens);
+}
+
+abbrev pub sell_accepted : Terms → Book → (tokens min_wei : ℕ) → Bool
+sell_accepted terms book tokens min_wei =
+    not book.closed && ltb 0 tokens && leb tokens book.sold && leb min_wei (seller_gets terms book tokens)
+    && leb (gross_of terms book tokens) book.raised_wei
+
+abbrev pub step : Terms → Book → Step → Option Outcome
+step terms book (buy _ paid_wei min_tokens) =
+    cond (buy_accepted terms book paid_wei min_tokens)
+        (Some (cond (leb terms.threshold_wei (after_buy terms book paid_wei).raised_wei)
+            (graduating terms (after_buy terms book paid_wei))
+            (trading (after_buy terms book paid_wei) [])))
+        None
+step terms book (sell seller tokens min_wei) =
+    cond (sell_accepted terms book tokens min_wei)
+        (Some (trading (after_sell terms book tokens) [ record { to = seller; wei = seller_gets terms book tokens } ]))
+        None
+step terms book claim_fees =
+    cond (ltb 0 book.fees_owed_wei)
+        (Some (trading (record book { fees_owed_wei = 0 }) [ record { to = terms.fee_to; wei = book.fees_owed_wei } ]))
+        None
+
+pub data Reachable (terms : Terms) : Book → Type 0 where
+  at_init : Reachable terms opening
+  after : (before : Book) (call : Step) (outcome : Outcome)
+      → Reachable terms before → step terms before call ≡ Some outcome → Reachable terms outcome.book
+
+abbrev pub paid_in : Step → ℕ
+paid_in (buy _ paid_wei _) = paid_wei
+paid_in (sell _ _ _) = 0
+paid_in claim_fees = 0
+
+abbrev pub sum_paid : List Payment → ℕ
+sum_paid [] = 0
+sum_paid (payment ∷ rest) = payment.wei + sum_paid rest
+
+abbrev pub Every : (Payment → Type 0) → List Payment → Type 0
+Every _ [] = ⊤
+Every Holds (payment ∷ rest) = Holds payment × Every Holds rest
+
+abbrev pub charged_on : Terms → Book → Step → ℕ
+charged_on _ _ (buy _ paid_wei _) = paid_wei
+charged_on terms book (sell _ tokens _) = gross_of terms book tokens
+charged_on _ _ claim_fees = 0
+
+-- Promise, the fee is exactly 1%, forever: each buy and each sale adds exactly 1% of the BNB it trades, rounded
+-- down, to what the fee address is owed, and a claim pays exactly what is owed, to the fee address only. No call
+-- changes the rate or the fee address.
+abbrev pub FeeExact : Terms → Type 0
+FeeExact terms =
+    (book : Book) → Reachable terms book → (call : Step) (outcome : Outcome) → step terms book call ≡ Some outcome
+    → ((call ≡ claim_fees) × (outcome.book.fees_owed_wei ≡ 0)
+        × (outcome.payments ≡ [ record { to = terms.fee_to; wei = book.fees_owed_wei } ]))
+      ⊎ ((call ≢ claim_fees)
+        × (outcome.book.fees_owed_wei ≡ book.fees_owed_wei + fee_of (charged_on terms book call)))
+
+-- Promise, the curve is solvent: while it trades, the BNB it keeps for buy-backs is at least what buying back every
+-- token it has sold would pay, in one sale, before the fee.
+abbrev pub Solvent : Terms → Type 0
+Solvent terms =
+    (book : Book) → Reachable terms book → book.closed ≡ false → gross_of terms book book.sold ≤ book.raised_wei
+
+-- Promise, the books balance: on every call, the BNB kept for buy-backs and fees plus the BNB paid in equals what is
+-- kept after plus what is sent out, so the curve's balance covers both.
+abbrev pub KeepsBooks : Terms → Type 0
+KeepsBooks terms =
+    (book : Book) → Reachable terms book → (call : Step) (outcome : Outcome) → step terms book call ≡ Some outcome
+    → book.raised_wei + book.fees_owed_wei + paid_in call
+      ≡ outcome.book.raised_wei + outcome.book.fees_owed_wei + sum_paid outcome.payments
+
+abbrev pub MayBePaid : Terms → Step → Outcome → Payment → Type 0
+MayBePaid terms call outcome payment =
+    (payment.to ≡ terms.fee_to)
+    ⊎ (((seller tokens min_wei : ℕ) × (call ≡ sell seller tokens min_wei) × (payment.to ≡ seller))
+      ⊎ ((outcome.graduated ≡ true) × (payment.to ≡ terms.wbnb) × (payment.wei ≡ outcome.to_pair_wei)))
+
+-- Promise: BNB leaves the curve only to a seller, to the fee address, or at graduation into WBNB that goes straight
+-- to the pair in the same call.
+abbrev pub PaysOnlyAllowed : Terms → Type 0
+PaysOnlyAllowed terms =
+    (book : Book) → Reachable terms book → (call : Step) (outcome : Outcome) → step terms book call ≡ Some outcome
+    → Every (MayBePaid terms call outcome) outcome.payments
+
+-- Promise, graduation can't be captured (1 of 3): a curve still trading is below its threshold, so it graduates in
+-- the very buy that reaches it, whoever makes that buy.
+abbrev pub BelowThreshold : Terms → Type 0
+BelowThreshold terms =
+    (book : Book) → Reachable terms book → book.closed ≡ false → book.raised_wei < terms.threshold_wei
+
+-- (2 of 3): that buy moves every wei raised to the pair fixed at `init`, sends the LP tokens to the dead address and
+-- closes the curve; the buyer chooses none of it. The token's `PoolShut` keeps anyone from pricing the pair before.
+abbrev pub GraduatesWhole : Terms → Type 0
+GraduatesWhole terms =
+    (book : Book) → Reachable terms book → (call : Step) (outcome : Outcome) → step terms book call ≡ Some outcome
+    → outcome.graduated ≡ true
+    → (buyer paid_wei min_tokens : ℕ) × (call ≡ buy buyer paid_wei min_tokens)
+      × (outcome.to_pair_wei ≡ book.raised_wei + (paid_wei - fee_of paid_wei))
+      × (outcome.lp_to ≡ dead) × (outcome.book.closed ≡ true) × (outcome.book.raised_wei ≡ 0)
+
+-- (3 of 3): after graduation the curve refuses every trade, forever.
+abbrev pub ClosedForever : Terms → Type 0
+ClosedForever terms =
+    (book : Book) → book.closed ≡ true
+    → ((buyer paid_wei min_tokens : ℕ) → step terms book (buy buyer paid_wei min_tokens) ≡ None)
+      × ((seller tokens min_wei : ℕ) → step terms book (sell seller tokens min_wei) ≡ None)
+      × ((outcome : Outcome) → step terms book claim_fees ≡ Some outcome → outcome.book.closed ≡ true)

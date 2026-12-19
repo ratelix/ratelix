@@ -1,0 +1,35 @@
+-- Copyright 2026 The Ratelix Authors
+-- SPDX-License-Identifier: Apache-2.0
+
+-- The curve's promises over every set of sound terms, stated as goals. None is proved yet.
+
+from RattleDenotation.Platform use Exchange
+from std.List use List
+from Rattle.curve.specs.Model use
+    BelowThreshold, Book, ClosedForever, FeeExact, GraduatesWhole, KeepsBooks, PaysOnlyAllowed, Solvent, Terms
+from Rattle.curve.specs.Trace use WholeAtCalls
+
+abbrev pub fee-exact : Type 0
+fee-exact = (terms : Terms) → FeeExact terms
+
+abbrev pub solvent : Type 0
+solvent = (terms : Terms) → Solvent terms
+
+abbrev pub keeps-books : Type 0
+keeps-books = (terms : Terms) → KeepsBooks terms
+
+abbrev pub pays-only-allowed : Type 0
+pays-only-allowed = (terms : Terms) → PaysOnlyAllowed terms
+
+abbrev pub below-threshold : Type 0
+below-threshold = (terms : Terms) → BelowThreshold terms
+
+abbrev pub graduates-whole : Type 0
+graduates-whole = (terms : Terms) → GraduatesWhole terms
+
+abbrev pub closed-forever : Type 0
+closed-forever = (terms : Terms) → ClosedForever terms
+
+-- Over the calls of any run of `main`, given the storage model's answers.
+abbrev pub whole-at-calls : Type 0
+whole-at-calls = (terms : Terms) (start : Book) (calls : List Exchange) → WholeAtCalls terms start calls
