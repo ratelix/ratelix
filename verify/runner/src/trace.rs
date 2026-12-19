@@ -103,11 +103,51 @@ impl FrameOp {
     }
 }
 
+/// How a frame closed, without its output.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Status {
+    Returned,
+    Reverted,
+    Halted,
+}
+
+impl Status {
+    pub fn name(self) -> &'static str {
+        match self {
+            Self::Returned => "returned",
+            Self::Reverted => "reverted",
+            Self::Halted => "halted",
+        }
+    }
+
+    pub fn parse(text: &str) -> Option<Self> {
+        [Self::Returned, Self::Reverted, Self::Halted].into_iter().find(|status| status.name() == text)
+    }
+}
+
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub enum Ending {
     Returned(Vec<u8>),
     Reverted(Vec<u8>),
     Halted,
+}
+
+impl Ending {
+    pub fn status(&self) -> Status {
+        match self {
+            Self::Returned(_) => Status::Returned,
+            Self::Reverted(_) => Status::Reverted,
+            Self::Halted => Status::Halted,
+        }
+    }
+
+    /// The return or revert data; nothing when the frame halted.
+    pub fn output(&self) -> &[u8] {
+        match self {
+            Self::Returned(output) | Self::Reverted(output) => output,
+            Self::Halted => &[],
+        }
+    }
 }
 
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -148,6 +188,23 @@ pub enum Outcome {
     Returned { output: Vec<u8>, after: State, refund: u64 },
     Reverted(Vec<u8>),
     Halted,
+}
+
+impl Outcome {
+    pub fn status(&self) -> Status {
+        match self {
+            Self::Returned { .. } => Status::Returned,
+            Self::Reverted(_) => Status::Reverted,
+            Self::Halted => Status::Halted,
+        }
+    }
+
+    pub fn output(&self) -> &[u8] {
+        match self {
+            Self::Returned { output, .. } | Self::Reverted(output) => output,
+            Self::Halted => &[],
+        }
+    }
 }
 
 #[derive(Clone, Debug, PartialEq, Eq)]

@@ -2,6 +2,9 @@ use std::fmt;
 
 const HEX_PREFIX: &str = "0x";
 const HEX_DIGITS: &[u8; 16] = b"0123456789abcdef";
+const BYTE_RADIX: u16 = 256;
+const RISE: char = '+';
+const FALL: char = '-';
 
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq, PartialOrd, Ord, Hash)]
 pub struct Address(pub [u8; 20]);
@@ -22,6 +25,8 @@ pub enum ValueError {
     NotDecimal(String),
     LeadingZero(String),
     TooLarge(String),
+    Unsigned(String),
+    NoChange(String),
 }
 
 impl fmt::Display for ValueError {
@@ -34,6 +39,8 @@ impl fmt::Display for ValueError {
             Self::NotDecimal(text) => write!(f, "{text:?} is not a string of decimal digits"),
             Self::LeadingZero(text) => write!(f, "{text:?} has a leading zero"),
             Self::TooLarge(text) => write!(f, "{text:?} is too large"),
+            Self::Unsigned(text) => write!(f, "{text:?} does not start with {RISE} or {FALL}"),
+            Self::NoChange(text) => write!(f, "{text:?} changes nothing"),
         }
     }
 }
@@ -123,6 +130,12 @@ impl Word {
         Some(Self(word))
     }
 
+    /// A word written with up to 32 bytes, widened at the low end.
+    pub fn parse_short(text: &str) -> Result<Self, ValueError> {
+        let bytes = decode_hex(text)?;
+        Self::from_low_bytes(&bytes).ok_or_else(|| ValueError::WrongLength { text: text.to_owned(), bytes: 32 })
+    }
+
     pub fn to_hex(&self) -> String {
         encode_hex(&self.0)
     }
@@ -178,6 +191,21 @@ impl Amount {
         digits.iter().rev().collect()
     }
 
+    /// `self - other`, unless `other` is larger.
+    pub fn checked_sub(&self, other: &Self) -> Option<Self> {
+        if self < other {
+            return None;
+        }
+        let mut difference = Self::ZERO;
+        let mut borrow = 0u16;
+        for index in (0..self.0.len()).rev() {
+            let value = BYTE_RADIX + u16::from(self.0[index]) - u16::from(other.0[index]) - borrow;
+            difference.0[index] = value.to_le_bytes()[0];
+            borrow = u16::from(value < BYTE_RADIX);
+        }
+        Some(difference)
+    }
+
     fn times_ten_plus(&mut self, digit: u8) -> bool {
         let mut carry = u16::from(digit);
         for byte in self.0.iter_mut().rev() {
@@ -191,11 +219,50 @@ impl Amount {
     fn divide_by_ten(&mut self) -> u8 {
         let mut remainder = 0u16;
         for byte in &mut self.0 {
-            let value = remainder * 256 + u16::from(*byte);
+            let value = remainder * BYTE_RADIX + u16::from(*byte);
             *byte = (value / 10).to_le_bytes()[0];
             remainder = value % 10;
         }
         remainder.to_le_bytes()[0]
+    }
+}
+
+/// A balance's change: a rise or a fall of a nonzero amount.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct Change {
+    pub rise: bool,
+    pub amount: Amount,
+}
+
+impl Change {
+    pub fn parse(text: &str) -> Result<Self, ValueError> {
+        let (rise, digits) = if let Some(digits) = text.strip_prefix(RISE) {
+            (true, digits)
+        } else if let Some(digits) = text.strip_prefix(FALL) {
+            (false, digits)
+        } else {
+            return Err(ValueError::Unsigned(text.to_owned()));
+        };
+        let amount = Amount::parse(digits)?;
+        if amount.is_zero() {
+            return Err(ValueError::NoChange(text.to_owned()));
+        }
+        Ok(Self { rise, amount })
+    }
+
+    /// How `before` became `after`, if it changed.
+    pub fn between(before: &Amount, after: &Amount) -> Option<Self> {
+        if let Some(amount) = after.checked_sub(before) {
+            return (!amount.is_zero()).then_some(Self { rise: true, amount });
+        }
+        before.checked_sub(after).map(|amount| Self { rise: false, amount })
+    }
+}
+
+impl fmt::Display for Change {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        let sign = if self.rise { RISE } else { FALL };
+        write!(f, "{sign}{}", self.amount.to_decimal())
     }
 }
 
@@ -257,6 +324,25 @@ mod tests {
             "0x000000000000000000000000000000000000000000000000000000000000000a"
         );
         assert_eq!(word.to_usize(), Some(10));
+    }
+
+    #[test]
+    fn changes_carry_a_sign_and_survive_subtraction() {
+        let before = Amount::parse("1000000000000000000").unwrap();
+        let after = Amount::parse("518605002942907593").unwrap();
+        let fall = Change::between(&before, &after).unwrap();
+        assert_eq!(fall.to_string(), "-481394997057092407");
+        assert_eq!(Change::parse("-481394997057092407"), Ok(fall));
+        assert_eq!(Change::between(&after, &before).unwrap().to_string(), "+481394997057092407");
+        assert_eq!(Change::between(&before, &before), None);
+        assert_eq!(Change::parse("5"), Err(ValueError::Unsigned("5".to_owned())));
+        assert_eq!(Change::parse("+0"), Err(ValueError::NoChange("+0".to_owned())));
+    }
+
+    #[test]
+    fn short_words_widen_at_the_low_end() {
+        assert_eq!(Word::parse_short("0x01").unwrap(), Word::from_low_bytes(&[1]).unwrap());
+        assert!(Word::parse_short(&format!("0x{}", "00".repeat(33))).is_err());
     }
 
     #[test]

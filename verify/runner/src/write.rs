@@ -1,10 +1,7 @@
-use crate::trace::{Account, Emit, Ending, Enter, Event, Leave, Outcome, Run, Trace};
+use crate::trace::{Account, Emit, Enter, Event, Leave, Outcome, Run, Trace};
 use crate::value::{Address, encode_hex};
 
 pub const VERSION: &str = "1";
-const RETURNED: &str = "returned";
-const REVERTED: &str = "reverted";
-const HALTED: &str = "halted";
 
 pub fn write_trace(trace: &Trace, out: &mut String) {
     write_run(&trace.run, out);
@@ -86,22 +83,19 @@ fn write_emit(emit: &Emit, out: &mut String) {
 }
 
 fn write_leave(leave: &Leave, out: &mut String) {
-    let (outcome, output) = ending_parts(&leave.ending);
     Line::new("leave")
         .text("depth", &leave.depth.to_string())
-        .text("outcome", outcome)
-        .text("output", &output)
+        .text("outcome", leave.ending.status().name())
+        .text("output", &encode_hex(leave.ending.output()))
         .text("gas", &leave.gas.to_string())
         .close(out);
 }
 
 fn write_end(outcome: &Outcome, out: &mut String) {
-    let (name, output) = match outcome {
-        Outcome::Returned { output, .. } => (RETURNED, encode_hex(output)),
-        Outcome::Reverted(output) => (REVERTED, encode_hex(output)),
-        Outcome::Halted => (HALTED, encode_hex(&[])),
-    };
-    Line::new("end").text("outcome", name).text("output", &output).close(out);
+    Line::new("end")
+        .text("outcome", outcome.status().name())
+        .text("output", &encode_hex(outcome.output()))
+        .close(out);
 }
 
 fn write_spent(gas: u64, refund: u64, out: &mut String) {
@@ -109,14 +103,6 @@ fn write_spent(gas: u64, refund: u64, out: &mut String) {
         .text("gas", &gas.to_string())
         .text("refund", &refund.to_string())
         .close(out);
-}
-
-fn ending_parts(ending: &Ending) -> (&'static str, String) {
-    match ending {
-        Ending::Returned(output) => (RETURNED, encode_hex(output)),
-        Ending::Reverted(output) => (REVERTED, encode_hex(output)),
-        Ending::Halted => (HALTED, encode_hex(&[])),
-    }
 }
 
 /// One compact JSON object. Every value is a name, decimal or hex, so nothing needs escaping.
@@ -158,7 +144,7 @@ impl Line {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::trace::{FrameOp, Fork, Message, State};
+    use crate::trace::{Ending, FrameOp, Fork, Message, State};
     use crate::value::{Amount, Word, decode_hex};
 
     const DOCUMENT: &str = include_str!("../../../docs/trace-format.md");

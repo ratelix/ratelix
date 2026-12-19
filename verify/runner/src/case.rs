@@ -1,8 +1,9 @@
 use std::collections::BTreeMap;
 use std::fmt;
 
-use serde_json::{Map, Value};
+use serde_json::Value;
 
+use crate::json::{list, members, parse_json, string, typed};
 use crate::trace::{Account, Fork, Message, Run, State};
 use crate::value::{Address, Amount, ValueError, Word, decode_hex, parse_count};
 use crate::write::VERSION;
@@ -32,9 +33,12 @@ pub enum CaseError {
     Version(String),
     Fork(String),
     Op(String),
+    Outcome(String),
+    Part(&'static str),
     TwiceListed(String),
     ZeroSlot(String),
     NoRuns,
+    NoCases,
 }
 
 impl fmt::Display for CaseError {
@@ -50,9 +54,12 @@ impl fmt::Display for CaseError {
             Self::Version(version) => write!(f, "version {version:?} is not {VERSION:?}"),
             Self::Fork(fork) => write!(f, "unknown fork {fork:?}"),
             Self::Op(op) => write!(f, "unknown op {op:?}"),
+            Self::Outcome(outcome) => write!(f, "unknown outcome {outcome:?}"),
+            Self::Part(member) => write!(f, "{member} has a part that is not hex or one named member"),
             Self::TwiceListed(what) => write!(f, "{what} is listed twice"),
             Self::ZeroSlot(key) => write!(f, "slot {key} holds zero, which a case never lists"),
             Self::NoRuns => write!(f, "the case has no runs"),
+            Self::NoCases => write!(f, "the program has no cases"),
         }
     }
 }
@@ -60,8 +67,8 @@ impl fmt::Display for CaseError {
 impl std::error::Error for CaseError {}
 
 pub fn parse_case(text: &str) -> Result<Case, CaseError> {
-    let value: Value = serde_json::from_str(text).map_err(|error| CaseError::Json(error.to_string()))?;
-    let case = members(&value, "the case", &CASE_MEMBERS)?;
+    let value = parse_json(text)?;
+    let case = members(&value, "the case", &CASE_MEMBERS, &[])?;
     let version = string(case, "version")?;
     if version != VERSION {
         return Err(CaseError::Version(version.to_owned()));
@@ -72,6 +79,12 @@ pub fn parse_case(text: &str) -> Result<Case, CaseError> {
         return Err(CaseError::NoRuns);
     }
     Ok(Case { state, runs })
+}
+
+/// A list of accounts, written as a case's `state`.
+pub fn parse_accounts(text: &str) -> Result<State, CaseError> {
+    let value = parse_json(text)?;
+    parse_state(value.as_array().ok_or(CaseError::NotList("the accounts"))?)
 }
 
 fn parse_state(accounts: &[Value]) -> Result<State, CaseError> {
@@ -86,7 +99,7 @@ fn parse_state(accounts: &[Value]) -> Result<State, CaseError> {
 }
 
 fn parse_account(value: &Value) -> Result<(Address, Account), CaseError> {
-    let object = members(value, "an account", &ACCOUNT_MEMBERS)?;
+    let object = members(value, "an account", &ACCOUNT_MEMBERS, &[])?;
     let address = typed(object, "address", Address::parse)?;
     let mut account = Account {
         wei: typed(object, "wei", Amount::parse)?,
@@ -95,7 +108,7 @@ fn parse_account(value: &Value) -> Result<(Address, Account), CaseError> {
         slots: BTreeMap::new(),
     };
     for slot in list(object, "slots")? {
-        let slot = members(slot, "a slot", &SLOT_MEMBERS)?;
+        let slot = members(slot, "a slot", &SLOT_MEMBERS, &[])?;
         let key = typed(slot, "key", Word::parse)?;
         let word = typed(slot, "word", Word::parse)?;
         if word.is_zero() {
@@ -109,7 +122,7 @@ fn parse_account(value: &Value) -> Result<(Address, Account), CaseError> {
 }
 
 fn parse_run(value: &Value) -> Result<Run, CaseError> {
-    let object = members(value, "a run", &RUN_MEMBERS)?;
+    let object = members(value, "a run", &RUN_MEMBERS, &[])?;
     let fork = string(object, "fork")?;
     let op = string(object, "op")?;
     Ok(Run {
@@ -124,41 +137,6 @@ fn parse_run(value: &Value) -> Result<Run, CaseError> {
         input: typed(object, "input", decode_hex)?,
         gas: typed(object, "gas", parse_count)?,
     })
-}
-
-fn members<'a>(
-    value: &'a Value,
-    place: &'static str,
-    expected: &[&'static str],
-) -> Result<&'a Map<String, Value>, CaseError> {
-    let object = value.as_object().ok_or(CaseError::NotObject(place))?;
-    if let Some(member) = object.keys().find(|key| !expected.iter().any(|member| *member == key.as_str())) {
-        return Err(CaseError::Unknown { place, member: member.clone() });
-    }
-    if let Some(member) = expected.iter().copied().find(|member| !object.contains_key(*member)) {
-        return Err(CaseError::Missing { place, member });
-    }
-    Ok(object)
-}
-
-fn string<'a>(object: &'a Map<String, Value>, member: &'static str) -> Result<&'a str, CaseError> {
-    object.get(member).and_then(Value::as_str).ok_or(CaseError::NotText(member))
-}
-
-fn list<'a>(object: &'a Map<String, Value>, member: &'static str) -> Result<&'a [Value], CaseError> {
-    object
-        .get(member)
-        .and_then(Value::as_array)
-        .map(Vec::as_slice)
-        .ok_or(CaseError::NotList(member))
-}
-
-fn typed<T>(
-    object: &Map<String, Value>,
-    member: &'static str,
-    parse: impl Fn(&str) -> Result<T, ValueError>,
-) -> Result<T, CaseError> {
-    parse(string(object, member)?).map_err(|error| CaseError::Value { member, error })
 }
 
 #[cfg(test)]
