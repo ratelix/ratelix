@@ -1,0 +1,34 @@
+// Copyright 2026 The Ratelix Authors
+// SPDX-License-Identifier: Apache-2.0
+
+//! `rbsc`, the command line for Ratelix contracts on BNB Smart Chain. It never holds a private key: a transaction it
+//! writes leaves unsigned, and one it sends arrives signed.
+
+#![dialect(Rust)]
+
+mod arguments;
+mod command;
+mod decimal;
+mod error;
+mod files;
+mod literal;
+mod predict;
+mod signature;
+mod transaction;
+mod values;
+
+use std::process::ExitCode;
+
+fn main() -> ExitCode {
+    let words: Vec<String> = std::env::args().skip(1).collect();
+    match command::Command::parse(&words).and_then(command::Command::run) {
+        Ok(output) => {
+            println!("{output}");
+            ExitCode::SUCCESS
+        }
+        Err(error) => {
+            eprintln!("rbsc: {error}");
+            ExitCode::FAILURE
+        }
+    }
+}

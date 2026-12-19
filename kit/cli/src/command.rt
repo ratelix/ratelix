@@ -1,0 +1,118 @@
+// Copyright 2026 The Ratelix Authors
+// SPDX-License-Identifier: Apache-2.0
+
+//! The commands `rbsc` knows, each parsed once from its words into checked values and then run.
+
+use abi::Address;
+
+use crate::arguments::Arguments;
+use crate::error::CliError;
+use crate::predict::{self, Launch};
+use crate::signature::Signature;
+use crate::transaction::{self, Fields};
+use crate::values::{self, AbiValue};
+use crate::literal;
+
+pub const USAGE: &str = "usage:
+  rbsc help
+  rbsc selector <signature>
+  rbsc keccak <0x-hex | text>
+  rbsc abi encode <signature> <value>...
+  rbsc abi decode <signature> <0x-data>
+  rbsc predict <factory> <creator> <salt> --token-code <file> --curve-code <file>
+  rbsc tx deploy <code-file> --chain <56|97> --nonce <n> --gas-price <wei> --gas <g> [--value <wei>]
+  rbsc tx call <to> <0x-data> --chain <56|97> --nonce <n> --gas-price <wei> --gas <g> [--value <wei>]";
+
+const TOKEN_CODE: &str = "token-code";
+const CURVE_CODE: &str = "curve-code";
+
+pub enum Command {
+    Help,
+    Selector(Signature),
+    Keccak(Vec<u8>),
+    AbiEncode { signature: Signature, values: Vec<AbiValue> },
+    AbiDecode { signature: Signature, data: Vec<u8> },
+    Predict(Launch),
+    TxDeploy { code_file: String, fields: Fields },
+    TxCall { to: Address, data: Vec<u8>, fields: Fields },
+}
+
+impl Command {
+    pub fn parse(words: &[String]) -> Result<Command, CliError> {
+        let arguments = Arguments::split(words)?;
+        match arguments.positional() {
+            [] | ["help"] => parse_help(&arguments),
+            ["selector", signature] => parse_selector(&arguments, signature),
+            ["keccak", message] => parse_keccak(&arguments, message),
+            ["abi", "encode", signature, texts @ ..] => parse_abi_encode(&arguments, signature, texts),
+            ["abi", "decode", signature, data] => parse_abi_decode(&arguments, signature, data),
+            ["predict", factory, creator, salt] => parse_predict(&arguments, factory, creator, salt),
+            ["tx", "deploy", code_file] => parse_tx_deploy(&arguments, code_file),
+            ["tx", "call", to, data] => parse_tx_call(&arguments, to, data),
+            _ => Err(CliError::Usage),
+        }
+    }
+
+    pub fn run(self) -> Result<String, CliError> {
+        match self {
+            Command::Help => Ok(USAGE.to_string()),
+            Command::Selector(signature) => Ok(hex::encode(&signature.selector())),
+            Command::Keccak(message) => Ok(hex::encode(&keccak::keccak256(&message))),
+            Command::AbiEncode { signature, values } => Ok(hex::encode(&values::encode(&signature, &values))),
+            Command::AbiDecode { signature, data } => values::decode(&signature, &data),
+            Command::Predict(launch) => predict::predict(&launch),
+            Command::TxDeploy { code_file, fields } => transaction::deploy(&code_file, &fields),
+            Command::TxCall { to, data, fields } => Ok(transaction::call(to, &data, &fields)),
+        }
+    }
+}
+
+fn parse_help(arguments: &Arguments<'_>) -> Result<Command, CliError> {
+    arguments.allow_only(&[])?;
+    Ok(Command::Help)
+}
+
+fn parse_selector(arguments: &Arguments<'_>, signature: &str) -> Result<Command, CliError> {
+    arguments.allow_only(&[])?;
+    Ok(Command::Selector(Signature::parse(signature)?))
+}
+
+fn parse_keccak(arguments: &Arguments<'_>, message: &str) -> Result<Command, CliError> {
+    arguments.allow_only(&[])?;
+    Ok(Command::Keccak(literal::message(message)?))
+}
+
+fn parse_abi_encode(arguments: &Arguments<'_>, signature: &str, texts: &[&str]) -> Result<Command, CliError> {
+    arguments.allow_only(&[])?;
+    let signature = Signature::parse(signature)?;
+    let values = values::parse_all(&signature, texts)?;
+    Ok(Command::AbiEncode { signature, values })
+}
+
+fn parse_abi_decode(arguments: &Arguments<'_>, signature: &str, data: &str) -> Result<Command, CliError> {
+    arguments.allow_only(&[])?;
+    Ok(Command::AbiDecode { signature: Signature::parse(signature)?, data: literal::bytes("the data", data)? })
+}
+
+fn parse_predict(arguments: &Arguments<'_>, factory: &str, creator: &str, salt: &str) -> Result<Command, CliError> {
+    arguments.allow_only(&[TOKEN_CODE, CURVE_CODE])?;
+    Ok(Command::Predict(Launch {
+        factory: literal::address("the factory", factory)?,
+        creator: literal::address("the creator", creator)?,
+        salt: literal::word("the salt", salt)?,
+        token_code: arguments.required(TOKEN_CODE)?.to_string(),
+        curve_code: arguments.required(CURVE_CODE)?.to_string(),
+    }))
+}
+
+fn parse_tx_deploy(arguments: &Arguments<'_>, code_file: &str) -> Result<Command, CliError> {
+    Ok(Command::TxDeploy { code_file: code_file.to_string(), fields: Fields::parse(arguments)? })
+}
+
+fn parse_tx_call(arguments: &Arguments<'_>, to: &str, data: &str) -> Result<Command, CliError> {
+    Ok(Command::TxCall {
+        to: literal::address("the recipient", to)?,
+        data: literal::bytes("the data", data)?,
+        fields: Fields::parse(arguments)?,
+    })
+}

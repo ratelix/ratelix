@@ -1,0 +1,100 @@
+// Copyright 2026 The Ratelix Authors
+// SPDX-License-Identifier: Apache-2.0
+
+//! Legacy transactions with EIP-155 replay protection, in the unsigned form a signer outside `rbsc` hashes and
+//! signs.
+
+use abi::Address;
+
+use crate::arguments::Arguments;
+use crate::error::CliError;
+use crate::{files, literal};
+
+const CHAIN: &str = "chain";
+const NONCE: &str = "nonce";
+const GAS_PRICE: &str = "gas-price";
+const GAS: &str = "gas";
+const VALUE: &str = "value";
+const OPTIONS: [&str; 5] = [CHAIN, NONCE, GAS_PRICE, GAS, VALUE];
+
+const MAINNET_ID: u64 = 56;
+const TESTNET_ID: u64 = 97;
+const UNSIGNED_R_AND_S: u128 = 0;
+
+/// BNB Smart Chain and its testnet, the two chains a transaction may name.
+#[derive(Clone, Copy)]
+pub enum Chain {
+    Mainnet,
+    Testnet,
+}
+
+impl Chain {
+    fn from_id(id: u64) -> Result<Chain, CliError> {
+        match id {
+            MAINNET_ID => Ok(Chain::Mainnet),
+            TESTNET_ID => Ok(Chain::Testnet),
+            other => Err(CliError::UnknownChain(other)),
+        }
+    }
+
+    fn id(self) -> u64 {
+        match self {
+            Chain::Mainnet => MAINNET_ID,
+            Chain::Testnet => TESTNET_ID,
+        }
+    }
+}
+
+/// What a transaction carries besides its recipient and its data. The value is 0 unless `--value` says otherwise.
+pub struct Fields {
+    chain: Chain,
+    nonce: u64,
+    gas_price: u128,
+    gas: u64,
+    value: u128,
+}
+
+impl Fields {
+    pub fn parse(arguments: &Arguments<'_>) -> Result<Fields, CliError> {
+        arguments.allow_only(&OPTIONS)?;
+        let value = match arguments.option(VALUE) {
+            Some(text) => literal::number(VALUE, text)?,
+            None => 0,
+        };
+        Ok(Fields {
+            chain: Chain::from_id(literal::number(CHAIN, arguments.required(CHAIN)?)?)?,
+            nonce: literal::number(NONCE, arguments.required(NONCE)?)?,
+            gas_price: literal::number(GAS_PRICE, arguments.required(GAS_PRICE)?)?,
+            gas: literal::number(GAS, arguments.required(GAS)?)?,
+            value,
+        })
+    }
+}
+
+/// A deployment of the init code in `code_file`, as unsigned RLP in hex.
+pub fn deploy(code_file: &str, fields: &Fields) -> Result<String, CliError> {
+    let code = files::read_code(code_file)?;
+    Ok(hex::encode(&unsigned(None, &code, fields)))
+}
+
+/// A call of `to` with `data`, as unsigned RLP in hex.
+pub fn call(to: Address, data: &[u8], fields: &Fields) -> String {
+    hex::encode(&unsigned(Some(to), data, fields))
+}
+
+/// The nine items EIP-155 has a signer hash: nonce, gas price, gas, recipient (empty to deploy), value, data, chain
+/// ID, and 0 for each of r and s.
+fn unsigned(to: Option<Address>, data: &[u8], fields: &Fields) -> Vec<u8> {
+    let recipient = to.map(|address| address.to_bytes().to_vec()).unwrap_or_default();
+    rlp::encode_list(&[
+        rlp::encode_integer(u128::from(fields.nonce)),
+        rlp::encode_integer(fields.gas_price),
+        rlp::encode_integer(u128::from(fields.gas)),
+        rlp::encode_bytes(&recipient),
+        rlp::encode_integer(fields.value),
+        rlp::encode_bytes(data),
+        rlp::encode_integer(u128::from(fields.chain.id())),
+        rlp::encode_integer(UNSIGNED_R_AND_S),
+        rlp::encode_integer(UNSIGNED_R_AND_S),
+    ])
+}

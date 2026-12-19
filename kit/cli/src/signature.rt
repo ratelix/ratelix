@@ -1,0 +1,131 @@
+// Copyright 2026 The Ratelix Authors
+// SPDX-License-Identifier: Apache-2.0
+
+//! A signature as written, such as `transfer(address,uint256)` or a bare `(uint256,bool)`, read into its name and
+//! the ABI types of its parameters.
+
+use abi::{SELECTOR_BYTES, Selector, U256};
+use std::fmt::{self, Display, Formatter};
+
+use crate::error::CliError;
+
+const UINT: &str = "uint";
+const BYTE_BITS: u16 = 8;
+const WIDEST_UINT_BITS: u16 = 256;
+const PARAMETERS_OPEN: char = '(';
+const PARAMETERS_CLOSE: char = ')';
+const PARAMETER_SEPARATOR: char = ',';
+
+/// The ABI types `rbsc` reads and writes.
+#[derive(Clone, Copy, PartialEq, Eq)]
+pub enum AbiType {
+    Address,
+    Bool,
+    Uint(u16),
+    Bytes32,
+    Bytes,
+    String,
+}
+
+impl AbiType {
+    fn parse(text: &str) -> Option<AbiType> {
+        match text {
+            "address" => Some(AbiType::Address),
+            "bool" => Some(AbiType::Bool),
+            "bytes32" => Some(AbiType::Bytes32),
+            "bytes" => Some(AbiType::Bytes),
+            "string" => Some(AbiType::String),
+            UINT => Some(AbiType::Uint(WIDEST_UINT_BITS)),
+            _ => uint_of(text),
+        }
+    }
+}
+
+impl Display for AbiType {
+    fn fmt(&self, out: &mut Formatter<'_>) -> fmt::Result {
+        match self {
+            AbiType::Address => write!(out, "address"),
+            AbiType::Bool => write!(out, "bool"),
+            AbiType::Uint(bits) => write!(out, "{UINT}{bits}"),
+            AbiType::Bytes32 => write!(out, "bytes32"),
+            AbiType::Bytes => write!(out, "bytes"),
+            AbiType::String => write!(out, "string"),
+        }
+    }
+}
+
+/// Whether a `uint` of `bits` bits holds `number`: every byte of its word above those bits is zero.
+pub fn uint_holds(bits: u16, number: U256) -> bool {
+    let unused_bytes = usize::from((WIDEST_UINT_BITS - bits) / BYTE_BITS);
+    number.to_word()[..unused_bytes].iter().all(|&byte| byte == 0)
+}
+
+fn uint_of(text: &str) -> Option<AbiType> {
+    let digits = text.strip_prefix(UINT)?;
+    if digits.starts_with('0') {
+        return None;
+    }
+    let bits: u16 = digits.parse().ok()?;
+    let valid = bits <= WIDEST_UINT_BITS && bits % BYTE_BITS == 0;
+    valid.then_some(AbiType::Uint(bits))
+}
+
+/// A function's name, empty for a bare tuple, and its parameters' types.
+pub struct Signature {
+    name: String,
+    types: Vec<AbiType>,
+}
+
+impl Signature {
+    pub fn parse(text: &str) -> Result<Signature, CliError> {
+        let refuse = |reason| CliError::Signature { text: text.to_string(), reason };
+        let (name, rest) = text.trim().split_once(PARAMETERS_OPEN).ok_or_else(|| refuse("it has no `(`"))?;
+        let list = rest.strip_suffix(PARAMETERS_CLOSE).ok_or_else(|| refuse("it does not end with `)`"))?;
+        if !name.is_empty() && !is_identifier(name) {
+            return Err(refuse("its name is not an identifier"));
+        }
+        let types = parse_types(list)
+            .ok_or_else(|| refuse("a type is not address, bool, bytes, bytes32, string or uint8 to uint256"))?;
+        Ok(Signature { name: name.to_string(), types })
+    }
+
+    pub fn has_name(&self) -> bool {
+        !self.name.is_empty()
+    }
+
+    pub fn types(&self) -> &[AbiType] {
+        &self.types
+    }
+
+    /// The first 4 bytes of the Keccak-256 hash of the canonical signature.
+    pub fn selector(&self) -> Selector {
+        let digest = keccak::keccak256(self.to_string().as_bytes());
+        let mut selector = [0u8; SELECTOR_BYTES];
+        selector.copy_from_slice(&digest[..SELECTOR_BYTES]);
+        selector
+    }
+}
+
+impl Display for Signature {
+    fn fmt(&self, out: &mut Formatter<'_>) -> fmt::Result {
+        let types: Vec<String> = self.types.iter().map(AbiType::to_string).collect();
+        write!(out, "{}{PARAMETERS_OPEN}{}{PARAMETERS_CLOSE}", self.name, types.join(","))
+    }
+}
+
+fn parse_types(list: &str) -> Option<Vec<AbiType>> {
+    if list.trim().is_empty() {
+        return Some(Vec::new());
+    }
+    list.split(PARAMETER_SEPARATOR).map(|text| AbiType::parse(text.trim())).collect()
+}
+
+fn is_identifier(name: &str) -> bool {
+    let mut characters = name.chars();
+    let starts_well = characters.next().is_some_and(|first| first.is_ascii_alphabetic() || is_identifier_mark(first));
+    starts_well && characters.all(|rest| rest.is_ascii_alphanumeric() || is_identifier_mark(rest))
+}
+
+fn is_identifier_mark(character: char) -> bool {
+    character == '_' || character == '$'
+}

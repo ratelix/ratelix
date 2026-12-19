@@ -1,0 +1,55 @@
+// Copyright 2026 The Ratelix Authors
+// SPDX-License-Identifier: Apache-2.0
+
+//! The words after `rbsc`: positional words, and options written `--name value`, each named at most once.
+
+use crate::error::CliError;
+
+const OPTION_PREFIX: &str = "--";
+
+pub struct Arguments<'a> {
+    positional: Vec<&'a str>,
+    options: Vec<(&'a str, &'a str)>,
+}
+
+impl<'a> Arguments<'a> {
+    pub fn split(words: &'a [String]) -> Result<Arguments<'a>, CliError> {
+        let mut positional = Vec::new();
+        let mut options: Vec<(&'a str, &'a str)> = Vec::new();
+        let mut rest = words.iter();
+        while let Some(word) = rest.next() {
+            let Some(name) = word.strip_prefix(OPTION_PREFIX) else {
+                positional.push(word.as_str());
+                continue;
+            };
+            let Some(value) = rest.next() else {
+                return Err(CliError::OptionWithoutValue(name.to_string()));
+            };
+            if options.iter().any(|(seen, _)| *seen == name) {
+                return Err(CliError::RepeatedOption(name.to_string()));
+            }
+            options.push((name, value.as_str()));
+        }
+        Ok(Arguments { positional, options })
+    }
+
+    pub fn positional(&self) -> &[&'a str] {
+        &self.positional
+    }
+
+    /// Refuses any option not in `allowed`, so a mistyped name is never silently ignored.
+    pub fn allow_only(&self, allowed: &[&str]) -> Result<(), CliError> {
+        match self.options.iter().find(|(name, _)| !allowed.contains(name)) {
+            Some((name, _)) => Err(CliError::UnknownOption(name.to_string())),
+            None => Ok(()),
+        }
+    }
+
+    pub fn option(&self, name: &str) -> Option<&'a str> {
+        self.options.iter().find(|(seen, _)| *seen == name).map(|(_, value)| *value)
+    }
+
+    pub fn required(&self, name: &'static str) -> Result<&'a str, CliError> {
+        self.option(name).ok_or(CliError::MissingOption(name))
+    }
+}

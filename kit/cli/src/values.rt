@@ -1,0 +1,141 @@
+// Copyright 2026 The Ratelix Authors
+// SPDX-License-Identifier: Apache-2.0
+
+//! Values of the types a signature names: read from the command line or from ABI data, written as ABI, and shown as
+//! text.
+
+use abi::{Address, DecodeError, Reader, U256, Word, Writer};
+use std::fmt::{self, Display, Formatter};
+
+use crate::decimal;
+use crate::error::CliError;
+use crate::literal;
+use crate::signature::{AbiType, Signature, uint_holds};
+
+const TRUE: &str = "true";
+const FALSE: &str = "false";
+
+pub enum AbiValue {
+    Address(Address),
+    Bool(bool),
+    Uint(U256),
+    Bytes32(Word),
+    Bytes(Vec<u8>),
+    Text(String),
+}
+
+/// One value for each of the signature's types, in order.
+pub fn parse_all(signature: &Signature, texts: &[&str]) -> Result<Vec<AbiValue>, CliError> {
+    let types = signature.types();
+    if texts.len() != types.len() {
+        return Err(CliError::ValueCount { expected: types.len(), found: texts.len() });
+    }
+    types.iter().zip(texts).map(|(kind, text)| AbiValue::parse(*kind, text)).collect()
+}
+
+/// A call's input when the signature has a name, and the bare tuple when it has none.
+pub fn encode(signature: &Signature, values: &[AbiValue]) -> Vec<u8> {
+    let mut writer = Writer::new(values.len());
+    for value in values {
+        value.write(&mut writer);
+    }
+    if signature.has_name() { writer.finish_call(signature.selector()) } else { writer.finish() }
+}
+
+/// Each value of `data`, one per line. With a name, the data has to start with the signature's selector.
+pub fn decode(signature: &Signature, data: &[u8]) -> Result<String, CliError> {
+    let reader = reader_for(signature, data)?;
+    let mut lines = Vec::new();
+    for (index, kind) in signature.types().iter().enumerate() {
+        lines.push(AbiValue::read(*kind, &reader, index)?.to_string());
+    }
+    Ok(lines.join("\n"))
+}
+
+fn reader_for<'a>(signature: &Signature, data: &'a [u8]) -> Result<Reader<'a>, CliError> {
+    if !signature.has_name() {
+        return Ok(Reader::of_data(data));
+    }
+    if abi::selector_of(data)? != signature.selector() {
+        return Err(CliError::SelectorMismatch);
+    }
+    Ok(Reader::of_call(data)?)
+}
+
+impl AbiValue {
+    fn parse(kind: AbiType, text: &str) -> Result<AbiValue, CliError> {
+        let value = match kind {
+            AbiType::Address => AbiValue::Address(literal::address("an address", text)?),
+            AbiType::Bool => AbiValue::Bool(parse_bool(text).ok_or_else(|| refused(kind, text))?),
+            AbiType::Uint(bits) => AbiValue::Uint(parse_uint(bits, text).ok_or_else(|| refused(kind, text))?),
+            AbiType::Bytes32 => AbiValue::Bytes32(literal::word("a bytes32", text)?),
+            AbiType::Bytes => AbiValue::Bytes(literal::bytes("a bytes value", text)?),
+            AbiType::String => AbiValue::Text(text.to_string()),
+        };
+        Ok(value)
+    }
+
+    fn read(kind: AbiType, reader: &Reader<'_>, index: usize) -> Result<AbiValue, CliError> {
+        let value = match kind {
+            AbiType::Address => AbiValue::Address(reader.address(index)?),
+            AbiType::Bool => AbiValue::Bool(reader.boolean(index)?),
+            AbiType::Uint(bits) => AbiValue::Uint(read_uint(bits, reader, index)?),
+            AbiType::Bytes32 => AbiValue::Bytes32(reader.bytes32(index)?),
+            AbiType::Bytes => AbiValue::Bytes(reader.bytes(index)?.to_vec()),
+            AbiType::String => AbiValue::Text(read_text(reader, index)?),
+        };
+        Ok(value)
+    }
+
+    fn write(&self, writer: &mut Writer) {
+        match self {
+            AbiValue::Address(address) => writer.address(*address),
+            AbiValue::Bool(value) => writer.boolean(*value),
+            AbiValue::Uint(number) => writer.uint256(*number),
+            AbiValue::Bytes32(word) => writer.bytes32(word),
+            AbiValue::Bytes(bytes) => writer.bytes(bytes),
+            AbiValue::Text(text) => writer.bytes(text.as_bytes()),
+        }
+    }
+}
+
+impl Display for AbiValue {
+    fn fmt(&self, out: &mut Formatter<'_>) -> fmt::Result {
+        match self {
+            AbiValue::Address(address) => write!(out, "{}", literal::address_text(*address)),
+            AbiValue::Bool(value) => write!(out, "{}", if *value { TRUE } else { FALSE }),
+            AbiValue::Uint(number) => write!(out, "{}", decimal::format(*number)),
+            AbiValue::Bytes32(word) => write!(out, "{}", hex::encode(word)),
+            AbiValue::Bytes(bytes) => write!(out, "{}", hex::encode(bytes)),
+            AbiValue::Text(text) => write!(out, "{text}"),
+        }
+    }
+}
+
+fn parse_bool(text: &str) -> Option<bool> {
+    match text {
+        TRUE => Some(true),
+        FALSE => Some(false),
+        _ => None,
+    }
+}
+
+fn parse_uint(bits: u16, text: &str) -> Option<U256> {
+    decimal::parse(text).filter(|number| uint_holds(bits, *number))
+}
+
+fn read_uint(bits: u16, reader: &Reader<'_>, index: usize) -> Result<U256, CliError> {
+    let number = reader.uint256(index)?;
+    if !uint_holds(bits, number) {
+        return Err(CliError::Abi(DecodeError::TooLarge));
+    }
+    Ok(number)
+}
+
+fn read_text(reader: &Reader<'_>, index: usize) -> Result<String, CliError> {
+    String::from_utf8(reader.bytes(index)?.to_vec()).map_err(|_| CliError::NotText)
+}
+
+fn refused(kind: AbiType, text: &str) -> CliError {
+    CliError::Value { kind: kind.to_string(), text: text.to_string() }
+}

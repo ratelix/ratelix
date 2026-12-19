@@ -1,0 +1,82 @@
+// Copyright 2026 The Ratelix Authors
+// SPDX-License-Identifier: Apache-2.0
+
+//! Every way a command can fail, each with the message a person reads.
+
+use abi::DecodeError;
+use hex::HexError;
+use std::fmt::{self, Display, Formatter};
+
+use crate::command::USAGE;
+
+pub enum CliError {
+    Usage,
+    UnknownOption(String),
+    RepeatedOption(String),
+    MissingOption(&'static str),
+    OptionWithoutValue(String),
+    Hex { what: &'static str, cause: HexError },
+    WrongLength { what: &'static str, expected: usize, found: usize },
+    NotANumber { what: &'static str, text: String },
+    UnknownChain(u64),
+    Signature { text: String, reason: &'static str },
+    ValueCount { expected: usize, found: usize },
+    Value { kind: String, text: String },
+    Abi(DecodeError),
+    SelectorMismatch,
+    NotText,
+    File { path: String, cause: std::io::Error },
+}
+
+impl From<DecodeError> for CliError {
+    fn from(cause: DecodeError) -> CliError {
+        CliError::Abi(cause)
+    }
+}
+
+impl Display for CliError {
+    fn fmt(&self, out: &mut Formatter<'_>) -> fmt::Result {
+        match self {
+            CliError::Usage => write!(out, "{USAGE}"),
+            CliError::UnknownOption(name) => write!(out, "unknown option --{name}"),
+            CliError::RepeatedOption(name) => write!(out, "option --{name} is given twice"),
+            CliError::MissingOption(name) => write!(out, "option --{name} is required"),
+            CliError::OptionWithoutValue(name) => write!(out, "option --{name} has no value"),
+            CliError::Hex { what, cause } => write!(out, "{what} is not hex: {}", hex_reason(*cause)),
+            CliError::WrongLength { what, expected, found } => {
+                write!(out, "{what} has {found} bytes where {expected} are needed")
+            }
+            CliError::NotANumber { what, text } => write!(out, "{what} `{text}` is not a whole number in range"),
+            CliError::UnknownChain(id) => {
+                write!(out, "chain {id} is neither BNB Smart Chain (56) nor its testnet (97)")
+            }
+            CliError::Signature { text, reason } => write!(out, "signature `{text}` is refused: {reason}"),
+            CliError::ValueCount { expected, found } => {
+                write!(out, "the signature takes {expected} values, not {found}")
+            }
+            CliError::Value { kind, text } => write!(out, "`{text}` is not a {kind}"),
+            CliError::Abi(cause) => write!(out, "the data is not valid ABI: {}", abi_reason(*cause)),
+            CliError::SelectorMismatch => write!(out, "the data does not start with the signature's selector"),
+            CliError::NotText => write!(out, "a string in the data is not UTF-8"),
+            CliError::File { path, cause } => write!(out, "{path}: {cause}"),
+        }
+    }
+}
+
+fn hex_reason(cause: HexError) -> String {
+    match cause {
+        HexError::MissingPrefix => "it does not start with 0x".to_string(),
+        HexError::OddLength => "it has an odd number of digits".to_string(),
+        HexError::NotADigit(at) => format!("the character at {at} is not a hex digit"),
+    }
+}
+
+fn abi_reason(cause: DecodeError) -> &'static str {
+    match cause {
+        DecodeError::TooShort => "it ends before a value does",
+        DecodeError::AddressNotClean => "an address word has a non-zero byte among its first 12",
+        DecodeError::BoolNotClean => "a bool word is neither 0 nor 1",
+        DecodeError::TooLarge => "a number is too large for its type",
+        DecodeError::OutOfRange => "an offset or a length points outside the data",
+    }
+}

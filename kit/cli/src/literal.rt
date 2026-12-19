@@ -1,0 +1,46 @@
+// Copyright 2026 The Ratelix Authors
+// SPDX-License-Identifier: Apache-2.0
+
+//! Values as a person writes them on the command line, each checked once into its type.
+
+use abi::{Address, Word};
+use std::str::FromStr;
+
+use crate::error::CliError;
+
+const HEX_PREFIX: &str = "0x";
+
+pub fn bytes(what: &'static str, text: &str) -> Result<Vec<u8>, CliError> {
+    hex::decode(text).map_err(|cause| CliError::Hex { what, cause })
+}
+
+pub fn address(what: &'static str, text: &str) -> Result<Address, CliError> {
+    Ok(Address::from_bytes(exact(what, text)?))
+}
+
+pub fn word(what: &'static str, text: &str) -> Result<Word, CliError> {
+    exact(what, text)
+}
+
+/// The bytes of hex when the text starts with `0x`, and the text's own bytes otherwise.
+pub fn message(text: &str) -> Result<Vec<u8>, CliError> {
+    if text.starts_with(HEX_PREFIX) {
+        bytes("the message", text)
+    } else {
+        Ok(text.as_bytes().to_vec())
+    }
+}
+
+pub fn number<T: FromStr>(what: &'static str, text: &str) -> Result<T, CliError> {
+    text.parse().map_err(|_| CliError::NotANumber { what, text: text.to_string() })
+}
+
+fn exact<const N: usize>(what: &'static str, text: &str) -> Result<[u8; N], CliError> {
+    let bytes = bytes(what, text)?;
+    <[u8; N]>::try_from(bytes.as_slice()).map_err(|_| CliError::WrongLength { what, expected: N, found: bytes.len() })
+}
+
+/// An address as `0x` and 40 lowercase hex digits.
+pub fn address_text(address: Address) -> String {
+    hex::encode(&address.to_bytes())
+}
