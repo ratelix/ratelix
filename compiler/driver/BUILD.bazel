@@ -1,14 +1,15 @@
 # SPDX-License-Identifier: Apache-2.0
 
-load("@rattle//bazel:rules.bzl", "rattle_binary")
+load("@rattle//bazel:rules.bzl", "rattle_library")
 
-rattle_binary(
-    name = "ratelixc",
-    proved = False,
-    visibility = ["//visibility:public"],
+rattle_library(
+    name = "driver",
+    proves_on_build = False,
+    visibility = ["//compiler:__subpackages__"],
     deps = [
         "//compiler/link",
         "//compiler/select",
         "@rattle//library/std",
     ],
 )
+

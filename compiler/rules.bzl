@@ -40,7 +40,7 @@ def ratelix_contract(name, crate, deps = ["abi", "bsc", "alloc"]):
         name = name,
         srcs = [words],
         outs = [crate + ".runtime.hex", crate + ".init.hex", crate + ".sizes.json"],
-        tools = ["//compiler/driver:ratelixc"],
-        cmd = "$(location //compiler/driver:ratelixc) $(location %s) $(RULEDIR) %s" % (words, crate),
+        tools = ["//compiler/driver/ratelixc"],
+        cmd = "$(location //compiler/driver/ratelixc) $(location %s) $(RULEDIR) %s" % (words, crate),
         tags = ["manual"],
     )

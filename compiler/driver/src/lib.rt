@@ -1,0 +1,23 @@
+// SPDX-License-Identifier: Apache-2.0
+
+//! A contract's words file to its runtime code, its init code and a size report.
+
+#![targets("x86_64-linux")]
+
+mod build;
+mod cursor;
+mod error;
+mod frames;
+mod hex;
+mod image;
+mod keys;
+mod parse;
+mod reach;
+mod report;
+mod uses;
+mod words;
+
+pub use build::{build, Built, Shape};
+pub use error::{DriverError, Malformed};
+pub use hex::encode;
+pub use report::report;
