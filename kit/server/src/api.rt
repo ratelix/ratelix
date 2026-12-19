@@ -1,0 +1,101 @@
+// Copyright 2026 The Ratelix Authors
+// SPDX-License-Identifier: Apache-2.0
+
+//! The JSON answers of `/api/`. Amounts are decimal strings, since they pass 2^53; addresses are lowercase hex.
+
+use crate::address;
+use crate::config::{Config, Terms};
+use crate::contract::Quote;
+use crate::launch::{Launch, Side, Trade};
+use crate::store::Store;
+use abi::Address;
+use json::Value;
+
+type Members = Vec<(String, Value)>;
+
+pub fn config(config: &Config) -> Value {
+    Value::Object(vec![
+        member("chainId", number(config.chain_id)),
+        member("factory", address_value(config.factory)),
+        member("wbnb", address_value(config.wbnb)),
+        member("explorer", text(&config.explorer)),
+    ])
+}
+
+pub fn launches(store: &Store, terms: &Terms, offset: usize, limit: usize) -> Value {
+    let items = store.newest(offset, limit).map(|launch| Value::Object(summary(launch, terms))).collect();
+    Value::Object(vec![member("total", number(store.total() as u64)), member("items", Value::List(items))])
+}
+
+pub fn token(launch: &Launch, terms: &Terms, promises: &Value) -> Value {
+    let (reserves_wei, reserves_tokens) = launch.reserves(terms);
+    let mut members = summary(launch, terms);
+    members.extend([
+        member("supply", amount(launch.supply)),
+        member("reservesWei", amount(reserves_wei)),
+        member("reservesTokens", amount(reserves_tokens)),
+        member("pair", launch.pair.map(address_value).unwrap_or(Value::Null)),
+        member("trades", Value::List(launch.trades.iter().map(trade).collect())),
+        member("promises", promises.clone()),
+    ]);
+    Value::Object(members)
+}
+
+pub fn quote(quote: Quote, quoted: u128) -> Value {
+    let name = match quote {
+        Quote::BuyWei(_) => "tokens",
+        Quote::SellTokens(_) => "wei",
+    };
+    Value::Object(vec![member(name, amount(quoted))])
+}
+
+fn summary(launch: &Launch, terms: &Terms) -> Members {
+    let announced = &launch.announced;
+    vec![
+        member("token", address_value(announced.token)),
+        member("curve", address_value(announced.curve)),
+        member("creator", address_value(announced.creator)),
+        member("name", text(&announced.name)),
+        member("symbol", text(&announced.symbol)),
+        member("raisedWei", amount(launch.raised_wei)),
+        member("thresholdWei", amount(terms.threshold_wei)),
+        member("graduated", Value::Bool(launch.is_graduated())),
+        member("priceWeiPerToken", launch.price(terms).map(amount).unwrap_or(Value::Null)),
+        member("launchedBlock", number(announced.block)),
+    ]
+}
+
+fn trade(trade: &Trade) -> Value {
+    let kind = match trade.side {
+        Side::Buy => "buy",
+        Side::Sell => "sell",
+    };
+    Value::Object(vec![
+        member("kind", text(kind)),
+        member("trader", address_value(trade.trader)),
+        member("wei", amount(trade.wei)),
+        member("tokens", amount(trade.tokens)),
+        member("block", number(trade.block)),
+        member("tx", text(&hex::encode(&trade.tx))),
+    ])
+}
+
+fn member(name: &str, value: Value) -> (String, Value) {
+    (name.to_string(), value)
+}
+
+fn text(value: &str) -> Value {
+    Value::Text(value.to_string())
+}
+
+fn amount(value: u128) -> Value {
+    Value::Text(value.to_string())
+}
+
+fn number(value: u64) -> Value {
+    Value::Number(value.to_string())
+}
+
+fn address_value(value: Address) -> Value {
+    Value::Text(address::show(value))
+}

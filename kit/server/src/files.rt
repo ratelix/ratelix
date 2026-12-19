@@ -1,0 +1,98 @@
+// Copyright 2026 The Ratelix Authors
+// SPDX-License-Identifier: Apache-2.0
+
+use crate::http::{Response, Status};
+use std::io::ErrorKind;
+
+const WEB_ROOT: &str = "web";
+const BRAND_ROOT: &str = "brand";
+const BRAND_PREFIX: &str = "/brand/";
+const INDEX: &str = "index.html";
+const MAX_FILE_BYTES: u64 = 8 * 1024 * 1024;
+
+const CONTENT_TYPES: [(&str, &str); 13] = [
+    ("html", "text/html; charset=utf-8"),
+    ("css", "text/css; charset=utf-8"),
+    ("js", "text/javascript; charset=utf-8"),
+    ("json", "application/json"),
+    ("svg", "image/svg+xml"),
+    ("png", "image/png"),
+    ("jpg", "image/jpeg"),
+    ("jpeg", "image/jpeg"),
+    ("webp", "image/webp"),
+    ("ico", "image/x-icon"),
+    ("woff2", "font/woff2"),
+    ("txt", "text/plain; charset=utf-8"),
+    ("md", "text/markdown; charset=utf-8"),
+];
+const OTHER_CONTENT: &str = "application/octet-stream";
+
+/// The file a URL path names: `/brand/…` under `brand/`, anything else under `web/`, and a folder's `index.html`.
+/// Each segment may hold only letters, digits, `.`, `_` and `-`, and may not start with `.`, so no path leaves
+/// its root.
+pub fn path_of(url_path: &str) -> Option<String> {
+    let (root, rest) = match url_path.strip_prefix(BRAND_PREFIX) {
+        Some(rest) => (BRAND_ROOT, rest),
+        None => (WEB_ROOT, url_path.strip_prefix('/')?),
+    };
+    let mut path = root.to_string();
+    for segment in rest.split('/').filter(|segment| !segment.is_empty()) {
+        if !is_safe_segment(segment) {
+            return None;
+        }
+        path.push('/');
+        path.push_str(segment);
+    }
+    if rest.is_empty() || rest.ends_with('/') {
+        path.push('/');
+        path.push_str(INDEX);
+    }
+    Some(path)
+}
+
+fn is_safe_segment(segment: &str) -> bool {
+    !segment.starts_with('.')
+        && segment.bytes().all(|byte| byte.is_ascii_alphanumeric() || matches!(byte, b'.' | b'_' | b'-'))
+}
+
+/// The file as a response. A link is refused, so nothing outside the roots can be reached through one.
+pub fn serve(path: &str) -> Response {
+    match read(path) {
+        Ok(body) => Response { status: Status::Ok, content_type: content_type(path), body, cacheable: true },
+        Err(FileError::NotFound) => Response::error(Status::NotFound, "not found"),
+        Err(FileError::TooLarge) => Response::error(Status::InternalError, "file too large"),
+        Err(FileError::Io(kind)) => {
+            eprintln!("files: reading {} failed: {:?}", path, kind);
+            Response::error(Status::InternalError, "file unreadable")
+        }
+    }
+}
+
+enum FileError {
+    NotFound,
+    TooLarge,
+    Io(ErrorKind),
+}
+
+fn read(path: &str) -> Result<Vec<u8>, FileError> {
+    let metadata = std::fs::symlink_metadata(path).map_err(|error| match error.kind() {
+        ErrorKind::NotFound => FileError::NotFound,
+        kind => FileError::Io(kind),
+    })?;
+    if !metadata.is_file() {
+        return Err(FileError::NotFound);
+    }
+    if metadata.len() > MAX_FILE_BYTES {
+        return Err(FileError::TooLarge);
+    }
+    std::fs::read(path).map_err(|error| FileError::Io(error.kind()))
+}
+
+fn content_type(path: &str) -> &'static str {
+    let extension = path.rsplit_once('.').map(|(_, extension)| extension).unwrap_or("");
+    CONTENT_TYPES
+        .iter()
+        .find(|(known, _)| known.eq_ignore_ascii_case(extension))
+        .map(|(_, content_type)| *content_type)
+        .unwrap_or(OTHER_CONTENT)
+}

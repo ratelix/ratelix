@@ -1,0 +1,117 @@
+// Copyright 2026 The Ratelix Authors
+// SPDX-License-Identifier: Apache-2.0
+
+use crate::contract::Quote;
+use crate::{address, amount, files};
+use abi::Address;
+
+const DEFAULT_LIMIT: usize = 50;
+const MAX_LIMIT: usize = 100;
+const MAX_QUERY_PAIRS: usize = 8;
+const API_PREFIX: &str = "/api/";
+const TOKEN_PREFIX: &str = "/api/token/";
+const QUOTE_PREFIX: &str = "/api/quote/";
+
+/// What a request asks for, with every argument already checked.
+pub enum Route {
+    Config,
+    Launches { offset: usize, limit: usize },
+    Token(Address),
+    Quote { curve: Address, quote: Quote },
+    File(String),
+}
+
+pub enum RouteError {
+    MethodNotAllowed,
+    NotFound,
+    BadQuery(&'static str),
+}
+
+impl RouteError {
+    pub fn message(&self) -> &'static str {
+        match self {
+            RouteError::MethodNotAllowed => "only GET is served",
+            RouteError::NotFound => "not found",
+            RouteError::BadQuery(why) => why,
+        }
+    }
+}
+
+pub fn route(method: &str, target: &str) -> Result<Route, RouteError> {
+    if method != "GET" {
+        return Err(RouteError::MethodNotAllowed);
+    }
+    let (path, query) = target.split_once('?').unwrap_or((target, ""));
+    let query = Query::parse(query)?;
+    if path == "/api/config" {
+        return Ok(Route::Config);
+    }
+    if path == "/api/launches" {
+        return launches(&query);
+    }
+    if let Some(token) = path.strip_prefix(TOKEN_PREFIX) {
+        return address::parse(token).map(Route::Token).ok_or(RouteError::NotFound);
+    }
+    if let Some(curve) = path.strip_prefix(QUOTE_PREFIX) {
+        let curve = address::parse(curve).ok_or(RouteError::NotFound)?;
+        return Ok(Route::Quote { curve, quote: quote(&query)? });
+    }
+    if path.starts_with(API_PREFIX) {
+        return Err(RouteError::NotFound);
+    }
+    files::path_of(path).map(Route::File).ok_or(RouteError::NotFound)
+}
+
+fn launches(query: &Query) -> Result<Route, RouteError> {
+    let offset = query.count("offset", "offset must be a whole number")?.unwrap_or(0);
+    let limit = query.count("limit", "limit must be a whole number")?.unwrap_or(DEFAULT_LIMIT);
+    if limit > MAX_LIMIT {
+        return Err(RouteError::BadQuery("limit is at most 100"));
+    }
+    Ok(Route::Launches { offset, limit })
+}
+
+fn quote(query: &Query) -> Result<Quote, RouteError> {
+    let buy = query.amount("buyWei", "buyWei must be a whole number of wei")?;
+    let sell = query.amount("sellTokens", "sellTokens must be a whole number of base units")?;
+    match (buy, sell) {
+        (Some(wei), None) => Ok(Quote::BuyWei(wei)),
+        (None, Some(tokens)) => Ok(Quote::SellTokens(tokens)),
+        _ => Err(RouteError::BadQuery("give exactly one of buyWei and sellTokens")),
+    }
+}
+
+/// A query string's pairs. Values are plain numbers here, so nothing is percent-decoded.
+struct Query<'a> {
+    pairs: Vec<(&'a str, &'a str)>,
+}
+
+impl<'a> Query<'a> {
+    fn parse(text: &'a str) -> Result<Query<'a>, RouteError> {
+        let mut pairs: Vec<(&str, &str)> = Vec::new();
+        for pair in text.split('&').filter(|pair| !pair.is_empty()) {
+            if pairs.len() == MAX_QUERY_PAIRS {
+                return Err(RouteError::BadQuery("too many query parameters"));
+            }
+            let (name, value) = pair.split_once('=').unwrap_or((pair, ""));
+            if pairs.iter().any(|(seen, _)| *seen == name) {
+                return Err(RouteError::BadQuery("a query parameter is repeated"));
+            }
+            pairs.push((name, value));
+        }
+        Ok(Query { pairs })
+    }
+
+    fn value(&self, name: &str) -> Option<&'a str> {
+        self.pairs.iter().find(|(known, _)| *known == name).map(|(_, value)| *value)
+    }
+
+    fn amount(&self, name: &str, why: &'static str) -> Result<Option<u128>, RouteError> {
+        self.value(name).map(|text| amount::parse(text).ok_or(RouteError::BadQuery(why))).transpose()
+    }
+
+    fn count(&self, name: &str, why: &'static str) -> Result<Option<usize>, RouteError> {
+        let number = self.amount(name, why)?;
+        number.map(|number| usize::try_from(number).map_err(|_| RouteError::BadQuery(why))).transpose()
+    }
+}

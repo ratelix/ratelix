@@ -1,0 +1,165 @@
+// Copyright 2026 The Ratelix Authors
+// SPDX-License-Identifier: Apache-2.0
+
+//! The launchpad's server: it indexes the factory and its curves from a node, answers the web app's API from memory,
+//! and serves the web app and the brand's files. One thread indexes and one serves.
+
+#![dialect(Rust)]
+
+mod address;
+mod amount;
+mod api;
+mod config;
+mod contract;
+mod files;
+mod http;
+mod indexer;
+mod launch;
+mod promises;
+mod routes;
+mod store;
+
+use abi::Address;
+use config::{Config, ConfigError};
+use contract::{Interface, Quote};
+use http::{Response, Status};
+use indexer::Indexer;
+use json::Value;
+use promises::PromiseError;
+use routes::Route;
+use rpc::{Block, Client, RpcError};
+use std::io::ErrorKind;
+use std::net::{TcpListener, TcpStream};
+use std::sync::{Arc, Mutex};
+use std::thread;
+use store::Store;
+
+const USAGE: &str = "usage: server <config.json>, run from the repository's root";
+
+#[derive(Debug)]
+enum StartError {
+    Usage,
+    Config(ConfigError),
+    Rpc(RpcError),
+    Promises(PromiseError),
+    Listen(ErrorKind),
+}
+
+/// What the serving thread reads.
+struct App {
+    config: Config,
+    client: Client,
+    interface: Interface,
+    promises: Value,
+    store: Arc<Mutex<Store>>,
+}
+
+fn main() {
+    if let Err(error) = start() {
+        if matches!(error, StartError::Usage) {
+            eprintln!("{}", USAGE);
+        } else {
+            eprintln!("server: cannot start: {:?}", error);
+        }
+        std::process::exit(1);
+    }
+}
+
+fn start() -> Result<(), StartError> {
+    let path = std::env::args().nth(1).ok_or(StartError::Usage)?;
+    let config = config::load(&path).map_err(StartError::Config)?;
+    let listener = TcpListener::bind(config.listen.as_str()).map_err(|error| StartError::Listen(error.kind()))?;
+    let store = Arc::new(Mutex::new(Store::new()));
+    let interface = Interface::new();
+    let indexer = Indexer {
+        client: Client::new(&config.rpc_url).map_err(StartError::Rpc)?,
+        interface,
+        factory: config.factory,
+        next_block: config.start_block,
+        store: store.clone(),
+    };
+    let app = App {
+        client: Client::new(&config.rpc_url).map_err(StartError::Rpc)?,
+        promises: promises::load().map_err(StartError::Promises)?,
+        config,
+        interface,
+        store,
+    };
+    thread::spawn_endless(move || indexer.run());
+    eprintln!("server: listening on {}", app.config.listen);
+    serve(&listener, &app);
+    Ok(())
+}
+
+fn serve(listener: &TcpListener, app: &App) {
+    for connection in listener.incoming() {
+        match connection {
+            Ok(stream) => handle(stream, app),
+            Err(error) => eprintln!("server: accept failed: {:?}", error.kind()),
+        }
+    }
+}
+
+fn handle(mut stream: TcpStream, app: &App) {
+    let response = match http::read_request(&mut stream) {
+        Ok(request) => respond(app, &request.method, &request.target),
+        Err(error) => match error.response() {
+            Some(response) => response,
+            None => return,
+        },
+    };
+    if let Err(error) = http::write_response(&mut stream, &response) {
+        eprintln!("server: writing a response failed: {:?}", error.kind());
+    }
+}
+
+fn respond(app: &App, method: &str, target: &str) -> Response {
+    let route = match routes::route(method, target) {
+        Ok(route) => route,
+        Err(error) => return Response::error(route_status(&error), error.message()),
+    };
+    match route {
+        Route::Config => Response::json(&api::config(&app.config)),
+        Route::Launches { offset, limit } => {
+            let store = app.store.lock();
+            Response::json(&api::launches(&store, &app.config.terms, offset, limit))
+        }
+        Route::Token(token) => {
+            let store = app.store.lock();
+            match store.by_token(token) {
+                Some(launch) => Response::json(&api::token(launch, &app.config.terms, &app.promises)),
+                None => Response::error(Status::NotFound, "no launch has this token"),
+            }
+        }
+        Route::Quote { curve, quote } => answer_quote(app, curve, quote),
+        Route::File(path) => files::serve(&path),
+    }
+}
+
+fn route_status(error: &routes::RouteError) -> Status {
+    match error {
+        routes::RouteError::MethodNotAllowed => Status::MethodNotAllowed,
+        routes::RouteError::NotFound => Status::NotFound,
+        routes::RouteError::BadQuery(_) => Status::BadRequest,
+    }
+}
+
+/// Only a known curve is called, so the server never relays calls to arbitrary contracts.
+fn answer_quote(app: &App, curve: Address, quote: Quote) -> Response {
+    if !app.store.lock().has_curve(curve) {
+        return Response::error(Status::NotFound, "no launch has this curve");
+    }
+    let input = hex::encode(&app.interface.quote_call(quote));
+    let output = match app.client.eth_call(&address::show(curve), &input, Block::Latest) {
+        Ok(output) => output,
+        Err(RpcError::Node { message, .. }) => return Response::error(Status::BadRequest, &message),
+        Err(error) => {
+            eprintln!("server: quote failed: {:?}", error);
+            return Response::error(Status::BadGateway, "the node did not answer");
+        }
+    };
+    match contract::returned_amount(&output) {
+        Ok(quoted) => Response::json(&api::quote(quote, quoted)),
+        Err(_) => Response::error(Status::BadGateway, "the curve's answer is not an amount"),
+    }
+}

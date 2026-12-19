@@ -1,0 +1,150 @@
+// Copyright 2026 The Ratelix Authors
+// SPDX-License-Identifier: Apache-2.0
+
+use json::Value;
+use std::io::{Read, Write};
+use std::net::TcpStream;
+use std::time::{Duration, Instant};
+
+const MAX_REQUEST_BYTES: usize = 8 * 1024;
+const READ_BYTES: usize = 1024;
+const IO_TIMEOUT: Duration = Duration::from_secs(5);
+const DEADLINE: Duration = Duration::from_secs(10);
+const HEAD_END: &[u8] = b"\r\n\r\n";
+const JSON: &str = "application/json";
+const SECURITY_HEADERS: &str = "X-Content-Type-Options: nosniff\r\nReferrer-Policy: no-referrer\r\n\
+    Content-Security-Policy: default-src 'self'; script-src 'self'; style-src 'self' 'unsafe-inline'; \
+    img-src 'self' data:; object-src 'none'; base-uri 'none'; frame-ancestors 'none'\r\n";
+
+/// A request line, checked: a method of ASCII capitals and a target that starts with `/`.
+pub struct Request {
+    pub method: String,
+    pub target: String,
+}
+
+pub enum RequestError {
+    /// The peer closed or stalled before sending a whole head; there is no one to answer.
+    Gone,
+    TooLarge,
+    Malformed,
+}
+
+#[derive(Clone, Copy)]
+pub enum Status {
+    Ok,
+    BadRequest,
+    NotFound,
+    MethodNotAllowed,
+    TooLarge,
+    InternalError,
+    BadGateway,
+}
+
+impl Status {
+    fn line(self) -> &'static str {
+        match self {
+            Status::Ok => "200 OK",
+            Status::BadRequest => "400 Bad Request",
+            Status::NotFound => "404 Not Found",
+            Status::MethodNotAllowed => "405 Method Not Allowed",
+            Status::TooLarge => "431 Request Header Fields Too Large",
+            Status::InternalError => "500 Internal Server Error",
+            Status::BadGateway => "502 Bad Gateway",
+        }
+    }
+}
+
+pub struct Response {
+    pub status: Status,
+    pub content_type: &'static str,
+    pub body: Vec<u8>,
+    pub cacheable: bool,
+}
+
+impl Response {
+    /// An API answer, never cached since the index moves on.
+    pub fn json(value: &Value) -> Response {
+        let mut body = String::new();
+        value.write(&mut body);
+        Response { status: Status::Ok, content_type: JSON, body: body.into_bytes(), cacheable: false }
+    }
+
+    /// `{ "error": message }` with a status other than 200.
+    pub fn error(status: Status, message: &str) -> Response {
+        let value = Value::Object(vec![("error".to_string(), Value::Text(message.to_string()))]);
+        Response { status, ..Response::json(&value) }
+    }
+}
+
+/// Reads one request's head, within a size bound and a deadline. Any body is left unread.
+pub fn read_request(stream: &mut TcpStream) -> Result<Request, RequestError> {
+    let head = read_head(stream)?;
+    let text = std::str::from_utf8(&head).map_err(|_| RequestError::Malformed)?;
+    let line = text.split("\r\n").next().unwrap_or("");
+    parse_request_line(line)
+}
+
+fn read_head(stream: &mut TcpStream) -> Result<Vec<u8>, RequestError> {
+    let started = Instant::now();
+    stream.set_read_timeout(Some(IO_TIMEOUT)).map_err(|_| RequestError::Gone)?;
+    let mut received = Vec::new();
+    let mut buffer = [0u8; READ_BYTES];
+    loop {
+        if let Some(end) = received.windows(HEAD_END.len()).position(|window| window == HEAD_END) {
+            received.truncate(end);
+            return Ok(received);
+        }
+        if received.len() > MAX_REQUEST_BYTES {
+            return Err(RequestError::TooLarge);
+        }
+        if started.elapsed() > DEADLINE {
+            return Err(RequestError::Gone);
+        }
+        let count = stream.read(&mut buffer).map_err(|_| RequestError::Gone)?;
+        if count == 0 {
+            return Err(RequestError::Gone);
+        }
+        received.extend_from_slice(&buffer[..count]);
+    }
+}
+
+fn parse_request_line(line: &str) -> Result<Request, RequestError> {
+    let parts: Vec<&str> = line.split(' ').collect();
+    let [method, target, version] = parts.as_slice() else {
+        return Err(RequestError::Malformed);
+    };
+    let is_method = !method.is_empty() && method.bytes().all(|byte| byte.is_ascii_uppercase());
+    let is_target = target.starts_with('/') && target.bytes().all(|byte| byte.is_ascii_graphic());
+    if !is_method || !is_target || (*version != "HTTP/1.1" && *version != "HTTP/1.0") {
+        return Err(RequestError::Malformed);
+    }
+    Ok(Request { method: method.to_string(), target: target.to_string() })
+}
+
+/// Writes the response and closes the connection; each connection carries one request.
+pub fn write_response(stream: &mut TcpStream, response: &Response) -> std::io::Result<()> {
+    stream.set_write_timeout(Some(IO_TIMEOUT))?;
+    let cache = if response.cacheable { "public, max-age=60" } else { "no-store" };
+    let head = format!(
+        "HTTP/1.1 {}\r\nContent-Type: {}\r\nContent-Length: {}\r\nCache-Control: {}\r\nConnection: close\r\n{}\r\n",
+        response.status.line(),
+        response.content_type,
+        response.body.len(),
+        cache,
+        SECURITY_HEADERS
+    );
+    stream.write_all(head.as_bytes())?;
+    stream.write_all(&response.body)?;
+    stream.flush()
+}
+
+impl RequestError {
+    /// The answer to a request that could not be read, if anyone is left to read it.
+    pub fn response(&self) -> Option<Response> {
+        match self {
+            RequestError::Gone => None,
+            RequestError::TooLarge => Some(Response::error(Status::TooLarge, "request head too large")),
+            RequestError::Malformed => Some(Response::error(Status::BadRequest, "malformed request")),
+        }
+    }
+}
