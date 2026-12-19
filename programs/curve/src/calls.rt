@@ -7,11 +7,9 @@ use abi::selectors::{BALANCE_OF, OPEN_POOL, TRANSFER, TRANSFER_FROM};
 use abi::{DecodeError, Reader, Writer};
 use alloc::vec::Vec;
 use bsc::Address;
-use bsc::call::{call, static_call};
+use bsc::call::{NO_VALUE, call, static_call};
 
 use crate::refusal::Refusal;
-
-const NO_VALUE: u128 = 0;
 
 pub fn send_wei(to: Address, wei: u128) -> Result<(), Refusal> {
     call(to, wei, &[]).map_err(|_| Refusal::CallFailed)?;

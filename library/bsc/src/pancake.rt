@@ -5,7 +5,7 @@
 use abi::selectors::{CREATE_PAIR, GET_PAIR, GET_RESERVES, MINT, SYNC};
 use abi::{Address, DecodeError, Reader, U256, Word, Writer};
 use alloc::vec::Vec;
-use crate::call::{call, create2_address, static_call};
+use crate::call::{NO_VALUE, call, create2_address, static_call};
 use crate::raw;
 use crate::wbnb;
 
@@ -42,8 +42,6 @@ pub struct Reserves {
     pub reserve1: u128,
     pub block_timestamp_last: u32,
 }
-
-const NO_VALUE: u128 = 0;
 
 // pancakeswap/pancake-swap-sdk at 38b00a59d8ff04bac61d0d12fa9b94af80808392: src/constants.ts lines 22, 27, 29 and 34
 // give the factories and init code hashes.

@@ -6,9 +6,7 @@
 use abi::selectors::{DEPOSIT, WITHDRAW};
 use abi::{Address, Writer};
 use alloc::vec::Vec;
-use crate::call::call;
-
-const NO_VALUE: u128 = 0;
+use crate::call::{NO_VALUE, call};
 
 // pancakeswap/pancake-swap-sdk at 38b00a59d8ff04bac61d0d12fa9b94af80808392: src/entities/token.ts lines 71 and 79.
 /// The canonical WBNB on BSC mainnet.

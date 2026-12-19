@@ -10,6 +10,9 @@ use crate::transient::Lock;
 
 const CREATE2_PREFIX: u8 = 0xff;
 
+/// The value of a call that sends no BNB.
+pub const NO_VALUE: u128 = 0;
+
 /// Calls `to` with `value` wei and `input`, holding the re-entry lock throughout. `Ok` holds what it returned, and
 /// `Err` what it reverted with.
 #[partial]
