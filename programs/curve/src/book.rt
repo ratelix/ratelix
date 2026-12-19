@@ -1,0 +1,198 @@
+// Copyright 2026 The Ratelix Authors
+// SPDX-License-Identifier: Apache-2.0
+
+//! The curve's terms, fixed at `init`, and its book. Trades are quoted here with no effect.
+
+use bsc::storage::Slot;
+use bsc::Address;
+
+use crate::price;
+use crate::refusal::Refusal;
+
+const VIRTUAL_WEI_SLOT: u64 = 0;
+const VIRTUAL_TOKENS_SLOT: u64 = 1;
+const SALE_TOKENS_SLOT: u64 = 2;
+const THRESHOLD_WEI_SLOT: u64 = 3;
+const TOKEN_SLOT: u64 = 4;
+const FEE_TO_SLOT: u64 = 5;
+const WBNB_SLOT: u64 = 6;
+const FACTORY_SLOT: u64 = 7;
+const PAIR_SLOT: u64 = 8;
+const RAISED_WEI_SLOT: u64 = 9;
+const SOLD_SLOT: u64 = 10;
+const FEES_OWED_WEI_SLOT: u64 = 11;
+const IS_CLOSED_SLOT: u64 = 12;
+
+/// The launch's parameters; nothing changes them after `init`.
+#[derive(Clone, Copy)]
+pub struct Terms {
+    pub virtual_wei: u128,
+    pub virtual_tokens: u128,
+    pub sale_tokens: u128,
+    pub threshold_wei: u128,
+    pub token: Address,
+    pub fee_to: Address,
+    pub wbnb: Address,
+    pub factory: Address,
+    pub pair: Address,
+}
+
+#[derive(Clone, Copy)]
+pub struct Book {
+    /// BNB kept for buy-backs: paid in by buyers, less fees and sales.
+    pub raised_wei: u128,
+    pub sold: u128,
+    pub fees_owed_wei: u128,
+    pub is_closed: bool,
+}
+
+/// A trade the curve accepts: `trader_wei` is paid in a buy, or received after the fee in a sale.
+#[derive(Clone, Copy)]
+pub struct Trade {
+    pub tokens: u128,
+    pub trader_wei: u128,
+    pub fee_wei: u128,
+    pub after: Book,
+}
+
+impl Terms {
+    pub fn load() -> Terms {
+        Terms {
+            virtual_wei: Slot::at(VIRTUAL_WEI_SLOT).get(),
+            virtual_tokens: Slot::at(VIRTUAL_TOKENS_SLOT).get(),
+            sale_tokens: Slot::at(SALE_TOKENS_SLOT).get(),
+            threshold_wei: Slot::at(THRESHOLD_WEI_SLOT).get(),
+            token: Slot::at(TOKEN_SLOT).get(),
+            fee_to: Slot::at(FEE_TO_SLOT).get(),
+            wbnb: Slot::at(WBNB_SLOT).get(),
+            factory: Slot::at(FACTORY_SLOT).get(),
+            pair: Slot::at(PAIR_SLOT).get(),
+        }
+    }
+
+    pub fn store(&self) {
+        Slot::at(VIRTUAL_WEI_SLOT).set(self.virtual_wei);
+        Slot::at(VIRTUAL_TOKENS_SLOT).set(self.virtual_tokens);
+        Slot::at(SALE_TOKENS_SLOT).set(self.sale_tokens);
+        Slot::at(THRESHOLD_WEI_SLOT).set(self.threshold_wei);
+        Slot::at(TOKEN_SLOT).set(self.token);
+        Slot::at(FEE_TO_SLOT).set(self.fee_to);
+        Slot::at(WBNB_SLOT).set(self.wbnb);
+        Slot::at(FACTORY_SLOT).set(self.factory);
+        Slot::at(PAIR_SLOT).set(self.pair);
+    }
+}
+
+impl Book {
+    pub fn load() -> Book {
+        Book {
+            raised_wei: Slot::at(RAISED_WEI_SLOT).get(),
+            sold: Slot::at(SOLD_SLOT).get(),
+            fees_owed_wei: Slot::at(FEES_OWED_WEI_SLOT).get(),
+            is_closed: Slot::at(IS_CLOSED_SLOT).get(),
+        }
+    }
+
+    pub fn store(&self) {
+        Slot::at(RAISED_WEI_SLOT).set(self.raised_wei);
+        Slot::at(SOLD_SLOT).set(self.sold);
+        Slot::at(FEES_OWED_WEI_SLOT).set(self.fees_owed_wei);
+        Slot::at(IS_CLOSED_SLOT).set(self.is_closed);
+    }
+}
+
+/// The virtual reserves, BNB then tokens.
+#[total]
+pub fn reserves(terms: &Terms, book: &Book) -> Result<(u128, u128), Refusal>
+    ensures { (both : ℕ × ℕ) → result ≡ Ok both →
+        (both.0 ≡ terms.now.virtual_wei + book.now.raised_wei) × (both.1 ≡ terms.now.virtual_tokens - book.now.sold) }
+{
+    let wei = terms.virtual_wei.checked_add(book.raised_wei).ok_or(Refusal::Overflow)?;
+    let tokens = terms.virtual_tokens.checked_sub(book.sold).ok_or(Refusal::Overflow)?;
+    Ok((wei, tokens))
+}
+
+/// A buy: 1% of `paid_wei` is the fee, and the rest buys tokens.
+pub fn quote_buy(terms: &Terms, book: &Book, paid_wei: u128, min_tokens: u128) -> Result<Trade, Refusal>
+    ensures fee { (trade : types.Trade) → result ≡ Ok trade → trade.fee_wei ≡ specs.fee_of paid_wei }
+    ensures priced { (trade : types.Trade) → result ≡ Ok trade →
+        trade.tokens ≡ specs.tokens_out_of (terms.now.virtual_wei + book.now.raised_wei)
+            (terms.now.virtual_tokens - book.now.sold) (paid_wei - specs.fee_of paid_wei) }
+    ensures booked { (trade : types.Trade) → result ≡ Ok trade →
+        (trade.after.raised_wei ≡ book.now.raised_wei + (paid_wei - trade.fee_wei))
+        × (trade.after.sold ≡ book.now.sold + trade.tokens)
+        × (trade.after.fees_owed_wei ≡ book.now.fees_owed_wei + trade.fee_wei)
+        × (trade.after.is_closed ≡ false) × (trade.trader_wei ≡ paid_wei) }
+    ensures limits { (trade : types.Trade) → result ≡ Ok trade →
+        (book.now.is_closed ≡ false) × (0 < trade.tokens) × (min_tokens ≤ trade.tokens)
+        × (trade.after.sold ≤ terms.now.sale_tokens) }
+{
+    if book.is_closed {
+        return Err(Refusal::Closed);
+    }
+    let fee_wei = price::fee_of(paid_wei);
+    let net_wei = paid_wei - fee_wei;
+    let (wei, tokens) = reserves(terms, book)?;
+    let out = price::tokens_out(wei, tokens, net_wei).ok_or(Refusal::Overflow)?;
+    if out == 0 {
+        return Err(Refusal::ZeroAmount);
+    }
+    if out < min_tokens {
+        return Err(Refusal::BelowMinimum);
+    }
+    let sold = book.sold.checked_add(out).ok_or(Refusal::Overflow)?;
+    if sold > terms.sale_tokens {
+        return Err(Refusal::SoldOut);
+    }
+    let after = Book {
+        raised_wei: book.raised_wei.checked_add(net_wei).ok_or(Refusal::Overflow)?,
+        sold,
+        fees_owed_wei: book.fees_owed_wei.checked_add(fee_wei).ok_or(Refusal::Overflow)?,
+        is_closed: false,
+    };
+    Ok(Trade { tokens: out, trader_wei: paid_wei, fee_wei, after })
+}
+
+/// A sale: the curve pays the tokens' price less the 1% fee.
+pub fn quote_sell(terms: &Terms, book: &Book, tokens: u128, min_wei: u128) -> Result<Trade, Refusal>
+    ensures fee { (trade : types.Trade) → result ≡ Ok trade →
+        trade.fee_wei ≡ specs.fee_of (specs.wei_out_of (terms.now.virtual_wei + book.now.raised_wei)
+            (terms.now.virtual_tokens - book.now.sold) tokens) }
+    ensures paid { (trade : types.Trade) → result ≡ Ok trade →
+        trade.trader_wei + trade.fee_wei ≡ specs.wei_out_of (terms.now.virtual_wei + book.now.raised_wei)
+            (terms.now.virtual_tokens - book.now.sold) tokens }
+    ensures booked { (trade : types.Trade) → result ≡ Ok trade →
+        (trade.after.raised_wei + trade.trader_wei + trade.fee_wei ≡ book.now.raised_wei)
+        × (trade.after.sold + tokens ≡ book.now.sold)
+        × (trade.after.fees_owed_wei ≡ book.now.fees_owed_wei + trade.fee_wei)
+        × (trade.after.is_closed ≡ false) × (trade.tokens ≡ tokens) }
+    ensures limits { (trade : types.Trade) → result ≡ Ok trade →
+        (book.now.is_closed ≡ false) × (0 < tokens) × (min_wei ≤ trade.trader_wei) }
+{
+    if book.is_closed {
+        return Err(Refusal::Closed);
+    }
+    if tokens == 0 {
+        return Err(Refusal::ZeroAmount);
+    }
+    if tokens > book.sold {
+        return Err(Refusal::MoreThanSold);
+    }
+    let (wei, reserve_tokens) = reserves(terms, book)?;
+    let gross_wei = price::wei_out(wei, reserve_tokens, tokens).ok_or(Refusal::Overflow)?;
+    if gross_wei > book.raised_wei {
+        return Err(Refusal::Overflow);
+    }
+    let fee_wei = price::fee_of(gross_wei);
+    let trader_wei = gross_wei - fee_wei;
+    if trader_wei < min_wei {
+        return Err(Refusal::BelowMinimum);
+    }
+    let after = Book {
+        raised_wei: book.raised_wei - gross_wei,
+        sold: book.sold - tokens,
+        fees_owed_wei: book.fees_owed_wei.checked_add(fee_wei).ok_or(Refusal::Overflow)?,
+        is_closed: false,
+    };
+    Ok(Trade { tokens, trader_wei, fee_wei, after })
+}

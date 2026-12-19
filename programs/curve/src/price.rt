@@ -1,0 +1,51 @@
+// Copyright 2026 The Ratelix Authors
+// SPDX-License-Identifier: Apache-2.0
+
+//! Constant product on virtual reserves; every division rounds in the curve's favour.
+
+use bsc::U256;
+
+const FEE_DIVISOR: u128 = 100;
+
+/// The launch fee: 1%, rounded down.
+#[total]
+pub fn fee_of(wei: u128) -> u128
+    ensures { result ≡ specs.fee_of wei }
+{
+    wei / FEE_DIVISOR
+}
+
+/// `a × b / d` rounded up; none when `d` is 0 or the quotient needs more than 128 bits.
+pub fn product_over_up(a: u128, b: u128, d: u128) -> Option<u128>
+    ensures { (quotient : ℕ) → result ≡ Some quotient → (0 < d) × (quotient ≡ specs.div_up (a * b) d) }
+{
+    if d == 0 {
+        return None;
+    }
+    // Two 128-bit factors always fit in 256 bits, so the product is exact.
+    let divisor = U256::from_u128(d);
+    let product = U256::from_u128(a).checked_mul(&U256::from_u128(b))?;
+    let quotient = product.div(&divisor);
+    let rounded = if product.rem(&divisor).is_zero() {
+        quotient
+    } else {
+        quotient.checked_add(&U256::from_u128(1))?
+    };
+    rounded.to_u128()
+}
+
+/// Tokens a buy of `net_wei` takes from reserves `wei` and `tokens`.
+pub fn tokens_out(wei: u128, tokens: u128, net_wei: u128) -> Option<u128>
+    ensures { (out : ℕ) → result ≡ Some out → out ≡ specs.tokens_out_of wei tokens net_wei }
+{
+    let tokens_after = product_over_up(wei, tokens, wei.checked_add(net_wei)?)?;
+    tokens.checked_sub(tokens_after)
+}
+
+/// BNB, before the fee, that a sale of `tokens_in` takes from reserves `wei` and `tokens`.
+pub fn wei_out(wei: u128, tokens: u128, tokens_in: u128) -> Option<u128>
+    ensures { (out : ℕ) → result ≡ Some out → out ≡ specs.wei_out_of wei tokens tokens_in }
+{
+    let wei_after = product_over_up(wei, tokens, tokens.checked_add(tokens_in)?)?;
+    wei.checked_sub(wei_after)
+}
