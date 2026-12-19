@@ -273,7 +273,8 @@ main {
 }
 
 .field input::placeholder {
-  color: var(--steel);
+  color: var(--ash);
+  opacity: 0.5;
 }
 
 .symbol {
