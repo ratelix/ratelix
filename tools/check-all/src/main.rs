@@ -1,5 +1,6 @@
 //! Runs every check of the repository and reports each one as passed, failed or skipped.
 
+mod commits;
 mod git;
 mod history;
 mod outcome;
@@ -21,6 +22,7 @@ struct Check {
 
 const CHECKS: &[Check] = &[
     Check { name: "private", rules: "RX-12, RX-13, RX-15", run: private::run },
+    Check { name: "commits", rules: "RX-10, RX-15", run: commits::run },
 ];
 
 fn main() -> ExitCode {

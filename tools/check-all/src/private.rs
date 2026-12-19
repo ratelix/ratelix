@@ -183,9 +183,11 @@ mod tests {
     fn never_names_the_entry_it_found() {
         let commit = Commit {
             id: "0123456789abcdef".into(),
+            parents: Vec::new(),
             author: "Quokka Seven <q@example.org>".into(),
             committer: "Someone <s@example.org>".into(),
             message: "feat(x): y".into(),
+            changes: Vec::new(),
         };
         let findings = in_commit(&commit, &list());
         assert_eq!(findings, vec![Finding::new("commit 0123456789ab", "its author holds a private word")]);

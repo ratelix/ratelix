@@ -53,6 +53,11 @@ impl Git {
         }
     }
 
+    /// Whether `git arguments` succeeds, for commands that answer by their exit status.
+    pub fn succeeds(&self, arguments: &[&str]) -> Result<bool, GitError> {
+        Ok(self.output(arguments)?.status.success())
+    }
+
     fn output(&self, arguments: &[&str]) -> Result<Output, GitError> {
         self.command(arguments).output().map_err(|error| GitError::new(arguments, &error.to_string()))
     }
