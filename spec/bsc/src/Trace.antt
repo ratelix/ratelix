@@ -2,12 +2,14 @@ from Prim.Native.Nat use Ordering, ℕ
 from Prim.Native.String use String, compare
 from RatelixEvm.Bytes use equal_bytes
 from RattleDenotation.Platform use Event, Exchange, replied
+from RattleDescriptions.Io.Sessions use Log, OfLastStep, OwnStep
 from RattleIntegers.Integer use negsuc, pos, ℤ
 from native.Bool use eqb
 from native.List use get_or, length
 from std.Bool use Bool, cond, false, true, ◌&&◌, ◌||◌
 from std.List use List, [], ◌∷◌
 from std.Option use Option, none, some
+pub from RatelixEvm.Words use word_of_bytes
 
 -- What a call that did its work answers.
 abbrev pub done_result : ℕ
@@ -46,6 +48,17 @@ received_at call index = get_or call.received index []
 
 abbrev pub argument_at : Exchange → (index : ℕ) → ℕ
 argument_at call index = get_or call.request.arguments index 0
+
+-- The number the `index`-th buffer sent holds, as a big-endian word; 0 if there is none.
+abbrev pub sent_word : Exchange → (index : ℕ) → ℕ
+sent_word call index = word_of_bytes (sent_at call index)
+
+abbrev pub received_word : Exchange → (index : ℕ) → ℕ
+received_word call index = word_of_bytes (received_at call index)
+
+-- A claim of `always io`: the calls the function itself made so far meet it.
+abbrev pub Own {κ} : (Claim : List Exchange → Type κ) → Log → Type κ
+Own Claim = OfLastStep (OwnStep Claim)
 
 abbrev pub fills_nothing : Exchange → Bool
 fills_nothing call = eqb (length call.received) 0

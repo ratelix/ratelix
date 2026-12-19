@@ -2,8 +2,8 @@ from Prim.Native.Nat use suc, zero, ℕ, ◌+◌
 from Prim.Native.String use String
 from RatelixBsc.Trace use
     answered, argument_at, call_succeeded, done_result, exit_return, is_named, replies, same_name,
-    sent_at
-from RatelixEvm.Words use bytes_per_word, word_of_bytes
+    sent_at, sent_word
+from RatelixEvm.Words use bytes_per_word
 from RattleDenotation.Platform use Event, Exchange, SystemRequest, requested
 from native.Bool use eqb
 from native.List use drop, get_or, take
@@ -55,7 +55,7 @@ logs_in (call ∷ rest) = cond (did "log" call) (log_of call ∷ logs_in rest) (
 abbrev pub plain_call_of : Exchange → ContractCall
 plain_call_of call = record {
   callee = sent_at call 0;
-  wei = word_of_bytes (sent_at call 1);
+  wei = sent_word call 1;
   input = sent_at call 2;
   is_static = false;
   succeeded = answered call_succeeded call;
@@ -79,7 +79,7 @@ contract_calls_in (call ∷ rest) =
 
 abbrev pub creation_of : Exchange → Creation
 creation_of call = record {
-  wei = word_of_bytes (sent_at call 0);
+  wei = sent_word call 0;
   salt = sent_at call 1;
   init_code = sent_at call 2;
   succeeded = answered call_succeeded call;
@@ -91,7 +91,7 @@ creations_in (call ∷ rest) =
     cond (is_named "create2" call) (creation_of call ∷ creations_in rest) (creations_in rest)
 
 abbrev pub slot_write_of : Exchange → SlotWrite
-slot_write_of call = record { key = word_of_bytes (sent_at call 0); word = word_of_bytes (sent_at call 1) }
+slot_write_of call = record { key = sent_word call 0; word = sent_word call 1 }
 
 abbrev pub writes_in : List Exchange → List SlotWrite
 writes_in [] = []

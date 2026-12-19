@@ -7,11 +7,11 @@ from RatelixBsc.Footprints use
     outputting, reading_balance, reading_slot, static_calling, writing_slot
 from RatelixBsc.Trace use
     argument_at, call_failed, call_succeeded, done_result, failure, fills_nothing, first_received,
-    first_result, is_failure, known_slot, received_at, repeats, repeats_bytes, replies, sent_at
+    first_result, is_failure, known_slot, received_at, repeats, repeats_bytes, replies, sent_at, sent_word
 from RatelixEvm.Addresses use bytes_per_address, create2_address
 from RatelixEvm.Bytes use equal_bytes
 from RatelixEvm.Keccak use Keccak256
-from RatelixEvm.Words use bytes_per_word, word_of_bytes, word_to_bytes
+from RatelixEvm.Words use bytes_per_word, word_to_bytes
 from RattleDenotation.Platform use Exchange, Footprint, SystemCall
 from RattleIntegers.Integer use negsuc, pos
 from RattleLanguage.Options use bind
@@ -92,8 +92,7 @@ copies _ call n = fills_exactly (argument_at call 1) call n
 
 abbrev pub computes : List Exchange → Exchange → ℕ → Bool
 computes _ call flag =
-    let operand = λ (index : ℕ). word_of_bytes (sent_at call index) in
-    let answer = u256_answer (argument_at call 0) (operand 0) (operand 1) (operand 2) in
+    let answer = u256_answer (argument_at call 0) (sent_word call 0) (sent_word call 1) (sent_word call 2) in
     gives answer flag (received_at call 0)
 
 abbrev pub on_bsc_chain : List Exchange → Exchange → ℕ → Bool
