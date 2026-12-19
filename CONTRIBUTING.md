@@ -84,11 +84,14 @@ or `common` folders, switches for choices we can make once, single-user abstract
 
 Comment only to give a reason the code cannot show (a limit, an ordering that matters, odd EVM behaviour, with a public
 source), to argue that an `unsafe` block is sound, or as one doc line on a public item plus what callers must know.
-Three lines at most; more goes in `docs/`. Never restate the code, and never include ticket, milestone, review or fault
+Three lines at most; more goes in `docs/`. The one longer comment is the plain sentence beside an AnTT statement in
+`spec/` or a `specs/` folder. Never restate the code, and never include ticket, milestone, review or fault
 numbers, rule IDs, pointers to this repository's own documents or decisions, names of people or agents, dates, history,
 `HACK`, `XXX`, `FIXME` or `TODO` (log a fault instead), disabled code, local paths, private notes, jokes or apologies.
 Citing a BEP or EIP, a numbered section of a public specification or paper, or Rattle's source at the pinned commit is
-fine when it is the reason. The comments check covers what a machine can see (RX-11); reviewers read for the rest.
+fine when it is the reason. The comments check covers what a machine can see, and the tickets check refuses a ticket
+ID in any tracked text file and in every commit message, since history cannot be cleaned (RX-11); reviewers read for
+the rest.
 
 ## On-chain code
 
