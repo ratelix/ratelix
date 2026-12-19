@@ -1,0 +1,178 @@
+// SPDX-License-Identifier: Apache-2.0
+
+//! The code of one function as it is written, with its own labels and the routines it uses.
+
+use isa::{Immediate, Label, Opcode, Piece, Place};
+
+/// The compiler's own routines. Each is written once per contract, and only if some code uses it.
+#[derive(Clone, Copy)]
+pub enum Routine {
+    /// `REVERT` with no data.
+    Abort = 0,
+    /// Reverses the 32 bytes of the word on top.
+    Swap = 1,
+    /// Copies a words range to scratch memory in EVM order.
+    ReverseOut = 2,
+    /// Copies EVM bytes into a words range.
+    ReverseIn = 3,
+    CompareBytes = 4,
+    Fill = 5,
+    MulDiv = 6,
+    /// Ends the run with the status on top. The linker gives it one body for runtime code and
+    /// another for init code.
+    Exit = 7,
+}
+
+pub const ROUTINE_COUNT: usize = 8;
+
+pub const ROUTINES: [Routine; ROUTINE_COUNT] = [
+    Routine::Abort,
+    Routine::Swap,
+    Routine::ReverseOut,
+    Routine::ReverseIn,
+    Routine::CompareBytes,
+    Routine::Fill,
+    Routine::MulDiv,
+    Routine::Exit,
+];
+
+pub fn routine_label(routine: Routine) -> Label {
+    Label::Routine(routine as u32)
+}
+
+/// Routines' labels are made under numbers no function has.
+const FIRST_ROUTINE_OWNER: u32 = 0xffff_ff00;
+
+pub fn routine_owner(routine: Routine) -> u32 {
+    FIRST_ROUTINE_OWNER + routine as u32
+}
+
+/// Why a piece of the words language, or a statement, has no EVM code.
+#[derive(Clone, Copy, Debug)]
+pub enum Refused {
+    /// There are no threads on this target.
+    ThreadPointer,
+    /// A row of the call table given the wrong number of arguments.
+    Arguments,
+    /// An `exit` past the outermost block.
+    ExitDepth,
+}
+
+#[derive(Drop)]
+pub struct Code {
+    function: u32,
+    next_local: u32,
+    pub pieces: Vec<Piece>,
+    pub uses: [bool; ROUTINE_COUNT],
+}
+
+impl Code {
+    pub fn new(function: u32) -> Code {
+        Code { function, next_local: 0, pieces: Vec::new(), uses: [false; ROUTINE_COUNT] }
+    }
+
+    pub fn op(&mut self, op: Opcode) {
+        self.pieces.push(Piece::Op(op));
+    }
+
+    pub fn push(&mut self, n: u128) {
+        self.pieces.push(Piece::Push(Immediate::of(n)));
+    }
+
+    pub fn push_immediate(&mut self, n: Immediate) {
+        self.pieces.push(Piece::Push(n));
+    }
+
+    pub fn push_label(&mut self, label: Label) {
+        self.pieces.push(Piece::PushLabel(label));
+    }
+
+    pub fn push_place(&mut self, place: Place) {
+        self.pieces.push(Piece::PushPlace(place));
+    }
+
+    pub fn label(&mut self) -> Label {
+        let label = Label::Local(self.function, self.next_local);
+        self.next_local += 1;
+        label
+    }
+
+    pub fn mark(&mut self, label: Label) {
+        self.pieces.push(Piece::Mark(label));
+    }
+
+    pub fn jump(&mut self, to: Label) {
+        self.push_label(to);
+        self.op(Opcode::Jump);
+    }
+
+    /// Jumps if the word on top is nonzero, and takes it off.
+    pub fn jump_if(&mut self, to: Label) {
+        self.push_label(to);
+        self.op(Opcode::JumpI);
+    }
+
+    /// Reverts if the word on top is nonzero, and takes it off.
+    pub fn abort_if(&mut self) {
+        self.uses[Routine::Abort as usize] = true;
+        self.jump_if(routine_label(Routine::Abort));
+    }
+
+    pub fn abort(&mut self) {
+        self.uses[Routine::Abort as usize] = true;
+        self.jump(routine_label(Routine::Abort));
+    }
+
+    /// Pushes the label a routine returns to. Its arguments go on top, then `finish_routine`.
+    pub fn start_routine(&mut self) -> Label {
+        let back = self.label();
+        self.push_label(back);
+        back
+    }
+
+    pub fn finish_routine(&mut self, routine: Routine, back: Label) {
+        self.uses[routine as usize] = true;
+        self.jump(routine_label(routine));
+        self.mark(back);
+    }
+
+    /// Runs a routine of one argument on the word already on top.
+    pub fn routine_on_top(&mut self, routine: Routine) {
+        let back = self.start_routine();
+        self.op(Opcode::Swap1);
+        self.finish_routine(routine, back);
+    }
+
+    /// Replaces the two words on top with the smaller.
+    pub fn min(&mut self) {
+        // b ^ ((a ^ b) * (a < b)) is a when a < b, and b otherwise.
+        self.op(Opcode::Dup2);
+        self.op(Opcode::Dup2);
+        self.op(Opcode::Xor);
+        self.op(Opcode::Dup2);
+        self.op(Opcode::Dup4);
+        self.op(Opcode::Lt);
+        self.op(Opcode::Mul);
+        self.op(Opcode::Xor);
+        self.op(Opcode::Swap1);
+        self.op(Opcode::Pop);
+    }
+
+    /// `PUSH8 0xffffffffffffffff AND`: reduces the word on top modulo 2^64.
+    pub fn mask_64(&mut self) {
+        self.push(crate::memory::MASK_64);
+        self.op(Opcode::And);
+    }
+
+    /// Pushes E, the current frame base.
+    pub fn frame_base(&mut self) {
+        self.push(crate::memory::FRAME_BASE_SLOT as u128);
+        self.op(Opcode::Mload);
+    }
+
+    /// Pushes H, where free memory starts.
+    pub fn heap_end(&mut self) {
+        self.push(crate::memory::HEAP_SLOT as u128);
+        self.op(Opcode::Mload);
+    }
+}

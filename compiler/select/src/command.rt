@@ -1,0 +1,190 @@
+// SPDX-License-Identifier: Apache-2.0
+
+//! Each command as EVM instructions that leave the stack as they found it.
+
+use isa::Opcode;
+
+use crate::emit::{Code, Refused, Routine};
+use crate::memory::{B, BYTE_BITS, VALUE_BYTES, WINDOW_BACK};
+use crate::word::{joined, offset_of, word};
+use crate::words::{Command, Width, Word};
+
+pub fn command(code: &mut Code, c: &Command) -> Result<(), Refused> {
+    match c {
+        Command::Skip => {}
+        Command::Then(first, rest) => {
+            command(code, first)?;
+            command(code, rest)?;
+        }
+        Command::Branch(test, if_nonzero, if_zero) => branch(code, test, if_nonzero, if_zero)?,
+        Command::Store(width, to, value) => store(code, *width, to, value)?,
+        Command::StoreLong(to, low, high) => store_long(code, to, low, high)?,
+        Command::Copy(size, to, from) => copy(code, *size, to, from)?,
+        Command::MoveBytes(to, from, count) => move_bytes(code, to, from, count)?,
+        Command::FillBytes(to, byte, count) => fill_bytes(code, to, byte, count)?,
+        Command::Spread(to, size, count) => spread(code, to, *size, *count)?,
+    }
+    Ok(())
+}
+
+fn is_skip(c: &Command) -> bool {
+    match c {
+        Command::Skip => true,
+        _ => false,
+    }
+}
+
+fn branch(code: &mut Code, test: &Word, if_nonzero: &Command, if_zero: &Command) -> Result<(), Refused> {
+    let end = code.label();
+    if is_skip(if_zero) {
+        word(code, test)?;
+        code.op(Opcode::IsZero);
+        code.jump_if(end);
+        command(code, if_nonzero)?;
+    } else {
+        let taken = code.label();
+        word(code, test)?;
+        code.jump_if(taken);
+        command(code, if_zero)?;
+        code.jump(end);
+        code.mark(taken);
+        command(code, if_nonzero)?;
+    }
+    code.mark(end);
+    Ok(())
+}
+
+fn store(code: &mut Code, width: Width, to: &Word, value: &Word) -> Result<(), Refused> {
+    match width {
+        Width::Bits8 => {
+            word(code, value)?;
+            offset_of(code, to, 0)?;
+            code.op(Opcode::Mstore8);
+        }
+        _ => {
+            offset_of(code, to, WINDOW_BACK)?;
+            keep_high(code, width.bytes() as u64);
+            word(code, value)?;
+            if (width.bytes() as u64) < VALUE_BYTES {
+                code.push((1u128 << (BYTE_BITS as u32 * width.bytes())) - 1);
+                code.op(Opcode::And);
+            }
+            code.op(Opcode::Or);
+            code.op(Opcode::Swap1);
+            code.op(Opcode::Mstore);
+        }
+    }
+    Ok(())
+}
+
+/// With a 32-byte window's offset on top, pushes the window with its low `n` bytes cleared. The
+/// window ends at a value's last byte; its other bytes belong to something else.
+pub fn keep_high(code: &mut Code, n: u64) {
+    code.op(Opcode::Dup1);
+    code.op(Opcode::Mload);
+    code.push((BYTE_BITS * n) as u128);
+    code.op(Opcode::Shr);
+    code.push((BYTE_BITS * n) as u128);
+    code.op(Opcode::Shl);
+}
+
+/// Stores the 64-bit word on top at a words address, and takes it off.
+pub fn store_top_64(code: &mut Code, to: &Word) -> Result<(), Refused> {
+    offset_of(code, to, WINDOW_BACK)?;
+    keep_high(code, VALUE_BYTES);
+    code.op(Opcode::Dup3);
+    code.op(Opcode::Or);
+    code.op(Opcode::Swap1);
+    code.op(Opcode::Mstore);
+    code.op(Opcode::Pop);
+    Ok(())
+}
+
+fn store_long(code: &mut Code, to: &Word, low: &Word, high: &Word) -> Result<(), Refused> {
+    offset_of(code, to, WINDOW_BACK)?;
+    keep_high(code, 2 * VALUE_BYTES);
+    joined(code, low, high)?;
+    code.op(Opcode::Or);
+    code.op(Opcode::Swap1);
+    code.op(Opcode::Mstore);
+    Ok(())
+}
+
+fn copy(code: &mut Code, size: u64, to: &Word, from: &Word) -> Result<(), Refused> {
+    if size == 0 {
+        return Ok(());
+    }
+    code.push(size as u128);
+    offset_of(code, from, size - 1)?;
+    offset_of(code, to, size - 1)?;
+    code.op(Opcode::Mcopy);
+    Ok(())
+}
+
+/// With a count on top, pushes `B + 1 - (a + count)`, the EVM offset of the range's first byte.
+fn range_start(code: &mut Code, a: &Word, count_depth: Opcode) -> Result<(), Refused> {
+    code.op(count_depth);
+    word(code, a)?;
+    code.op(Opcode::Add);
+    code.push(B as u128 + 1);
+    code.op(Opcode::Sub);
+    Ok(())
+}
+
+/// `MCOPY` reads before it writes, so the ranges may overlap.
+fn move_bytes(code: &mut Code, to: &Word, from: &Word, count: &Word) -> Result<(), Refused> {
+    word(code, count)?;
+    range_start(code, from, Opcode::Dup1)?;
+    range_start(code, to, Opcode::Dup2)?;
+    code.op(Opcode::Mcopy);
+    Ok(())
+}
+
+fn fill_bytes(code: &mut Code, to: &Word, byte: &Word, count: &Word) -> Result<(), Refused> {
+    match byte {
+        Word::Number(0) => {
+            // Calldata reads past its end give zeros.
+            word(code, count)?;
+            code.op(Opcode::CallDataSize);
+            range_start(code, to, Opcode::Dup2)?;
+            code.op(Opcode::CallDataCopy);
+        }
+        _ => {
+            let back = code.start_routine();
+            word(code, byte)?;
+            word(code, count)?;
+            range_start(code, to, Opcode::Dup1)?;
+            code.op(Opcode::Swap1);
+            code.op(Opcode::Dup2);
+            code.op(Opcode::Add);
+            code.finish_routine(Routine::Fill, back);
+        }
+    }
+    Ok(())
+}
+
+/// Doubles the copies made so far, about log2(count) `MCOPY`s. With T the EVM offset just past
+/// the first block, block i starts at T - (i + 1) * size.
+fn spread(code: &mut Code, to: &Word, size: u64, count: u64) -> Result<(), Refused> {
+    if size == 0 || count < 2 {
+        return Ok(());
+    }
+    word(code, to)?;
+    code.push(B as u128 + 1);
+    code.op(Opcode::Sub);
+    let mut made = 1u64;
+    while made < count {
+        let blocks = if count - made < made { count - made } else { made };
+        code.push((blocks * size) as u128);
+        code.push((blocks * size) as u128);
+        code.op(Opcode::Dup3);
+        code.op(Opcode::Sub);
+        code.push(((made + blocks) * size) as u128);
+        code.op(Opcode::Dup4);
+        code.op(Opcode::Sub);
+        code.op(Opcode::Mcopy);
+        made += blocks;
+    }
+    code.op(Opcode::Pop);
+    Ok(())
+}

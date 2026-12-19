@@ -1,0 +1,153 @@
+// SPDX-License-Identifier: Apache-2.0
+
+//! Frames and calls. The caller moves E past its frame, pushes the label to come back to and
+//! jumps; the callee leaves one word, its result or 0, and jumps back. Each active call holds two
+//! stack items: the caller's E and that label.
+
+use isa::{Label, Opcode};
+
+use crate::command::{command, store_top_64};
+use crate::emit::{Code, Refused};
+use crate::memory::{
+    argument_depth, CALL_GAP, FRAME_BASE_SLOT, HEADER_ROOM, LIMIT_SLOT, RESULT_DEPTH, SPARE_ARGUMENTS,
+    VALUE_BYTES,
+};
+use crate::word::{load, word};
+use crate::words::{Command, Item, Width, Word};
+
+/// A value given to a function or a system call. Each takes one word: itself, or its address.
+#[derive(Clone, Copy)]
+pub enum Passed {
+    /// The 8-byte word at this depth of the frame.
+    WordAt(u32),
+    /// The address of this depth of the frame.
+    AddressAt(u32),
+    Number(u64),
+}
+
+/// A local's place in the frame.
+#[derive(Clone, Copy)]
+pub struct Home {
+    /// Bytes below the frame pointer, of its first byte.
+    pub depth: u32,
+    /// Bytes, without padding.
+    pub size: u32,
+    /// Whether it fits one word and so is passed and returned as itself.
+    pub is_word: bool,
+}
+
+/// One call of a function.
+#[derive(Drop)]
+pub struct Call {
+    /// `AddressOf(Function(f))` for a direct call; otherwise a word that gives the code's offset.
+    pub target: Word,
+    pub arguments: Vec<Passed>,
+    pub result: Home,
+}
+
+pub fn passed(code: &mut Code, it: Passed) -> Result<(), Refused> {
+    match it {
+        Passed::WordAt(depth) => load(code, Width::Bits64, &Word::Below(depth)),
+        Passed::AddressAt(depth) => word(code, &Word::Below(depth)),
+        Passed::Number(n) => {
+            code.push(n as u128);
+            Ok(())
+        }
+    }
+}
+
+/// The depth, in the caller's frame, where argument `index` goes.
+fn argument_slot(frame_size: u32, index: u32) -> u32 {
+    if (index as u64) < SPARE_ARGUMENTS {
+        frame_size + CALL_GAP as u32 + argument_depth(index as u64) as u32
+    } else {
+        frame_size - VALUE_BYTES as u32 * (index - SPARE_ARGUMENTS as u32)
+    }
+}
+
+pub fn call(code: &mut Code, frame_size: u32, it: &Call) -> Result<(), Refused> {
+    let mut index = 0u32;
+    while (index as usize) < it.arguments.len() {
+        passed(code, it.arguments[index as usize])?;
+        store_top_64(code, &Word::Below(argument_slot(frame_size, index)))?;
+        index += 1;
+    }
+    if !it.result.is_word && it.result.size > 0 {
+        word(code, &Word::Below(it.result.depth))?;
+        store_top_64(code, &Word::Below(frame_size + CALL_GAP as u32 + RESULT_DEPTH as u32))?;
+    }
+
+    code.frame_base();
+    code.op(Opcode::Dup1);
+    code.push(frame_size as u128 + CALL_GAP as u128);
+    code.op(Opcode::Add);
+    code.push(FRAME_BASE_SLOT as u128);
+    code.op(Opcode::Mstore);
+
+    let back = code.label();
+    code.push_label(back);
+    match &it.target {
+        Word::AddressOf(Item::Function(f)) => code.jump(Label::Function(*f)),
+        target => {
+            word(code, target)?;
+            code.op(Opcode::Jump);
+        }
+    }
+    code.mark(back);
+
+    code.op(Opcode::Swap1);
+    code.push(FRAME_BASE_SLOT as u128);
+    code.op(Opcode::Mstore);
+    if it.result.is_word && it.result.size > 0 {
+        store_top_64(code, &Word::Below(it.result.depth))
+    } else {
+        code.op(Opcode::Pop);
+        Ok(())
+    }
+}
+
+/// Where the callee finds argument `index`, as Rattle's `RattleMini.Statements.Calls` reads it.
+fn incoming(index: u32) -> Word {
+    if (index as u64) < SPARE_ARGUMENTS {
+        Word::Below(argument_depth(index as u64) as u32)
+    } else {
+        Word::Above(CALL_GAP as u32 + VALUE_BYTES as u32 * (index - SPARE_ARGUMENTS as u32))
+    }
+}
+
+/// Marks the function, aborts unless its frame fits below the limit, and moves its parameters
+/// home.
+pub fn prologue(code: &mut Code, function: u32, frame_size: u32, parameters: &Vec<Home>) -> Result<(), Refused> {
+    code.mark(Label::Function(function));
+
+    code.push(frame_size as u128 + HEADER_ROOM as u128);
+    code.frame_base();
+    code.op(Opcode::Add);
+    code.push(LIMIT_SLOT as u128);
+    code.op(Opcode::Mload);
+    code.op(Opcode::Lt);
+    code.abort_if();
+
+    let mut index = 0u32;
+    while (index as usize) < parameters.len() {
+        let home = parameters[index as usize];
+        let from = if home.is_word {
+            incoming(index)
+        } else {
+            Word::Load(Width::Bits64, Box::new(incoming(index)))
+        };
+        command(code, &Command::Copy(home.size as u64, Word::Below(home.depth), from))?;
+        index += 1;
+    }
+    Ok(())
+}
+
+pub fn return_word(code: &mut Code, value: Option<&Word>) -> Result<(), Refused> {
+    match value {
+        Some(w) => word(code, w)?,
+        None => code.push(0),
+    }
+    code.op(Opcode::Swap1);
+    code.op(Opcode::Jump);
+    Ok(())
+}

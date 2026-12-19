@@ -1,0 +1,184 @@
+// SPDX-License-Identifier: Apache-2.0
+
+//! A function's statements, which the words language leaves to the backend. Each leaves the stack
+//! as it found it, so a jump between statements needs no fixing.
+
+use isa::{Label, Opcode};
+
+use crate::calls::{call, passed, prologue, return_word, Call, Home, Passed};
+use crate::command::{command, store_top_64};
+use crate::emit::{Code, Refused};
+use crate::memory::{B, HEAP_SLOT};
+use crate::system::{system_call, Row};
+use crate::word::word;
+use crate::words::{Command, Word};
+
+/// One arm of a switch: the keys that choose it, and its body.
+#[derive(Drop)]
+pub struct Arm {
+    pub keys: Vec<u64>,
+    pub body: Vec<Step>,
+}
+
+#[derive(Drop)]
+pub enum Step {
+    Run(Command),
+    /// Test, then the steps if nonzero, then the steps if zero.
+    If(Word, Vec<Step>, Vec<Step>),
+    /// Steps that `Exit` can leave; leaving goes past its end.
+    Block(Vec<Step>),
+    /// Steps run again and again; `Exit` to it starts it again.
+    Loop(Vec<Step>),
+    /// Leaves the block or loop this many levels out: 0 is the innermost.
+    Exit(u32),
+    /// A value, the arms, and the steps when no key matches.
+    Switch(Word, Vec<Arm>, Vec<Step>),
+    Call(Call),
+    /// A row of the call table, with its arguments and where its result goes.
+    System(Row, Vec<Passed>, Home),
+    /// Gives fresh zeroed memory of the size and puts its address in the home.
+    Grow(Passed, Home),
+    /// The word, or nothing when the result went by address.
+    Return(Option<Word>),
+    Abort,
+}
+
+/// A function as the step from MIR gives it, with its frame planned.
+#[derive(Drop)]
+pub struct Function {
+    pub index: u32,
+    /// Bytes of its frame, a multiple of 16 (`RattleMini.Frames`, `Plan.size`).
+    pub frame_size: u32,
+    pub parameters: Vec<Home>,
+    pub body: Vec<Step>,
+}
+
+pub fn function(f: &Function) -> Result<Code, Refused> {
+    let mut code = Code::new(f.index);
+    prologue(&mut code, f.index, f.frame_size, &f.parameters)?;
+    let mut exits: Vec<Label> = Vec::new();
+    steps(&mut code, f.frame_size, &f.body, &mut exits)?;
+    return_word(&mut code, None)?;
+    Ok(code)
+}
+
+fn steps(code: &mut Code, frame_size: u32, body: &Vec<Step>, exits: &mut Vec<Label>) -> Result<(), Refused> {
+    for s in body.iter() {
+        step(code, frame_size, s, exits)?;
+    }
+    Ok(())
+}
+
+fn step(code: &mut Code, frame_size: u32, s: &Step, exits: &mut Vec<Label>) -> Result<(), Refused> {
+    match s {
+        Step::Run(c) => command(code, c)?,
+        Step::If(test, if_nonzero, if_zero) => {
+            let taken = code.label();
+            let end = code.label();
+            word(code, test)?;
+            code.jump_if(taken);
+            steps(code, frame_size, if_zero, exits)?;
+            code.jump(end);
+            code.mark(taken);
+            steps(code, frame_size, if_nonzero, exits)?;
+            code.mark(end);
+        }
+        Step::Block(body) => {
+            let end = code.label();
+            exits.push(end);
+            steps(code, frame_size, body, exits)?;
+            exits.pop();
+            code.mark(end);
+        }
+        Step::Loop(body) => {
+            let head = code.label();
+            code.mark(head);
+            exits.push(head);
+            steps(code, frame_size, body, exits)?;
+            exits.pop();
+            code.jump(head);
+        }
+        Step::Exit(depth) => {
+            let count = exits.len();
+            if (*depth as usize) >= count {
+                return Err(Refused::ExitDepth);
+            }
+            code.jump(exits[count - 1 - *depth as usize]);
+        }
+        Step::Switch(value, arms, otherwise) => switch(code, frame_size, value, arms, otherwise, exits)?,
+        Step::Call(it) => call(code, frame_size, it)?,
+        Step::System(row, arguments, result) => system_call(code, *row, arguments, *result)?,
+        Step::Grow(size, home) => grow(code, *size, *home)?,
+        Step::Return(value) => return_word(code, value.as_ref())?,
+        Step::Abort => code.abort(),
+    }
+    Ok(())
+}
+
+/// The value stays on the stack while keys are tested; each arm starts by taking it off.
+fn switch(
+    code: &mut Code,
+    frame_size: u32,
+    value: &Word,
+    arms: &Vec<Arm>,
+    otherwise: &Vec<Step>,
+    exits: &mut Vec<Label>,
+) -> Result<(), Refused> {
+    let end = code.label();
+    let mut targets: Vec<Label> = Vec::new();
+    word(code, value)?;
+    for arm in arms.iter() {
+        let target = code.label();
+        for key in arm.keys.iter() {
+            code.op(Opcode::Dup1);
+            code.push(*key as u128);
+            code.op(Opcode::Eq);
+            code.jump_if(target);
+        }
+        targets.push(target);
+    }
+    code.op(Opcode::Pop);
+    steps(code, frame_size, otherwise, exits)?;
+    code.jump(end);
+    let mut index = 0usize;
+    for arm in arms.iter() {
+        code.mark(targets[index]);
+        code.op(Opcode::Pop);
+        steps(code, frame_size, &arm.body, exits)?;
+        code.jump(end);
+        index += 1;
+    }
+    code.mark(end);
+    Ok(())
+}
+
+/// The heap grows up from H in EVM offsets, so n bytes at H start at the words address
+/// `B + 1 - (H + n)`. Scratch may have dirtied them, so they are zeroed.
+fn grow(code: &mut Code, size: Passed, home: Home) -> Result<(), Refused> {
+    code.heap_end();
+    passed(code, size)?;
+    code.op(Opcode::Dup1);
+    code.op(Opcode::Dup3);
+    code.op(Opcode::Add);
+
+    code.op(Opcode::Dup1);
+    code.push(B as u128);
+    code.op(Opcode::Lt);
+    code.abort_if();
+
+    code.op(Opcode::Dup1);
+    code.push(HEAP_SLOT as u128);
+    code.op(Opcode::Mstore);
+
+    code.op(Opcode::Dup2);
+    code.op(Opcode::CallDataSize);
+    code.op(Opcode::Dup5);
+    code.op(Opcode::CallDataCopy);
+
+    code.push(B as u128 + 1);
+    code.op(Opcode::Sub);
+    code.op(Opcode::Swap2);
+    code.op(Opcode::Pop);
+    code.op(Opcode::Pop);
+    store_top_64(code, &Word::Below(home.depth))
+}

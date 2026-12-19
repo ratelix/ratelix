@@ -1,0 +1,84 @@
+// SPDX-License-Identifier: Apache-2.0
+
+//! Values crossing between words memory and the EVM. Words are `[u8; 32]` big-endian and
+//! addresses `[u8; 20]`, but memory is mirrored, so each is byte-reversed on the way. Byte strings
+//! cross through scratch memory at H.
+
+use isa::Opcode;
+
+use crate::calls::{passed, Passed};
+use crate::command::keep_high;
+use crate::emit::{Code, Refused, Routine};
+use crate::memory::{ADDRESS_BYTES, B, BYTE_BITS, WINDOW_BACK, WORD_BITS};
+
+const ADDRESS_SHIFT: u64 = WORD_BITS - BYTE_BITS * ADDRESS_BYTES;
+
+/// With a words address on top, replaces it with the EVM offset of the 32 bytes there.
+fn to_word_offset(code: &mut Code) {
+    code.push(B as u128 - WINDOW_BACK as u128);
+    code.op(Opcode::Sub);
+}
+
+pub fn word32_at_top(code: &mut Code) {
+    to_word_offset(code);
+    code.op(Opcode::Mload);
+    code.routine_on_top(Routine::Swap);
+}
+
+pub fn word32_from(code: &mut Code, pointer: Passed) -> Result<(), Refused> {
+    passed(code, pointer)?;
+    word32_at_top(code);
+    Ok(())
+}
+
+pub fn word32_to(code: &mut Code, pointer: Passed) -> Result<(), Refused> {
+    code.routine_on_top(Routine::Swap);
+    passed(code, pointer)?;
+    to_word_offset(code);
+    code.op(Opcode::Mstore);
+    Ok(())
+}
+
+pub fn address_from(code: &mut Code, pointer: Passed) -> Result<(), Refused> {
+    word32_from(code, pointer)?;
+    code.push(ADDRESS_SHIFT as u128);
+    code.op(Opcode::Shr);
+    Ok(())
+}
+
+/// The 12 bytes beside the address belong to something else, so they are kept.
+pub fn address_to(code: &mut Code, pointer: Passed) -> Result<(), Refused> {
+    code.push(ADDRESS_SHIFT as u128);
+    code.op(Opcode::Shl);
+    code.routine_on_top(Routine::Swap);
+    passed(code, pointer)?;
+    to_word_offset(code);
+    keep_high(code, ADDRESS_BYTES);
+    code.op(Opcode::Dup3);
+    code.op(Opcode::Or);
+    code.op(Opcode::Swap1);
+    code.op(Opcode::Mstore);
+    code.op(Opcode::Pop);
+    Ok(())
+}
+
+/// Pushes the EVM offset where a copy of the bytes now starts, in EVM order.
+pub fn bytes_out(code: &mut Code, data: Passed, size: Passed) -> Result<(), Refused> {
+    let back = code.start_routine();
+    passed(code, data)?;
+    passed(code, size)?;
+    code.finish_routine(Routine::ReverseOut, back);
+    Ok(())
+}
+
+/// Takes an EVM offset and a count off the top, and copies those bytes to `to`.
+pub fn bytes_in(code: &mut Code, to: Passed) -> Result<(), Refused> {
+    let back = code.label();
+    code.push_label(back);
+    code.op(Opcode::Swap2);
+    code.op(Opcode::Swap1);
+    passed(code, to)?;
+    code.op(Opcode::Swap1);
+    code.finish_routine(Routine::ReverseIn, back);
+    Ok(())
+}

@@ -1,0 +1,118 @@
+// SPDX-License-Identifier: Apache-2.0
+
+//! Rattle's language of 64-bit words, as `RattleMini.Words` defines it in Rattle's
+//! `rattle/bootstrap/backend/src/Words.antt`, and the items that have an address.
+//!
+//! Every value is below 2^64. Adding, subtracting, multiplying and shifting left wrap modulo 2^64;
+//! a shift takes its amount modulo 64; a test gives 0 or 1. Memory is little-endian.
+
+#[derive(Clone, Copy)]
+pub enum Width {
+    Bits8,
+    Bits16,
+    Bits32,
+    Bits64,
+}
+
+impl Width {
+    pub fn bytes(self) -> u32 {
+        match self {
+            Width::Bits8 => 1,
+            Width::Bits16 => 2,
+            Width::Bits32 => 4,
+            Width::Bits64 => 8,
+        }
+    }
+}
+
+#[derive(Clone, Copy)]
+pub enum Unary {
+    ZeroExtend(Width),
+    SignExtendFrom(Width),
+    LeadingZeros,
+    TrailingZeros,
+    CountOnes,
+}
+
+#[derive(Clone, Copy)]
+pub enum Binary {
+    Add,
+    Subtract,
+    Multiply,
+    MultiplyHigh,
+    Divide,
+    Remainder,
+    And,
+    Or,
+    Xor,
+    ShiftLeft,
+    ShiftRight,
+    ShiftRightSigned,
+    IsEqual,
+    IsBelow,
+    IsLess,
+}
+
+#[derive(Clone, Copy)]
+pub enum Half {
+    Low,
+    High,
+}
+
+/// A thing with an address, as `RattleMini.Item` lists them. Each is numbered by the driver.
+#[derive(Clone, Copy)]
+pub enum Item {
+    /// A function's code. Its address is the offset of its `JUMPDEST`.
+    Function(u32),
+    /// One word in the image that holds a function's code offset.
+    Descriptor(u32),
+    /// A table of a witness or a type, in the image.
+    Table(u32),
+    Static(u32),
+    Local(u32),
+    /// One of the compiler's own routines.
+    Routine(u32),
+}
+
+/// A word, computed without effects.
+#[derive(Drop)]
+pub enum Word {
+    Number(u64),
+    /// The frame pointer minus the offset.
+    Below(u32),
+    /// The frame pointer plus the offset.
+    Above(u32),
+    AddressOf(Item),
+    ThreadPointer,
+    Load(Width, Box<Word>),
+    Unary(Unary, Box<Word>),
+    Binary(Binary, Box<Word>, Box<Word>),
+    /// Test, then the word if nonzero, then the word if zero. Computes only the one it gives.
+    Choose(Box<Word>, Box<Word>, Box<Word>),
+    /// Of unsigned 128-bit numbers: a's low and high words, then b's.
+    LongQuotient(Half, Box<Word>, Box<Word>, Box<Word>, Box<Word>),
+    LongRemainder(Half, Box<Word>, Box<Word>, Box<Word>, Box<Word>),
+    /// Left, right, count: -1, 0 or 1, by the first byte that differs.
+    CompareBytes(Box<Word>, Box<Word>, Box<Word>),
+}
+
+/// A change to memory.
+#[derive(Drop)]
+pub enum Command {
+    Skip,
+    Then(Box<Command>, Box<Command>),
+    /// Test, then the command if nonzero, then the command if zero.
+    Branch(Word, Box<Command>, Box<Command>),
+    /// Width, address, value.
+    Store(Width, Word, Word),
+    /// Address, low word, high word. Computes all three before it stores.
+    StoreLong(Word, Word, Word),
+    /// Size, to, from: between places that are apart, or the same.
+    Copy(u64, Word, Word),
+    /// To, from, count: between any places.
+    MoveBytes(Word, Word, Word),
+    /// To, byte, count.
+    FillBytes(Word, Word, Word),
+    /// To, size, count: the first `size` bytes, repeated until there are `count` copies.
+    Spread(Word, u64, u64),
+}

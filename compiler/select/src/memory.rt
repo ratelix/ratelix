@@ -1,0 +1,45 @@
+// SPDX-License-Identifier: Apache-2.0
+
+//! Where things are in EVM memory and in a frame.
+//!
+//! Memory is mirrored: the words address `a` is the EVM offset `B - a`, so a little-endian value
+//! reads as one big-endian EVM word.
+
+/// The mirror's base, 2^24 - 1, far from 0 and from every address the program can pay for.
+pub const B: u64 = 0xff_ffff;
+
+pub const FRAME_BASE_SLOT: u64 = 0x00;
+pub const HEAP_SLOT: u64 = 0x20;
+pub const LIMIT_SLOT: u64 = 0x40;
+
+/// Holds what `output` recorded: its words address times 2^64 plus its size; zero means no bytes.
+pub const OUTPUT_SLOT: u64 = 0x60;
+
+pub const IMAGE_START: u64 = 0x80;
+
+pub const BYTE_BITS: u64 = 8;
+pub const WORD_BYTES: u64 = 32;
+pub const WORD_BITS: u64 = 256;
+pub const VALUE_BYTES: u64 = 8;
+pub const VALUE_BITS: u64 = 64;
+pub const ADDRESS_BYTES: u64 = 20;
+
+/// Bytes from a value's first EVM offset to the last of its 32-byte window.
+pub const WINDOW_BACK: u64 = WORD_BYTES - 1;
+
+pub const MASK_64: u128 = 0xffff_ffff_ffff_ffff;
+
+/// Bytes between a caller's frame and its callee's, so that arguments past the sixth sit where the
+/// step from MIR reads them: `above (16 + 8 i)`.
+pub const CALL_GAP: u64 = 16;
+
+pub const RESULT_DEPTH: u64 = 16;
+pub const SPARE_ARGUMENTS: u64 = 6;
+const FIRST_ARGUMENT_DEPTH: u64 = 24;
+
+pub fn argument_depth(index: u64) -> u64 {
+    FIRST_ARGUMENT_DEPTH + VALUE_BYTES * index
+}
+
+/// Room every frame keeps past its end for a callee's gap, result word and spare words.
+pub const HEADER_ROOM: u64 = CALL_GAP + FIRST_ARGUMENT_DEPTH + VALUE_BYTES * SPARE_ARGUMENTS;

@@ -1,0 +1,166 @@
+// SPDX-License-Identifier: Apache-2.0
+
+//! The `u256` row: one 256-bit operation, chosen by number, with a flag that is 1 when the exact
+//! result was kept, and for lt and eq the comparison.
+
+use isa::Opcode;
+
+use crate::calls::Passed;
+use crate::crossing::{word32_from, word32_to};
+use crate::emit::{Code, Refused, Routine};
+use crate::system::{dispatch, number};
+
+#[derive(Clone, Copy)]
+enum U256Operation {
+    Add,
+    Subtract,
+    Multiply,
+    Divide,
+    Remainder,
+    IsBelow,
+    IsEqual,
+    MultiplyDivide,
+}
+
+/// Indexed by the operation's number in the call.
+const U256_OPERATIONS: [U256Operation; 8] = [
+    U256Operation::Add,
+    U256Operation::Subtract,
+    U256Operation::Multiply,
+    U256Operation::Divide,
+    U256Operation::Remainder,
+    U256Operation::IsBelow,
+    U256Operation::IsEqual,
+    U256Operation::MultiplyDivide,
+];
+
+/// Arguments: operation, a, b, c, out. Leaves the flag.
+pub fn u256(code: &mut Code, a: [Passed; 5]) -> Result<(), Refused> {
+    if let Some(op) = number(a[0]) {
+        if (op as usize) < U256_OPERATIONS.len() {
+            return u256_with(code, U256_OPERATIONS[op as usize], a);
+        }
+    }
+    let (arms, end) = dispatch(code, a[0], U256_OPERATIONS.len() as u64)?;
+    for index in 0..U256_OPERATIONS.len() {
+        code.mark(arms[index]);
+        code.op(Opcode::Pop);
+        u256_with(code, U256_OPERATIONS[index], a)?;
+        code.jump(end);
+    }
+    code.mark(end);
+    Ok(())
+}
+
+fn u256_with(code: &mut Code, op: U256Operation, a: [Passed; 5]) -> Result<(), Refused> {
+    let out = a[4];
+    match op {
+        U256Operation::Add => {
+            two_operands(code, a)?;
+            add_exact(code, out)
+        }
+        U256Operation::Subtract => {
+            two_operands(code, a)?;
+            subtract_exact(code, out)
+        }
+        U256Operation::Multiply => {
+            two_operands(code, a)?;
+            multiply_exact(code, out)
+        }
+        U256Operation::Divide => {
+            two_operands(code, a)?;
+            divide_exact(code, Opcode::Div, out)
+        }
+        U256Operation::Remainder => {
+            two_operands(code, a)?;
+            divide_exact(code, Opcode::Mod, out)
+        }
+        U256Operation::IsBelow => {
+            two_operands(code, a)?;
+            compare(code, Opcode::Lt, out)
+        }
+        U256Operation::IsEqual => {
+            two_operands(code, a)?;
+            compare(code, Opcode::Eq, out)
+        }
+        U256Operation::MultiplyDivide => multiply_divide(code, a),
+    }
+}
+
+/// Pushes b, then a.
+fn two_operands(code: &mut Code, a: [Passed; 5]) -> Result<(), Refused> {
+    word32_from(code, a[2])?;
+    word32_from(code, a[1])
+}
+
+fn multiply_divide(code: &mut Code, a: [Passed; 5]) -> Result<(), Refused> {
+    let back = code.start_routine();
+    word32_from(code, a[3])?;
+    word32_from(code, a[2])?;
+    word32_from(code, a[1])?;
+    code.finish_routine(Routine::MulDiv, back);
+    code.op(Opcode::Swap1);
+    word32_to(code, a[4])
+}
+
+/// From `[b, a]`: the sum wrapped exactly when it is below a.
+fn add_exact(code: &mut Code, out: Passed) -> Result<(), Refused> {
+    code.op(Opcode::Dup2);
+    code.op(Opcode::Dup2);
+    code.op(Opcode::Add);
+    code.op(Opcode::Dup1);
+    word32_to(code, out)?;
+    code.op(Opcode::Lt);
+    code.op(Opcode::IsZero);
+    code.op(Opcode::Swap1);
+    code.op(Opcode::Pop);
+    Ok(())
+}
+
+fn subtract_exact(code: &mut Code, out: Passed) -> Result<(), Refused> {
+    code.op(Opcode::Dup2);
+    code.op(Opcode::Dup2);
+    code.op(Opcode::Sub);
+    word32_to(code, out)?;
+    code.op(Opcode::Lt);
+    code.op(Opcode::IsZero);
+    Ok(())
+}
+
+/// Exact when a is 0, or when the product divided by a gives b back.
+fn multiply_exact(code: &mut Code, out: Passed) -> Result<(), Refused> {
+    code.op(Opcode::Dup2);
+    code.op(Opcode::Dup2);
+    code.op(Opcode::Mul);
+    code.op(Opcode::Dup1);
+    word32_to(code, out)?;
+    code.op(Opcode::Dup2);
+    code.op(Opcode::Swap1);
+    code.op(Opcode::Div);
+    code.op(Opcode::Dup3);
+    code.op(Opcode::Eq);
+    code.op(Opcode::Swap1);
+    code.op(Opcode::IsZero);
+    code.op(Opcode::Or);
+    code.op(Opcode::Swap1);
+    code.op(Opcode::Pop);
+    Ok(())
+}
+
+/// The EVM gives 0 for a zero divisor; the flag says so.
+fn divide_exact(code: &mut Code, op: Opcode, out: Passed) -> Result<(), Refused> {
+    code.op(Opcode::Dup2);
+    code.op(Opcode::Dup2);
+    code.op(op);
+    word32_to(code, out)?;
+    code.op(Opcode::Pop);
+    code.op(Opcode::IsZero);
+    code.op(Opcode::IsZero);
+    Ok(())
+}
+
+fn compare(code: &mut Code, op: Opcode, out: Passed) -> Result<(), Refused> {
+    code.op(op);
+    code.op(Opcode::Dup1);
+    word32_to(code, out)
+}

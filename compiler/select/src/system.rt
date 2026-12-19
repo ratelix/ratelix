@@ -1,0 +1,321 @@
+// SPDX-License-Identifier: Apache-2.0
+
+//! The call table's rows as EVM instructions.
+
+use isa::{Label, Opcode};
+
+use crate::calls::{passed, Home, Passed};
+use crate::command::store_top_64;
+use crate::crossing::{address_from, address_to, bytes_in, bytes_out, word32_at_top, word32_from, word32_to};
+use crate::emit::{routine_label, Code, Refused, Routine};
+use crate::memory::{OUTPUT_SLOT, VALUE_BITS, WORD_BYTES};
+use crate::u256::u256;
+use crate::words::Word;
+
+#[derive(Clone, Copy)]
+pub enum Row {
+    Sload,
+    Sstore,
+    Tload,
+    Tstore,
+    Log,
+    Call,
+    StaticCall,
+    ReturnDataSize,
+    ReturnDataCopy,
+    Create2,
+    Balance,
+    SelfBalance,
+    Keccak,
+    Caller,
+    Address,
+    CallValue,
+    Timestamp,
+    Number,
+    ChainId,
+    Gas,
+    U256,
+    Output,
+    Exit,
+}
+
+const ROWS: [(&'static str, Row); 23] = [
+    ("sload", Row::Sload),
+    ("sstore", Row::Sstore),
+    ("tload", Row::Tload),
+    ("tstore", Row::Tstore),
+    ("log", Row::Log),
+    ("call", Row::Call),
+    ("staticcall", Row::StaticCall),
+    ("returndatasize", Row::ReturnDataSize),
+    ("returndatacopy", Row::ReturnDataCopy),
+    ("create2", Row::Create2),
+    ("balance", Row::Balance),
+    ("selfbalance", Row::SelfBalance),
+    ("keccak", Row::Keccak),
+    ("caller", Row::Caller),
+    ("address", Row::Address),
+    ("callvalue", Row::CallValue),
+    ("timestamp", Row::Timestamp),
+    ("number", Row::Number),
+    ("chainid", Row::ChainId),
+    ("gas", Row::Gas),
+    ("u256", Row::U256),
+    ("output", Row::Output),
+    ("exit", Row::Exit),
+];
+
+impl Row {
+    /// The row a `#[system_call = "..."]` declaration names.
+    pub fn from_name(name: &str) -> Option<Row> {
+        for (known, row) in ROWS.iter() {
+            if *known == name {
+                return Some(*row);
+            }
+        }
+        None
+    }
+
+    pub fn arguments(self) -> usize {
+        match self {
+            Row::ReturnDataSize | Row::Timestamp | Row::Number | Row::ChainId | Row::Gas => 0,
+            Row::SelfBalance | Row::Caller | Row::Address | Row::CallValue | Row::Exit => 1,
+            Row::Sload | Row::Sstore | Row::Tload | Row::Tstore | Row::Balance | Row::Output => 2,
+            Row::ReturnDataCopy | Row::Keccak => 3,
+            Row::Log => 4,
+            Row::StaticCall | Row::Create2 | Row::U256 => 5,
+            Row::Call => 6,
+        }
+    }
+}
+
+const LOG_OPCODES: [Opcode; 5] = [Opcode::Log0, Opcode::Log1, Opcode::Log2, Opcode::Log3, Opcode::Log4];
+
+pub fn system_call(code: &mut Code, row: Row, a: &Vec<Passed>, result: Home) -> Result<(), Refused> {
+    if a.len() != row.arguments() {
+        return Err(Refused::Arguments);
+    }
+    match row {
+        Row::Sload => storage_load(code, Opcode::Sload, a[0], a[1])?,
+        Row::Tload => storage_load(code, Opcode::Tload, a[0], a[1])?,
+        Row::Sstore => storage_store(code, Opcode::Sstore, a[0], a[1])?,
+        Row::Tstore => storage_store(code, Opcode::Tstore, a[0], a[1])?,
+        Row::Log => log(code, [a[0], a[1], a[2], a[3]])?,
+        Row::Call => call_out(code, a[0], Some(a[1]), [a[2], a[3], a[4], a[5]])?,
+        Row::StaticCall => call_out(code, a[0], None, [a[1], a[2], a[3], a[4]])?,
+        Row::ReturnDataSize => code.op(Opcode::ReturnDataSize),
+        Row::ReturnDataCopy => return_data_copy(code, a[0], a[1], a[2])?,
+        Row::Create2 => create2(code, [a[0], a[1], a[2], a[3], a[4]])?,
+        Row::Balance => balance(code, a[0], a[1])?,
+        Row::SelfBalance => from_opcode_32(code, Opcode::SelfBalance, a[0])?,
+        Row::Keccak => keccak(code, a[0], a[1], a[2])?,
+        Row::Caller => from_opcode_20(code, Opcode::Caller, a[0])?,
+        Row::Address => from_opcode_20(code, Opcode::Address, a[0])?,
+        Row::CallValue => from_opcode_32(code, Opcode::CallValue, a[0])?,
+        Row::Timestamp => small_value(code, Opcode::Timestamp),
+        Row::Number => small_value(code, Opcode::Number),
+        Row::ChainId => small_value(code, Opcode::ChainId),
+        Row::Gas => small_value(code, Opcode::Gas),
+        Row::U256 => u256(code, [a[0], a[1], a[2], a[3], a[4]])?,
+        Row::Output => output(code, a[0], a[1])?,
+        Row::Exit => return exit(code, a[0]),
+    }
+    keep(code, result)
+}
+
+pub fn number(it: Passed) -> Option<u64> {
+    match it {
+        Passed::Number(n) => Some(n),
+        _ => None,
+    }
+}
+
+fn keep(code: &mut Code, result: Home) -> Result<(), Refused> {
+    if result.size == 0 {
+        code.op(Opcode::Pop);
+        return Ok(());
+    }
+    store_top_64(code, &Word::Below(result.depth))
+}
+
+fn storage_load(code: &mut Code, op: Opcode, key: Passed, out: Passed) -> Result<(), Refused> {
+    word32_from(code, key)?;
+    code.op(op);
+    word32_to(code, out)?;
+    code.push(0);
+    Ok(())
+}
+
+fn storage_store(code: &mut Code, op: Opcode, key: Passed, value: Passed) -> Result<(), Refused> {
+    word32_from(code, value)?;
+    word32_from(code, key)?;
+    code.op(op);
+    code.push(0);
+    Ok(())
+}
+
+fn from_opcode_32(code: &mut Code, op: Opcode, out: Passed) -> Result<(), Refused> {
+    code.op(op);
+    word32_to(code, out)?;
+    code.push(0);
+    Ok(())
+}
+
+fn from_opcode_20(code: &mut Code, op: Opcode, out: Passed) -> Result<(), Refused> {
+    code.op(op);
+    address_to(code, out)?;
+    code.push(0);
+    Ok(())
+}
+
+fn balance(code: &mut Code, who: Passed, out: Passed) -> Result<(), Refused> {
+    address_from(code, who)?;
+    from_opcode_32(code, Opcode::Balance, out)
+}
+
+fn keccak(code: &mut Code, data: Passed, size: Passed, out: Passed) -> Result<(), Refused> {
+    bytes_out(code, data, size)?;
+    passed(code, size)?;
+    code.op(Opcode::Swap1);
+    from_opcode_32(code, Opcode::Keccak256, out)
+}
+
+/// The mask keeps words canonical whatever value a node gives.
+fn small_value(code: &mut Code, op: Opcode) {
+    code.op(op);
+    code.mask_64();
+}
+
+fn output(code: &mut Code, data: Passed, size: Passed) -> Result<(), Refused> {
+    passed(code, data)?;
+    code.push(VALUE_BITS as u128);
+    code.op(Opcode::Shl);
+    passed(code, size)?;
+    code.op(Opcode::Or);
+    code.push(OUTPUT_SLOT as u128);
+    code.op(Opcode::Mstore);
+    code.push(0);
+    Ok(())
+}
+
+fn exit(code: &mut Code, status: Passed) -> Result<(), Refused> {
+    passed(code, status)?;
+    code.uses[Routine::Exit as usize] = true;
+    code.jump(routine_label(Routine::Exit));
+    Ok(())
+}
+
+/// Jumps to the arm numbered by `selector`'s run-time value, with it still on top; past the last
+/// arm it aborts. Returns the arms' labels and the label after them.
+pub fn dispatch(code: &mut Code, selector: Passed, arms: u64) -> Result<(Vec<Label>, Label), Refused> {
+    let end = code.label();
+    let mut labels = Vec::new();
+    passed(code, selector)?;
+    for key in 0..arms {
+        let arm = code.label();
+        code.op(Opcode::Dup1);
+        code.push(key as u128);
+        code.op(Opcode::Eq);
+        code.jump_if(arm);
+        labels.push(arm);
+    }
+    code.abort();
+    Ok((labels, end))
+}
+
+/// Arguments: topics, topic count, data, data size.
+fn log(code: &mut Code, a: [Passed; 4]) -> Result<(), Refused> {
+    if let Some(count) = number(a[1]) {
+        if (count as usize) < LOG_OPCODES.len() {
+            log_with(code, count, a)?;
+            code.push(0);
+            return Ok(());
+        }
+    }
+    let (arms, end) = dispatch(code, a[1], LOG_OPCODES.len() as u64)?;
+    for count in 0..LOG_OPCODES.len() {
+        code.mark(arms[count]);
+        code.op(Opcode::Pop);
+        log_with(code, count as u64, a)?;
+        code.jump(end);
+    }
+    code.mark(end);
+    code.push(0);
+    Ok(())
+}
+
+fn log_with(code: &mut Code, count: u64, a: [Passed; 4]) -> Result<(), Refused> {
+    for i in (0..count).rev() {
+        passed(code, a[0])?;
+        code.push((WORD_BYTES * i) as u128);
+        code.op(Opcode::Add);
+        word32_at_top(code);
+    }
+    bytes_out(code, a[2], a[3])?;
+    passed(code, a[3])?;
+    code.op(Opcode::Swap1);
+    code.op(LOG_OPCODES[count as usize]);
+    Ok(())
+}
+
+/// Buffers: input, input size, out, out size. The output may land on the input's copy, since the
+/// EVM reads the input before it writes the output; only the bytes returned come back.
+fn call_out(code: &mut Code, to: Passed, value: Option<Passed>, buffers: [Passed; 4]) -> Result<(), Refused> {
+    bytes_out(code, buffers[0], buffers[1])?;
+    passed(code, buffers[3])?;
+    code.op(Opcode::Dup2);
+    passed(code, buffers[1])?;
+    code.op(Opcode::Dup4);
+    match value {
+        Some(v) => {
+            word32_from(code, v)?;
+            address_from(code, to)?;
+            code.op(Opcode::Gas);
+            code.op(Opcode::Call);
+        }
+        None => {
+            address_from(code, to)?;
+            code.op(Opcode::Gas);
+            code.op(Opcode::StaticCall);
+        }
+    }
+    code.op(Opcode::ReturnDataSize);
+    passed(code, buffers[3])?;
+    code.min();
+    code.op(Opcode::Dup3);
+    code.op(Opcode::Swap1);
+    bytes_in(code, buffers[2])?;
+    code.op(Opcode::Swap1);
+    code.op(Opcode::Pop);
+    Ok(())
+}
+
+fn return_data_copy(code: &mut Code, out: Passed, offset: Passed, size: Passed) -> Result<(), Refused> {
+    passed(code, size)?;
+    passed(code, offset)?;
+    code.heap_end();
+    code.op(Opcode::ReturnDataCopy);
+    code.heap_end();
+    passed(code, size)?;
+    bytes_in(code, out)?;
+    code.push(0);
+    Ok(())
+}
+
+/// Arguments: value, salt, code, code size, where the new address goes.
+fn create2(code: &mut Code, a: [Passed; 5]) -> Result<(), Refused> {
+    bytes_out(code, a[2], a[3])?;
+    word32_from(code, a[1])?;
+    passed(code, a[3])?;
+    code.op(Opcode::Dup3);
+    word32_from(code, a[0])?;
+    code.op(Opcode::Create2);
+    code.op(Opcode::Swap1);
+    code.op(Opcode::Pop);
+    code.op(Opcode::Dup1);
+    address_to(code, a[4])?;
+    code.op(Opcode::IsZero);
+    code.op(Opcode::IsZero);
+    Ok(())
+}
+

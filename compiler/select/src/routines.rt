@@ -1,0 +1,330 @@
+// SPDX-License-Identifier: Apache-2.0
+
+//! The compiler's own routines. Each is entered by a jump with its return label under its
+//! arguments, the last argument on top, and returns by jumping to that label.
+
+use isa::{Immediate, Opcode};
+
+use crate::divide::multiply_divide;
+use crate::emit::{routine_label, routine_owner, Code, Routine};
+use crate::memory::{B, BYTE_BITS, MASK_64, OUTPUT_SLOT, VALUE_BITS, WINDOW_BACK, WORD_BITS, WORD_BYTES};
+
+const LAST_BYTE_SHIFT: u64 = WORD_BITS - BYTE_BITS;
+const MINUS_ONE_64: u128 = MASK_64;
+const BYTE_INDEX_SHIFT: u64 = 3;
+
+pub fn routine(routine: Routine) -> Code {
+    match routine {
+        Routine::Abort => abort(),
+        Routine::Swap => swap(),
+        Routine::ReverseOut => reverse_out(),
+        Routine::ReverseIn => reverse_in(),
+        Routine::CompareBytes => compare_bytes(),
+        Routine::Fill => fill(),
+        Routine::MulDiv => multiply_divide(start(Routine::MulDiv)),
+        Routine::Exit => exit_with_output(),
+    }
+}
+
+fn start(routine: Routine) -> Code {
+    let mut code = Code::new(routine_owner(routine));
+    code.mark(routine_label(routine));
+    code
+}
+
+/// `REVERT`, not `INVALID`, so unspent gas goes back.
+fn abort() -> Code {
+    let mut code = start(Routine::Abort);
+    code.push(0);
+    code.push(0);
+    code.op(Opcode::Revert);
+    code
+}
+
+/// Every lane of `half_bytes * 2` bytes with its low half set.
+fn lane_mask(half_bytes: usize) -> Immediate {
+    let mut bytes = [0u8; 32];
+    for i in 0..bytes.len() {
+        if (i / half_bytes) % 2 == 1 {
+            bytes[i] = 0xff;
+        }
+    }
+    Immediate { bytes }
+}
+
+/// `[back, x]` to `[reversed x]`: swaps neighbouring bytes, then pairs, then fours, then
+/// eights, then the two halves.
+fn swap() -> Code {
+    let mut code = start(Routine::Swap);
+    let mut half_bytes = 1usize;
+    while half_bytes < (WORD_BYTES / 2) as usize {
+        let shift = (BYTE_BITS as usize * half_bytes) as u128;
+        code.push_immediate(lane_mask(half_bytes));
+        code.op(Opcode::Dup2);
+        code.op(Opcode::Dup2);
+        code.op(Opcode::And);
+        code.push(shift);
+        code.op(Opcode::Shl);
+        code.op(Opcode::Swap2);
+        code.push(shift);
+        code.op(Opcode::Shr);
+        code.op(Opcode::And);
+        code.op(Opcode::Or);
+        half_bytes *= 2;
+    }
+    code.op(Opcode::Dup1);
+    code.push((WORD_BITS / 2) as u128);
+    code.op(Opcode::Shl);
+    code.op(Opcode::Swap1);
+    code.push((WORD_BITS / 2) as u128);
+    code.op(Opcode::Shr);
+    code.op(Opcode::Or);
+    code.op(Opcode::Swap1);
+    code.op(Opcode::Jump);
+    code
+}
+
+/// `[back, p, n]` to `[S]`: the n bytes at words address p, copied to S = H in EVM order, a
+/// word at a time. Bytes past n land in scratch only.
+fn reverse_out() -> Code {
+    let mut code = start(Routine::ReverseOut);
+    let top = code.label();
+    let done = code.label();
+    code.heap_end();
+    code.push(0);
+    code.mark(top);
+    code.op(Opcode::Dup3);
+    code.op(Opcode::Dup2);
+    code.op(Opcode::Lt);
+    code.op(Opcode::IsZero);
+    code.jump_if(done);
+
+    code.op(Opcode::Dup1);
+    code.op(Opcode::Dup5);
+    code.op(Opcode::Add);
+    code.push(B as u128 - WINDOW_BACK as u128);
+    code.op(Opcode::Sub);
+    code.op(Opcode::Mload);
+    code.routine_on_top(Routine::Swap);
+    code.op(Opcode::Dup3);
+    code.op(Opcode::Dup3);
+    code.op(Opcode::Add);
+    code.op(Opcode::Mstore);
+
+    code.push(WORD_BYTES as u128);
+    code.op(Opcode::Add);
+    code.jump(top);
+
+    code.mark(done);
+    code.op(Opcode::Pop);
+    code.op(Opcode::Swap2);
+    code.op(Opcode::Pop);
+    code.op(Opcode::Pop);
+    code.op(Opcode::Swap1);
+    code.op(Opcode::Jump);
+    code
+}
+
+/// `[back, src, p, n]` to `[]`: the n bytes at EVM offset src, copied to words address p. The
+/// last word keeps the bytes past n, which belong to something else.
+fn reverse_in() -> Code {
+    let mut code = start(Routine::ReverseIn);
+    let top = code.label();
+    let done = code.label();
+    code.push(0);
+    code.mark(top);
+    code.op(Opcode::Dup2);
+    code.op(Opcode::Dup2);
+    code.op(Opcode::Lt);
+    code.op(Opcode::IsZero);
+    code.jump_if(done);
+
+    // [back, src, p, n, i] -> [.., i, r]: the next word, reversed.
+    code.op(Opcode::Dup1);
+    code.op(Opcode::Dup5);
+    code.op(Opcode::Add);
+    code.op(Opcode::Mload);
+    code.routine_on_top(Routine::Swap);
+
+    // [.., i, r] -> [.., i, r, bits]: 8 * min(32, n - i).
+    code.op(Opcode::Dup2);
+    code.op(Opcode::Dup4);
+    code.op(Opcode::Sub);
+    code.push(WORD_BYTES as u128);
+    code.min();
+    code.push(BYTE_INDEX_SHIFT as u128);
+    code.op(Opcode::Shl);
+
+    // A shift of 256 gives 0, so a whole word's mask is 0 - 1, all ones.
+    code.push(1);
+    code.op(Opcode::Dup2);
+    code.op(Opcode::Shl);
+    code.push(1);
+    code.op(Opcode::Swap1);
+    code.op(Opcode::Sub);
+    code.op(Opcode::Dup3);
+    code.op(Opcode::And);
+    code.op(Opcode::Swap2);
+    code.op(Opcode::Pop);
+
+    // [.., i, low, bits] -> [.., i, low, bits, O] with O = B - p - i - 31.
+    code.op(Opcode::Dup3);
+    code.op(Opcode::Dup6);
+    code.op(Opcode::Add);
+    code.push(B as u128 - WINDOW_BACK as u128);
+    code.op(Opcode::Sub);
+
+    code.op(Opcode::Dup1);
+    code.op(Opcode::Mload);
+    code.op(Opcode::Dup3);
+    code.op(Opcode::Shr);
+    code.op(Opcode::Dup3);
+    code.op(Opcode::Shl);
+    code.op(Opcode::Dup4);
+    code.op(Opcode::Or);
+    code.op(Opcode::Swap1);
+    code.op(Opcode::Mstore);
+    code.op(Opcode::Pop);
+    code.op(Opcode::Pop);
+
+    code.push(WORD_BYTES as u128);
+    code.op(Opcode::Add);
+    code.jump(top);
+
+    code.mark(done);
+    code.op(Opcode::Pop);
+    code.op(Opcode::Pop);
+    code.op(Opcode::Pop);
+    code.op(Opcode::Pop);
+    code.op(Opcode::Jump);
+    code
+}
+
+/// With a words address on top, replaces it with the byte there.
+fn byte_at_top(code: &mut Code) {
+    code.push(B as u128);
+    code.op(Opcode::Sub);
+    code.op(Opcode::Mload);
+    code.push(LAST_BYTE_SHIFT as u128);
+    code.op(Opcode::Shr);
+}
+
+/// `[back, left, right, count]` to `[-1, 0 or 1]`, as 64-bit words, by the first byte that
+/// differs.
+fn compare_bytes() -> Code {
+    let mut code = start(Routine::CompareBytes);
+    let top = code.label();
+    let same = code.label();
+    let equal = code.label();
+    code.push(0);
+    code.mark(top);
+    code.op(Opcode::Dup2);
+    code.op(Opcode::Dup2);
+    code.op(Opcode::Lt);
+    code.op(Opcode::IsZero);
+    code.jump_if(equal);
+
+    code.op(Opcode::Dup1);
+    code.op(Opcode::Dup5);
+    code.op(Opcode::Add);
+    byte_at_top(&mut code);
+    code.op(Opcode::Dup2);
+    code.op(Opcode::Dup5);
+    code.op(Opcode::Add);
+    byte_at_top(&mut code);
+    code.op(Opcode::Dup2);
+    code.op(Opcode::Dup2);
+    code.op(Opcode::Eq);
+    code.jump_if(same);
+
+    // 1 + (left < right) * (2^64 - 2) is -1 or 1.
+    code.op(Opcode::Swap1);
+    code.op(Opcode::Lt);
+    code.push(MINUS_ONE_64 - 1);
+    code.op(Opcode::Mul);
+    code.push(1);
+    code.op(Opcode::Add);
+    code.op(Opcode::Swap4);
+    code.op(Opcode::Pop);
+    code.op(Opcode::Pop);
+    code.op(Opcode::Pop);
+    code.op(Opcode::Pop);
+    code.op(Opcode::Swap1);
+    code.op(Opcode::Jump);
+
+    code.mark(same);
+    code.op(Opcode::Pop);
+    code.op(Opcode::Pop);
+    code.push(1);
+    code.op(Opcode::Add);
+    code.jump(top);
+
+    code.mark(equal);
+    code.op(Opcode::Pop);
+    code.op(Opcode::Pop);
+    code.op(Opcode::Pop);
+    code.op(Opcode::Pop);
+    code.push(0);
+    code.op(Opcode::Swap1);
+    code.op(Opcode::Jump);
+    code
+}
+
+/// `[back, byte, start, end]` to `[]`: the byte at every EVM offset from start up to end.
+fn fill() -> Code {
+    let mut code = start(Routine::Fill);
+    let top = code.label();
+    let done = code.label();
+    code.mark(top);
+    code.op(Opcode::Dup1);
+    code.op(Opcode::Dup3);
+    code.op(Opcode::Lt);
+    code.op(Opcode::IsZero);
+    code.jump_if(done);
+    code.op(Opcode::Dup3);
+    code.op(Opcode::Dup3);
+    code.op(Opcode::Mstore8);
+    code.op(Opcode::Swap1);
+    code.push(1);
+    code.op(Opcode::Add);
+    code.op(Opcode::Swap1);
+    code.jump(top);
+
+    code.mark(done);
+    code.op(Opcode::Pop);
+    code.op(Opcode::Pop);
+    code.op(Opcode::Pop);
+    code.op(Opcode::Jump);
+    code
+}
+
+/// `[status]`: ends the run with the bytes `output` recorded, by `RETURN` for status 0 and
+/// `REVERT` for any other.
+fn exit_with_output() -> Code {
+    let mut code = start(Routine::Exit);
+    let failed = code.label();
+    push_output(&mut code);
+    code.op(Opcode::Dup3);
+    code.jump_if(failed);
+    code.op(Opcode::Return);
+    code.mark(failed);
+    code.op(Opcode::Revert);
+    code
+}
+
+/// Pushes the recorded bytes' size, then their EVM offset after a copy in EVM order.
+pub fn push_output(code: &mut Code) {
+    let back = code.start_routine();
+    code.push(OUTPUT_SLOT as u128);
+    code.op(Opcode::Mload);
+    code.op(Opcode::Dup1);
+    code.push(VALUE_BITS as u128);
+    code.op(Opcode::Shr);
+    code.op(Opcode::Swap1);
+    code.mask_64();
+    code.finish_routine(Routine::ReverseOut, back);
+    code.push(OUTPUT_SLOT as u128);
+    code.op(Opcode::Mload);
+    code.mask_64();
+    code.op(Opcode::Swap1);
+}

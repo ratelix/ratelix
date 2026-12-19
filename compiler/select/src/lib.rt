@@ -1,0 +1,29 @@
+// SPDX-License-Identifier: Apache-2.0
+
+//! Rattle's words language, and the statements around it, as EVM instructions.
+
+#![targets("x86_64-linux")]
+
+mod calls;
+mod command;
+mod control;
+mod crossing;
+mod divide;
+mod emit;
+mod memory;
+mod routines;
+mod system;
+mod u256;
+mod word;
+mod words;
+
+pub use calls::{Call, Home, Passed};
+pub use control::{function, Arm, Function, Step};
+pub use emit::{routine_label, routine_owner, Code, Refused, Routine, ROUTINES, ROUTINE_COUNT};
+pub use memory::{
+    B, BYTE_BITS, FRAME_BASE_SLOT, HEADER_ROOM, HEAP_SLOT, IMAGE_START, LIMIT_SLOT, VALUE_BITS,
+    VALUE_BYTES, WINDOW_BACK, WORD_BYTES,
+};
+pub use routines::{push_output, routine};
+pub use system::Row;
+pub use words::{Binary, Command, Half, Item, Unary, Width, Word};

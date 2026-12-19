@@ -1,0 +1,298 @@
+// SPDX-License-Identifier: Apache-2.0
+
+//! Each word as EVM instructions that push its value. Computing a word has no effect, so operands
+//! are pushed in the order EVM takes them: the top of the stack is the first.
+
+use isa::{Label, Opcode, Place};
+
+use crate::emit::{Code, Refused, Routine};
+use crate::memory::{B, BYTE_BITS, VALUE_BITS, WORD_BITS};
+use crate::words::{Binary, Half, Item, Unary, Width, Word};
+
+pub fn word(code: &mut Code, w: &Word) -> Result<(), Refused> {
+    match w {
+        Word::Number(n) => code.push(*n as u128),
+        Word::Below(k) => {
+            code.frame_base();
+            code.push(B as u128 - *k as u128);
+            code.op(Opcode::Sub);
+        }
+        Word::Above(k) => {
+            code.frame_base();
+            code.push(B as u128 + *k as u128);
+            code.op(Opcode::Sub);
+        }
+        Word::AddressOf(item) => address_of(code, *item),
+        Word::ThreadPointer => return Err(Refused::ThreadPointer),
+        Word::Load(width, a) => load(code, *width, a)?,
+        Word::Unary(op, x) => unary(code, *op, x)?,
+        Word::Binary(op, x, y) => binary(code, *op, x, y)?,
+        Word::Choose(test, if_nonzero, if_zero) => {
+            let taken = code.label();
+            let end = code.label();
+            word(code, test)?;
+            code.jump_if(taken);
+            word(code, if_zero)?;
+            code.jump(end);
+            code.mark(taken);
+            word(code, if_nonzero)?;
+            code.mark(end);
+        }
+        Word::LongQuotient(half, a_low, a_high, b_low, b_high) => {
+            long(code, Opcode::Div, *half, [a_low, a_high, b_low, b_high])?
+        }
+        Word::LongRemainder(half, a_low, a_high, b_low, b_high) => {
+            long(code, Opcode::Mod, *half, [a_low, a_high, b_low, b_high])?
+        }
+        Word::CompareBytes(left, right, count) => {
+            let back = code.start_routine();
+            word(code, left)?;
+            word(code, right)?;
+            word(code, count)?;
+            code.finish_routine(Routine::CompareBytes, back);
+        }
+    }
+    Ok(())
+}
+
+/// Pushes the EVM offset `B - a - back` of the words address `a`.
+pub fn offset_of(code: &mut Code, a: &Word, back: u64) -> Result<(), Refused> {
+    match a {
+        Word::Below(k) => {
+            if (*k as u64) >= back {
+                code.frame_base();
+                code.push(*k as u128 - back as u128);
+                code.op(Opcode::Add);
+            } else {
+                code.push(back as u128 - *k as u128);
+                code.frame_base();
+                code.op(Opcode::Sub);
+            }
+        }
+        Word::Above(k) => {
+            code.push(*k as u128 + back as u128);
+            code.frame_base();
+            code.op(Opcode::Sub);
+        }
+        _ => {
+            word(code, a)?;
+            code.push(B as u128 - back as u128);
+            code.op(Opcode::Sub);
+        }
+    }
+    Ok(())
+}
+
+/// `MLOAD` at `B - a - n + 1` reads the value as the word's high bytes; no byte is swapped.
+pub fn load(code: &mut Code, width: Width, a: &Word) -> Result<(), Refused> {
+    let n = width.bytes() as u64;
+    offset_of(code, a, n - 1)?;
+    code.op(Opcode::Mload);
+    code.push((WORD_BITS - BYTE_BITS * n) as u128);
+    code.op(Opcode::Shr);
+    Ok(())
+}
+
+fn address_of(code: &mut Code, item: Item) {
+    match item {
+        Item::Function(f) => code.push_label(Label::Function(f)),
+        Item::Routine(r) => code.push_label(Label::Routine(r)),
+        Item::Descriptor(p) => code.push_place(Place { index: p }),
+        Item::Table(p) => code.push_place(Place { index: p }),
+        Item::Static(p) => code.push_place(Place { index: p }),
+        Item::Local(p) => code.push_place(Place { index: p }),
+    }
+}
+
+fn low_mask(width: Width) -> u128 {
+    (1u128 << (BYTE_BITS as u32 * width.bytes())) - 1
+}
+
+fn unary(code: &mut Code, op: Unary, x: &Word) -> Result<(), Refused> {
+    match op {
+        Unary::ZeroExtend(Width::Bits64) => word(code, x)?,
+        Unary::ZeroExtend(width) => {
+            word(code, x)?;
+            code.push(low_mask(width));
+            code.op(Opcode::And);
+        }
+        Unary::SignExtendFrom(Width::Bits64) => word(code, x)?,
+        Unary::SignExtendFrom(width) => {
+            word(code, x)?;
+            code.push(width.bytes() as u128 - 1);
+            code.op(Opcode::SignExtend);
+            code.mask_64();
+        }
+        Unary::LeadingZeros => {
+            // CLZ counts all 256 bits, so the 64-bit count is 192 less.
+            code.push((WORD_BITS - VALUE_BITS) as u128);
+            word(code, x)?;
+            code.op(Opcode::Clz);
+            code.op(Opcode::Sub);
+        }
+        Unary::TrailingZeros => {
+            // The lowest set bit of x OR 2^64, so that 0 gives 64.
+            word(code, x)?;
+            code.push(1u128 << VALUE_BITS);
+            code.op(Opcode::Or);
+            code.op(Opcode::Dup1);
+            code.push(0);
+            code.op(Opcode::Sub);
+            code.op(Opcode::And);
+            code.op(Opcode::Clz);
+            code.push((WORD_BITS - 1) as u128);
+            code.op(Opcode::Sub);
+        }
+        Unary::CountOnes => {
+            word(code, x)?;
+            count_ones(code);
+        }
+    }
+    Ok(())
+}
+
+const ODD_BITS: u128 = 0x5555_5555_5555_5555;
+const PAIR_BITS: u128 = 0x3333_3333_3333_3333;
+const NIBBLE_BITS: u128 = 0x0f0f_0f0f_0f0f_0f0f;
+const EVERY_BYTE: u128 = 0x0101_0101_0101_0101;
+const LAST_BYTE_OF_VALUE: u128 = 56;
+const BYTE_MASK: u128 = 0xff;
+const SHIFT_MASK: u128 = 63;
+const SIGN_BYTE_OF_VALUE: u128 = 7;
+
+/// Counts by halving: ones in pairs, then nibbles, then bytes, which one multiply sums into the
+/// top byte of the 64 bits.
+fn count_ones(code: &mut Code) {
+    code.op(Opcode::Dup1);
+    code.push(1);
+    code.op(Opcode::Shr);
+    code.push(ODD_BITS);
+    code.op(Opcode::And);
+    code.op(Opcode::Swap1);
+    code.op(Opcode::Sub);
+
+    code.op(Opcode::Dup1);
+    code.push(2);
+    code.op(Opcode::Shr);
+    code.push(PAIR_BITS);
+    code.op(Opcode::And);
+    code.op(Opcode::Swap1);
+    code.push(PAIR_BITS);
+    code.op(Opcode::And);
+    code.op(Opcode::Add);
+
+    code.op(Opcode::Dup1);
+    code.push(4);
+    code.op(Opcode::Shr);
+    code.op(Opcode::Add);
+    code.push(NIBBLE_BITS);
+    code.op(Opcode::And);
+
+    code.push(EVERY_BYTE);
+    code.op(Opcode::Mul);
+    code.push(LAST_BYTE_OF_VALUE);
+    code.op(Opcode::Shr);
+    code.push(BYTE_MASK);
+    code.op(Opcode::And);
+}
+
+fn operands(code: &mut Code, x: &Word, y: &Word) -> Result<(), Refused> {
+    word(code, y)?;
+    word(code, x)
+}
+
+fn binary(code: &mut Code, op: Binary, x: &Word, y: &Word) -> Result<(), Refused> {
+    match op {
+        Binary::Add => wrapping(code, Opcode::Add, x, y)?,
+        Binary::Subtract => wrapping(code, Opcode::Sub, x, y)?,
+        Binary::Multiply => wrapping(code, Opcode::Mul, x, y)?,
+        Binary::MultiplyHigh => {
+            operands(code, x, y)?;
+            code.op(Opcode::Mul);
+            code.push(VALUE_BITS as u128);
+            code.op(Opcode::Shr);
+        }
+        Binary::Divide => plain(code, Opcode::Div, x, y)?,
+        Binary::Remainder => plain(code, Opcode::Mod, x, y)?,
+        Binary::And => plain(code, Opcode::And, x, y)?,
+        Binary::Or => plain(code, Opcode::Or, x, y)?,
+        Binary::Xor => plain(code, Opcode::Xor, x, y)?,
+        Binary::ShiftLeft => {
+            word(code, x)?;
+            shift_amount(code, y)?;
+            code.op(Opcode::Shl);
+            code.mask_64();
+        }
+        Binary::ShiftRight => {
+            word(code, x)?;
+            shift_amount(code, y)?;
+            code.op(Opcode::Shr);
+        }
+        Binary::ShiftRightSigned => {
+            word(code, x)?;
+            sign_extend_64(code);
+            shift_amount(code, y)?;
+            code.op(Opcode::Sar);
+            code.mask_64();
+        }
+        Binary::IsEqual => plain(code, Opcode::Eq, x, y)?,
+        Binary::IsBelow => plain(code, Opcode::Lt, x, y)?,
+        Binary::IsLess => {
+            word(code, y)?;
+            sign_extend_64(code);
+            word(code, x)?;
+            sign_extend_64(code);
+            code.op(Opcode::Slt);
+        }
+    }
+    Ok(())
+}
+
+fn plain(code: &mut Code, op: Opcode, x: &Word, y: &Word) -> Result<(), Refused> {
+    operands(code, x, y)?;
+    code.op(op);
+    Ok(())
+}
+
+fn wrapping(code: &mut Code, op: Opcode, x: &Word, y: &Word) -> Result<(), Refused> {
+    plain(code, op, x, y)?;
+    code.mask_64();
+    Ok(())
+}
+
+fn shift_amount(code: &mut Code, y: &Word) -> Result<(), Refused> {
+    word(code, y)?;
+    code.push(SHIFT_MASK);
+    code.op(Opcode::And);
+    Ok(())
+}
+
+fn sign_extend_64(code: &mut Code) {
+    code.push(SIGN_BYTE_OF_VALUE);
+    code.op(Opcode::SignExtend);
+}
+
+/// Pushes high * 2^64 + low.
+pub fn joined(code: &mut Code, low: &Word, high: &Word) -> Result<(), Refused> {
+    word(code, high)?;
+    code.push(VALUE_BITS as u128);
+    code.op(Opcode::Shl);
+    word(code, low)?;
+    code.op(Opcode::Or);
+    Ok(())
+}
+
+/// One 256-bit `DIV` or `MOD` divides the joined 128-bit numbers.
+fn long(code: &mut Code, op: Opcode, half: Half, parts: [&Box<Word>; 4]) -> Result<(), Refused> {
+    joined(code, parts[2], parts[3])?;
+    joined(code, parts[0], parts[1])?;
+    code.op(op);
+    match half {
+        Half::Low => code.mask_64(),
+        Half::High => {
+            code.push(VALUE_BITS as u128);
+            code.op(Opcode::Shr);
+        }
+    }
+    Ok(())
+}

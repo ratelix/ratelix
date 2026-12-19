@@ -1,0 +1,142 @@
+// SPDX-License-Identifier: Apache-2.0
+
+//! floor(a * b / c) over the full 512-bit product.
+
+use isa::Opcode;
+
+use crate::emit::Code;
+use crate::memory::WORD_BITS;
+
+const TOP_BIT_SHIFT: u64 = WORD_BITS - 1;
+
+/// From `[back, q, flag]`, returns `[q, flag]`.
+fn return_pair(code: &mut Code) {
+    code.op(Opcode::Swap1);
+    code.op(Opcode::Swap2);
+    code.op(Opcode::Jump);
+}
+
+/// `[back, c, b, a]` to `[q, flag]`: q = floor(a * b / c) over the full 512-bit product, flag 1;
+/// or `[0, 0]` when c is 0 or q needs more than 256 bits.
+pub fn multiply_divide(mut code: Code) -> Code {
+    let fail = code.label();
+    let fast = code.label();
+    let top = code.label();
+    let finish = code.label();
+
+    code.op(Opcode::Dup3);
+    code.op(Opcode::IsZero);
+    code.jump_if(fail);
+
+    // The product is p1 * 2^256 + p0, and mulmod by 2^256 - 1 gives (p1 + p0) mod (2^256 - 1).
+    code.op(Opcode::Dup2);
+    code.op(Opcode::Dup2);
+    code.op(Opcode::Mul);
+    code.push(0);
+    code.op(Opcode::Not);
+    code.op(Opcode::Dup4);
+    code.op(Opcode::Dup4);
+    code.op(Opcode::MulMod);
+    code.op(Opcode::Dup2);
+    code.op(Opcode::Dup2);
+    code.op(Opcode::Lt);
+    code.op(Opcode::Dup3);
+    code.op(Opcode::Dup3);
+    code.op(Opcode::Sub);
+    code.op(Opcode::Sub);
+    code.op(Opcode::Swap1);
+    code.op(Opcode::Pop);
+    // [back, c, b, a, p0, p1] -> [back, c, p1, p0]
+    code.op(Opcode::Swap3);
+    code.op(Opcode::Pop);
+    code.op(Opcode::Swap1);
+    code.op(Opcode::Pop);
+
+    code.op(Opcode::Dup2);
+    code.op(Opcode::IsZero);
+    code.jump_if(fast);
+    code.op(Opcode::Dup3);
+    code.op(Opcode::Dup3);
+    code.op(Opcode::Lt);
+    code.op(Opcode::IsZero);
+    code.jump_if(fail);
+
+    // Long division, one bit of p0 at a time: [back, c, r, p0, q, bits left].
+    code.push(0);
+    code.push(WORD_BITS as u128);
+    code.mark(top);
+    code.op(Opcode::Dup1);
+    code.op(Opcode::IsZero);
+    code.jump_if(finish);
+    code.push(1);
+    code.op(Opcode::Swap1);
+    code.op(Opcode::Sub);
+    code.op(Opcode::Swap1);
+    code.push(1);
+    code.op(Opcode::Shl);
+    code.op(Opcode::Swap1);
+    shift_remainder(&mut code);
+    // r - c fits 256 bits when the shifted-out bit was set, since the true value is below 2c.
+    code.op(Opcode::Dup6);
+    code.op(Opcode::Dup6);
+    code.op(Opcode::Lt);
+    code.op(Opcode::IsZero);
+    code.op(Opcode::Or);
+    code.op(Opcode::IsZero);
+    code.jump_if(top);
+    code.op(Opcode::Dup5);
+    code.op(Opcode::Dup5);
+    code.op(Opcode::Sub);
+    code.op(Opcode::Swap4);
+    code.op(Opcode::Pop);
+    code.op(Opcode::Swap1);
+    code.push(1);
+    code.op(Opcode::Or);
+    code.op(Opcode::Swap1);
+    code.jump(top);
+
+    code.mark(finish);
+    code.op(Opcode::Pop);
+    code.op(Opcode::Swap3);
+    code.op(Opcode::Pop);
+    code.op(Opcode::Pop);
+    code.op(Opcode::Pop);
+    code.push(1);
+    return_pair(&mut code);
+
+    code.mark(fast);
+    code.op(Opcode::Swap1);
+    code.op(Opcode::Pop);
+    code.op(Opcode::Div);
+    code.push(1);
+    return_pair(&mut code);
+
+    code.mark(fail);
+    code.op(Opcode::Pop);
+    code.op(Opcode::Pop);
+    code.op(Opcode::Pop);
+    code.push(0);
+    code.push(0);
+    return_pair(&mut code);
+    code
+}
+
+/// `[back, c, r, p0, q, n]` to `[back, c, 2r + top bit of p0, 2 p0, q, n, bit shifted out of r]`.
+fn shift_remainder(code: &mut Code) {
+    code.op(Opcode::Dup4);
+    code.push(TOP_BIT_SHIFT as u128);
+    code.op(Opcode::Shr);
+    code.op(Opcode::Dup4);
+    code.push(TOP_BIT_SHIFT as u128);
+    code.op(Opcode::Shr);
+    code.op(Opcode::Dup6);
+    code.push(1);
+    code.op(Opcode::Shl);
+    code.op(Opcode::Or);
+    code.op(Opcode::Swap5);
+    code.op(Opcode::Pop);
+    code.op(Opcode::Swap3);
+    code.push(1);
+    code.op(Opcode::Shl);
+    code.op(Opcode::Swap3);
+}
