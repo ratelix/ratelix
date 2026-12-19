@@ -1,0 +1,32 @@
+-- Copyright 2026 The Ratelix Authors
+-- SPDX-License-Identifier: Apache-2.0
+
+from Prim.Native.Nat use ℕ, ◌≤◌
+from RattleGenerated.Prelude use None, Some
+from native.Bool use eqb, eqb-eq-false_iff, leb, leb-eq-true_iff
+from std.Bool use Bool, and-eq-true_iff, cond, false, not, true, ◌&&◌, ◌||◌
+from std.Logic use inl, inr, ◌≢◌, ◌⊎◌
+from std.Path use ap, ◌≡◌
+from Rattle.token.specs.Model use Book, Terms, may_receive, moved
+from Rattle.token.crate.proofs.Goals use no-honeypot
+from Rattle.token.crate.proofs.Supply use or_of_right
+
+-- The pool may receive once open, and any other address always may.
+may_receive_when_allowed : (terms : Terms) (book : Book) (receiver : ℕ)
+    → (book.pool_open ≡ true) ⊎ (receiver ≢ terms.pool) → may_receive terms book receiver ≡ true
+may_receive_when_allowed terms book receiver (inl is_open) =
+    ap (λ (test : Bool). test || not (eqb receiver terms.pool)) is_open
+may_receive_when_allowed terms book receiver (inr apart) =
+    let off : eqb receiver terms.pool ≡ false = (eqb-eq-false_iff receiver terms.pool).1 apart in
+    or_of_right book.pool_open (not (eqb receiver terms.pool)) (ap not off)
+
+-- Promise, not a honeypot: given enough gas, a holder can always send up to their balance to any address, except
+-- to the pool before graduation.
+pub no_honeypot : no-honeypot
+no_honeypot terms book _ sender receiver amount enough allowed =
+    let accepted : (may_receive terms book receiver && leb amount (book.balance sender)) ≡ true =
+      (and-eq-true_iff _ _).1 (
+        may_receive_when_allowed terms book receiver allowed,
+        (leb-eq-true_iff amount (book.balance sender)).1 enough) in
+    let later : Book = record book { balance = moved book.balance sender receiver amount } in
+    (later, ap (λ (test : Bool). cond test (Some later) None) accepted)

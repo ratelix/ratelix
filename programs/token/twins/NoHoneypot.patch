@@ -1,0 +1,23 @@
+A transfer of the whole balance is refused, so a holder can never empty their account.
+no_honeypot must fail: amount ≤ balance no longer makes the test of the transfer true.
+
+--- a/programs/token/specs/Model.antt
++++ b/programs/token/specs/Model.antt
+@@ -6,7 +6,7 @@
+ 
+ from Prim.Native.Nat use suc, zero
+ from RattleGenerated.Prelude use
+-    Bool, None, Option, Some, cond, eqb, false, leb, not, true, ℕ, ⊤, ◌&&◌, ◌+◌, ◌-◌, ◌<◌, ◌||◌, ◌≡◌, ◌≢◌,
++    Bool, None, Option, Some, cond, eqb, false, leb, ltb, not, true, ℕ, ⊤, ◌&&◌, ◌+◌, ◌-◌, ◌<◌, ◌||◌, ◌≡◌, ◌≢◌,
+     ◌≤◌, ◌⊎◌
+ from native.List use get_elem?
+ from std.List use List, [], ◌∷◌
+@@ -58,7 +58,7 @@
+ -- What a step makes of the books, or `None` if the call is refused.
+ abbrev pub step : Terms → Book → Step → Option Book
+ step terms book (transfer sender to amount) =
+-    cond (may_receive terms book to && leb amount (book.balance sender))
++    cond (may_receive terms book to && ltb amount (book.balance sender))
+         (Some (record book { balance = moved book.balance sender to amount }))
+         None
+ step terms book (transfer_from spender owner to amount) =
