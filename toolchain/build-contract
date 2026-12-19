@@ -1,0 +1,36 @@
+#!/usr/bin/env bash
+# Copyright 2026 The Ratelix Authors
+# SPDX-License-Identifier: Apache-2.0
+
+set -euo pipefail
+source "$(dirname "$0")/lib.sh"
+
+[ $# -eq 3 ] || fail "usage: build-contract BUILT_RATTLE PROGRAM_FOLDER OUTPUT"
+rattle=$(absolute "$1")
+program=$(absolute "$2")
+output=$(absolute "$3")
+require_outside "$output"
+require_pinned_checkout "$rattle"
+[ -x "$rattle/rattle/build/rattle" ] || fail "$rattle has no built compiler; run build-rattle first"
+
+repository=$(repository_of "$program")
+relative=${program#"$repository"/}
+[ -f "$repository/compiler/rules.bzl" ] || fail "compiler/rules.bzl does not exist yet, so no contract can be built"
+[ -f "$program/BUILD.bazel" ] || fail "$program holds no BUILD.bazel"
+
+# A module file is written into the copy only while the repository has none of its own.
+module_file='module(name = "ratelix")
+
+bazel_dep(name = "rattle")
+local_path_override(module_name = "rattle", path = "toolchain/rattle/rattle")
+'
+
+image=$(toolchain_image)
+in_container --volume "$repository:/src:ro" --volume "$rattle:/rattle:ro" --volume "$output:/out" "$image" \
+  bash -euo pipefail -c "$(copy_repository_script)
+    cd /work
+    [ -f MODULE.bazel ] || printf '%s' '$module_file' > MODULE.bazel
+    bazel --output_user_root=/out/bazel build --override_module=rattle=/rattle/rattle //$relative
+    mkdir -p /out/built
+    cp -RL bazel-bin/$relative/. /out/built/"
+echo "The build of $relative is in $output/built."

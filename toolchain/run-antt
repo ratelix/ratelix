@@ -1,0 +1,25 @@
+#!/usr/bin/env bash
+# Copyright 2026 The Ratelix Authors
+# SPDX-License-Identifier: Apache-2.0
+
+set -euo pipefail
+source "$(dirname "$0")/lib.sh"
+
+[ $# -eq 4 ] || fail "usage: run-antt RATTLE_CHECKOUT ANTT_BIN_FOLDER PROJECT_FOLDER OUTPUT"
+rattle=$(absolute "$1")
+antt=$(absolute "$2")
+project=$(absolute "$3")
+output=$(absolute "$4")
+require_outside "$output"
+require_pinned_checkout "$rattle"
+[ -x "$antt/antt" ] || fail "$antt holds no antt; run build-antt first"
+[ -f "$project/antt-project.json" ] || fail "$project holds no antt-project.json"
+
+repository=$(repository_of "$project")
+relative=${project#"$repository"/}
+
+image=$(toolchain_image)
+in_container --volume "$repository:/src:ro" --volume "$rattle:/rattle:ro" --volume "$antt:/antt:ro" \
+  --volume "$output:/out" --env ANTT_CACHE_DIR=/out/antt-cache "$image" \
+  bash -euo pipefail -c "$(copy_repository_script)
+    /antt/antt check /work/$relative"
