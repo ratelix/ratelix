@@ -1,0 +1,73 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Ratelix · Launches</title>
+<meta name="description" content="Launch a BEP-20 token on a bonding curve, and read which of its promises are proved.">
+<meta name="theme-color" content="#0B0E11">
+<link rel="icon" href="/brand/favicon.svg" type="image/svg+xml">
+<link rel="apple-touch-icon" href="/brand/png/apple-touch-icon.png">
+<link rel="stylesheet" href="/style.css">
+<script type="module" src="/app.js"></script>
+</head>
+<body data-page="launches">
+<header class="site-header">
+  <a class="brand" href="/"><img src="/brand/ratelix-lockup-white.svg" alt="Ratelix" width="132" height="30"></a>
+  <p class="tagline">Proved, not promised.</p>
+  <div class="wallet">
+    <span class="network" data-bind="network">–</span>
+    <button type="button" class="key" data-action="connect">Connect wallet</button>
+  </div>
+</header>
+
+<div class="notice" role="status" aria-live="polite" hidden></div>
+
+<main class="launches-layout">
+  <section class="panel" aria-labelledby="launches-title">
+    <header class="panel-head">
+      <h2 id="launches-title">Launches</h2>
+      <span class="panel-meta" data-bind="launch-total">–</span>
+    </header>
+    <div class="card">
+      <p class="panel-status" data-bind="list-status">Loading launches…</p>
+      <div class="launch-columns" aria-hidden="true">
+        <span>Token</span><span>Raised of threshold</span><span>Stage</span><span>Price per token</span>
+      </div>
+      <ol class="launch-list" data-bind="launch-list"></ol>
+      <p class="empty" data-bind="launch-empty" hidden>No launches yet.</p>
+      <button type="button" class="key key-wide list-more" data-action="more" hidden>Show more</button>
+    </div>
+  </section>
+
+  <section class="panel launch-form" aria-labelledby="launch-title">
+    <header class="panel-head">
+      <h2 id="launch-title">Launch a token</h2>
+    </header>
+    <form class="card form" data-form="launch" novalidate>
+      <label class="field">
+        <span class="field-label">Name</span>
+        <input name="name" required maxlength="32" autocomplete="off" spellcheck="false" placeholder="Honey Badger">
+        <span class="field-hint">Up to 32 bytes.</span>
+      </label>
+      <label class="field">
+        <span class="field-label">Symbol</span>
+        <input name="symbol" required maxlength="12" autocomplete="off" spellcheck="false" autocapitalize="characters" placeholder="RATEL">
+        <span class="field-hint">Up to 12 bytes.</span>
+      </label>
+      <label class="field">
+        <span class="field-label">First buy, in BNB (optional)</span>
+        <input name="firstBuy" inputmode="decimal" autocomplete="off" placeholder="0">
+        <span class="field-hint">Bought for you in the same transaction, before anyone else can trade.</span>
+      </label>
+      <button type="submit" class="key key-primary key-wide">Launch token</button>
+      <p class="form-note">Every token page lists its promises and says which are proved. <span data-bind="factory"></span></p>
+    </form>
+  </section>
+</main>
+
+<noscript><p class="panel-status">This page reads the chain with JavaScript. Turn it on to see launches.</p></noscript>
+
+<footer class="site-footer">Built for BNB Smart Chain. Not affiliated with BNB Chain or Binance.</footer>
+</body>
+</html>

@@ -1,0 +1,172 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Ratelix · Token</title>
+<meta name="description" content="A token's bonding curve, its trades, and which of its promises are proved.">
+<meta name="theme-color" content="#0B0E11">
+<link rel="icon" href="/brand/favicon.svg" type="image/svg+xml">
+<link rel="apple-touch-icon" href="/brand/png/apple-touch-icon.png">
+<link rel="stylesheet" href="/style.css">
+<script type="module" src="/app.js"></script>
+</head>
+<body data-page="token">
+<header class="site-header">
+  <a class="brand" href="/"><img src="/brand/ratelix-lockup-white.svg" alt="Ratelix, all launches" width="132" height="30"></a>
+  <p class="tagline">Proved, not promised.</p>
+  <div class="wallet">
+    <span class="network" data-bind="network">–</span>
+    <button type="button" class="key" data-action="connect">Connect wallet</button>
+  </div>
+</header>
+
+<div class="notice" role="status" aria-live="polite" hidden></div>
+
+<main>
+  <p class="panel-status" data-bind="token-status">Loading token…</p>
+
+  <section class="token-head" aria-labelledby="token-name">
+    <div class="token-title">
+      <h1 id="token-name" data-bind="name">–</h1>
+      <span class="symbol" data-bind="symbol"></span>
+      <span class="stage" data-bind="stage"></span>
+    </div>
+    <div class="token-address">
+      <span data-bind="address">–</span>
+      <button type="button" class="key key-small" data-action="copy">Copy address</button>
+    </div>
+  </section>
+
+  <div class="token-layout">
+    <div class="token-column">
+      <section class="panel curve-panel" aria-labelledby="curve-title">
+        <header class="panel-head">
+          <h2 id="curve-title">Curve</h2>
+          <span class="panel-meta" data-bind="progress">–</span>
+        </header>
+        <div class="card">
+          <div class="raise">
+            <div class="raise-figures">
+              <span><span class="unit">Raised </span><span data-bind="raise-line">–</span></span>
+              <span><span class="unit">To graduate </span><span data-bind="remaining">–</span></span>
+            </div>
+            <div class="bar" aria-hidden="true"><div class="bar-fill" data-bind="raise-bar" style="width: 0%"></div></div>
+          </div>
+          <dl class="figures">
+            <div class="figure"><dt>Price per token</dt><dd data-bind="price">–</dd></div>
+            <div class="figure"><dt>Raised</dt><dd data-bind="raised">–</dd></div>
+            <div class="figure"><dt>Threshold</dt><dd data-bind="threshold">–</dd></div>
+            <div class="figure"><dt>Supply</dt><dd data-bind="supply">–</dd></div>
+            <div class="figure"><dt>BNB in reserve</dt><dd data-bind="reserve-wei">–</dd></div>
+            <div class="figure"><dt>Tokens in reserve</dt><dd data-bind="reserve-tokens">–</dd></div>
+            <div class="figure"><dt>Launched at block</dt><dd data-bind="launched-block">–</dd></div>
+            <div class="figure"><dt>Creator</dt><dd data-bind="creator">–</dd></div>
+          </dl>
+        </div>
+      </section>
+
+      <section class="panel proof-panel" aria-labelledby="proof-title">
+        <header class="panel-head">
+          <h2 id="proof-title">Proof card</h2>
+          <span class="panel-meta" data-bind="proof-count">–</span>
+        </header>
+        <div class="card">
+          <ol class="promises" data-bind="promises"></ol>
+          <p class="empty" data-bind="promises-empty" hidden>No promises are listed for this token.</p>
+          <p class="proof-legend">Proved: a machine-checked proof shows the promise holds in the model of BNB Smart Chain. Stated: written as a spec, not proved yet.</p>
+        </div>
+      </section>
+
+      <section class="panel trades-panel" aria-labelledby="trades-title">
+        <header class="panel-head">
+          <h2 id="trades-title">Recent trades</h2>
+          <span class="panel-meta">Newest first</span>
+        </header>
+        <div class="card">
+          <div class="trades-scroll">
+            <table class="trades">
+              <thead>
+                <tr>
+                  <th class="col-side" scope="col">Side</th>
+                  <th scope="col">BNB</th>
+                  <th scope="col">Tokens</th>
+                  <th class="col-trader" scope="col">Trader</th>
+                  <th class="col-block" scope="col">Block</th>
+                  <th scope="col">Transaction</th>
+                </tr>
+              </thead>
+              <tbody data-bind="trades"></tbody>
+            </table>
+          </div>
+          <p class="empty" data-bind="trades-empty" hidden>No trades yet.</p>
+        </div>
+      </section>
+    </div>
+
+    <div class="token-column">
+      <section class="panel trade-panel" aria-labelledby="trade-title">
+        <header class="panel-head">
+          <h2 id="trade-title">Trade</h2>
+          <span class="panel-meta" data-bind="holdings">Connect a wallet to trade</span>
+        </header>
+        <div class="card trade-card">
+          <fieldset class="slippage">
+            <legend>Slippage allowed</legend>
+            <div class="segments">
+              <label><input type="radio" name="slippage" value="50"><span>0.5%</span></label>
+              <label><input type="radio" name="slippage" value="100" checked><span>1%</span></label>
+              <label><input type="radio" name="slippage" value="300"><span>3%</span></label>
+              <label><input type="radio" name="slippage" value="500"><span>5%</span></label>
+            </div>
+          </fieldset>
+          <p class="trade-closed" data-bind="trade-closed" hidden></p>
+
+          <form class="trade-form" data-form="buy" novalidate>
+            <h3>Buy</h3>
+            <label class="field">
+              <span class="field-label">Pay, in BNB</span>
+              <input name="amount" inputmode="decimal" autocomplete="off" placeholder="0.1">
+            </label>
+            <dl class="quote">
+              <div><dt>You get about</dt><dd data-bind="buy-quote">–</dd></div>
+              <div><dt>At least</dt><dd data-bind="buy-minimum">–</dd></div>
+            </dl>
+            <button type="submit" class="key key-primary key-wide">Buy</button>
+          </form>
+
+          <form class="trade-form" data-form="sell" novalidate>
+            <h3>Sell</h3>
+            <div class="field">
+              <label class="field-label" for="sell-amount">Sell, in <span data-bind="sell-unit">tokens</span></label>
+              <div class="amount-row">
+                <input id="sell-amount" name="amount" inputmode="decimal" autocomplete="off" placeholder="0">
+                <button type="button" class="key key-small" data-action="max">Max</button>
+              </div>
+            </div>
+            <dl class="quote">
+              <div><dt>You get about</dt><dd data-bind="sell-quote">–</dd></div>
+              <div><dt>At least</dt><dd data-bind="sell-minimum">–</dd></div>
+            </dl>
+            <button type="submit" class="key key-wide">Sell</button>
+          </form>
+        </div>
+      </section>
+
+      <section class="panel links-panel" aria-labelledby="links-title">
+        <header class="panel-head">
+          <h2 id="links-title">On the explorer</h2>
+        </header>
+        <div class="card">
+          <ul class="links" data-bind="links"></ul>
+        </div>
+      </section>
+    </div>
+  </div>
+</main>
+
+<noscript><p class="panel-status">This page reads the chain with JavaScript. Turn it on to see this token.</p></noscript>
+
+<footer class="site-footer">Built for BNB Smart Chain. Not affiliated with BNB Chain or Binance.</footer>
+</body>
+</html>
