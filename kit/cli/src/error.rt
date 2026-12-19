@@ -35,6 +35,7 @@ pub enum CliError {
     Rpc(RpcError),
     Field { file: String, field: &'static str, expected: &'static str },
     PastLimit { what: &'static str, found: u64, limit: u64 },
+    PlanMismatch(String),
 }
 
 impl From<DecodeError> for CliError {
@@ -82,6 +83,7 @@ impl Display for CliError {
                 write!(out, "{file}: `{field}` is missing or is not {expected}")
             }
             CliError::PastLimit { what, found, limit } => write!(out, "{what} is {found}, past the limit of {limit}"),
+            CliError::PlanMismatch(report) => write!(out, "the chain differs from the plan\n{report}"),
         }
     }
 }

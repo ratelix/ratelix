@@ -13,7 +13,7 @@ use crate::predict::{self, Launch};
 use crate::signature::Signature;
 use crate::transaction::{self, Fields, NONCE, SignedTransaction};
 use crate::values::{self, AbiValue};
-use crate::{literal, node};
+use crate::{literal, node, plan_check};
 
 pub const USAGE: &str = "usage:
   rbsc help
@@ -28,7 +28,8 @@ pub const USAGE: &str = "usage:
   rbsc call <to> <0x-data> --rpc <url>
   rbsc logs <address> --from <block> --rpc <url>
   rbsc card <program>
-  rbsc plan <deploy.json> --bytecode <dir> --nonce <n> --out <dir>";
+  rbsc plan <deploy.json> --bytecode <dir> --nonce <n> --out <dir>
+  rbsc plan check <out-dir> --rpc <url>";
 
 const RPC: &str = "rpc";
 const FROM: &str = "from";
@@ -51,6 +52,7 @@ pub enum Command {
     Logs { address: Address, from: u64, url: String },
     Card(Program),
     Plan(Request),
+    PlanCheck { out: String, url: String },
 }
 
 impl Command {
@@ -69,6 +71,7 @@ impl Command {
             ["call", to, data] => parse_call(&arguments, to, data),
             ["logs", address] => parse_logs(&arguments, address),
             ["card", program] => parse_card(&arguments, program),
+            ["plan", "check", out] => parse_plan_check(&arguments, out),
             ["plan", deployment] => parse_plan(&arguments, deployment),
             _ => Err(CliError::Usage),
         }
@@ -89,6 +92,7 @@ impl Command {
             Command::Logs { address, from, url } => node::logs(&url, address, from),
             Command::Card(program) => card::card(&program),
             Command::Plan(request) => plan::plan(&request),
+            Command::PlanCheck { out, url } => plan_check::check(&out, &url),
         }
     }
 }
@@ -180,4 +184,9 @@ fn parse_plan(arguments: &Arguments<'_>, deployment: &str) -> Result<Command, Cl
         nonce: plan::first_nonce(arguments.required(NONCE)?)?,
         out: arguments.required(OUT)?.to_string(),
     }))
+}
+
+fn parse_plan_check(arguments: &Arguments<'_>, out: &str) -> Result<Command, CliError> {
+    arguments.allow_only(&[RPC])?;
+    Ok(Command::PlanCheck { out: out.to_string(), url: arguments.required(RPC)?.to_string() })
 }

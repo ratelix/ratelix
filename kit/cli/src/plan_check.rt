@@ -1,0 +1,210 @@
+// Copyright 2026 The Ratelix Authors
+// SPDX-License-Identifier: Apache-2.0
+
+//! A plan compared with the chain: which steps are done, which comes next, and whatever on chain the plan does not
+//! account for.
+
+use abi::Word;
+use rpc::{Block, Client};
+use std::cmp::Ordering;
+use text::address::show as address_text;
+
+use crate::error::CliError;
+use crate::plan::{TRANSACTIONS_FILE, path_in};
+use crate::planned::{self, Created, Planned};
+
+const DONE: &str = "done";
+const AS_PLANNED: &str = "ok";
+const NEXT: &str = "next";
+const LATER: &str = "later";
+const MISMATCH: &str = "mismatch";
+
+/// What an address holds, against what the plan put there.
+#[derive(Clone, Copy, PartialEq, Eq)]
+enum Found {
+    Nothing,
+    Planned,
+    Other,
+}
+
+#[derive(Clone, Copy, PartialEq, Eq)]
+enum Progress {
+    Done,
+    NotStarted,
+    Diverged,
+}
+
+/// Where the sender's next nonce stands against the nonce a step was planned with.
+#[derive(Clone, Copy, PartialEq, Eq)]
+enum Turn {
+    Ready,
+    Waits,
+    Spent,
+}
+
+/// One line per finding. Any mismatch makes the whole report an error, so a script can stop on it.
+pub fn check(out: &str, url: &str) -> Result<String, CliError> {
+    let steps = planned::read(&path_in(out, TRANSACTIONS_FILE))?;
+    let client = Client::new(url)?;
+    let mut report = Report::new();
+    let mut next_named = false;
+    for step in &steps {
+        let found = found_codes(&client, step)?;
+        match progress(&found) {
+            Progress::Done => {
+                report.line(DONE, step_line(step));
+                check_views(&client, step, &mut report)?;
+            }
+            Progress::Diverged => report_divergence(step, &found, &mut report),
+            Progress::NotStarted if next_named => report.line(LATER, step_line(step)),
+            Progress::NotStarted => {
+                next_named = true;
+                report_next(&client, step, &mut report)?;
+            }
+        }
+    }
+    report.finish()
+}
+
+fn found_codes(client: &Client, step: &Planned) -> Result<Vec<Found>, CliError> {
+    let found_at = |created: &Created| -> Result<Found, CliError> {
+        let code = client.get_code(&address_text(created.address), Block::Latest)?;
+        Ok(classify(&code, &created.code_hash))
+    };
+    step.creates.iter().map(found_at).collect()
+}
+
+fn classify(code: &[u8], planned_hash: &Word) -> Found {
+    if code.is_empty() {
+        return Found::Nothing;
+    }
+    if keccak::keccak256(code) == *planned_hash { Found::Planned } else { Found::Other }
+}
+
+fn progress(found: &[Found]) -> Progress {
+    if found.iter().all(|each| *each == Found::Planned) {
+        return Progress::Done;
+    }
+    if found.iter().all(|each| *each == Found::Nothing) {
+        return Progress::NotStarted;
+    }
+    Progress::Diverged
+}
+
+fn turn(next_nonce: u64, planned_nonce: u64) -> Turn {
+    match next_nonce.cmp(&planned_nonce) {
+        Ordering::Equal => Turn::Ready,
+        Ordering::Less => Turn::Waits,
+        Ordering::Greater => Turn::Spent,
+    }
+}
+
+fn check_views(client: &Client, step: &Planned, report: &mut Report) -> Result<(), CliError> {
+    for view in &step.views {
+        let returned = client.eth_call(&address_text(view.to), &hex::encode(&view.data), Block::Latest)?;
+        if returned == view.returns {
+            report.line(AS_PLANNED, format!("{} answers as planned", view.name));
+        } else {
+            let expected = hex::encode(&view.returns);
+            report.mismatch(format!("{} returns {}, the plan expects {expected}", view.name, hex::encode(&returned)));
+        }
+    }
+    Ok(())
+}
+
+fn report_divergence(step: &Planned, found: &[Found], report: &mut Report) {
+    report.mismatch(format!("{} is partly on chain", step_line(step)));
+    for (created, state) in step.creates.iter().zip(found) {
+        let at = format!("{} at {}", created.name, address_text(created.address));
+        match state {
+            Found::Planned => report.line(AS_PLANNED, format!("{at} holds the planned code")),
+            Found::Nothing => report.mismatch(format!("{at} holds no code")),
+            Found::Other => report.mismatch(format!("{at} holds code other than the plan's")),
+        }
+    }
+}
+
+fn report_next(client: &Client, step: &Planned, report: &mut Report) -> Result<(), CliError> {
+    let next_nonce = client.transaction_count(&address_text(step.from), Block::Latest)?;
+    let line = step_line(step);
+    match turn(next_nonce, step.nonce) {
+        Turn::Ready => report.line(NEXT, format!("{line}: sign its unsigned transaction outside, then send it")),
+        Turn::Waits => report.line(
+            NEXT,
+            format!("{line}: waits until the sender's nonce reaches {}; it is {next_nonce}", step.nonce),
+        ),
+        Turn::Spent => report.mismatch(format!(
+            "{line}: nonce {} is spent and its contracts are not there; plan again with --nonce {next_nonce}",
+            step.nonce
+        )),
+    }
+    Ok(())
+}
+
+fn step_line(step: &Planned) -> String {
+    format!("step {} at nonce {}: {}", step.number, step.nonce, step.does)
+}
+
+struct Report {
+    lines: Vec<String>,
+    mismatched: bool,
+}
+
+impl Report {
+    fn new() -> Report {
+        Report { lines: Vec::new(), mismatched: false }
+    }
+
+    fn line(&mut self, kind: &str, text: String) {
+        self.lines.push(format!("{kind:<8} {text}"));
+    }
+
+    fn mismatch(&mut self, text: String) {
+        self.mismatched = true;
+        self.line(MISMATCH, text);
+    }
+
+    fn finish(self) -> Result<String, CliError> {
+        let text = self.lines.join("\n");
+        if self.mismatched { Err(CliError::PlanMismatch(text)) } else { Ok(text) }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn tells_planned_code_from_none_and_from_other_code() {
+        let code = [0x60, 0x00];
+        let hash = keccak::keccak256(&code);
+        assert!(classify(&[], &hash) == Found::Nothing);
+        assert!(classify(&code, &hash) == Found::Planned);
+        assert!(classify(&[0x00], &hash) == Found::Other);
+    }
+
+    #[test]
+    fn a_step_is_done_only_when_every_contract_it_creates_is() {
+        assert!(progress(&[Found::Planned, Found::Planned]) == Progress::Done);
+        assert!(progress(&[Found::Nothing, Found::Nothing]) == Progress::NotStarted);
+        assert!(progress(&[Found::Planned, Found::Nothing]) == Progress::Diverged);
+        assert!(progress(&[Found::Other]) == Progress::Diverged);
+    }
+
+    #[test]
+    fn a_step_is_ready_at_its_nonce_and_lost_past_it() {
+        assert!(turn(5, 5) == Turn::Ready);
+        assert!(turn(4, 5) == Turn::Waits);
+        assert!(turn(6, 5) == Turn::Spent);
+    }
+
+    #[test]
+    fn a_mismatch_makes_the_report_an_error() {
+        let mut report = Report::new();
+        report.line(DONE, "step 1".to_string());
+        assert!(report.finish().is_ok());
+        let mut report = Report::new();
+        report.mismatch("terms()".to_string());
+        assert!(matches!(report.finish(), Err(CliError::PlanMismatch(_))));
+    }
+}

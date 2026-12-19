@@ -19,6 +19,7 @@ mod known_answers;
 mod literal;
 mod node;
 mod plan;
+mod plan_check;
 mod planned;
 mod predict;
 mod signature;
