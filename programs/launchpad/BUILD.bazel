@@ -2,6 +2,7 @@
 # SPDX-License-Identifier: Apache-2.0
 
 load("@rattle//bazel:rules.bzl", "rattle_library")
+load("//compiler:rules.bzl", "ratelix_contract")
 
 rattle_library(
     name = "launchpad",
@@ -11,4 +12,9 @@ rattle_library(
         "//library/bsc",
         "@rattle//library/alloc",
     ],
+)
+
+ratelix_contract(
+    name = "bytecode",
+    crate = "launchpad",
 )

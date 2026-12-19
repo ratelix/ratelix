@@ -1,0 +1,9 @@
+# Copyright 2026 The Ratelix Authors
+# SPDX-License-Identifier: Apache-2.0
+
+"""The folders that hold no package of this workspace. Rattle's checkout is its own module, @rattle."""
+
+ignore_directories([
+    "bazel-*",
+    "toolchain/rattle",
+])

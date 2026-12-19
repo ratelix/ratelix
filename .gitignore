@@ -1,3 +1,5 @@
 target/
 .DS_Store
 /toolchain/rattle
+/bazel-*
+user.bazelrc
