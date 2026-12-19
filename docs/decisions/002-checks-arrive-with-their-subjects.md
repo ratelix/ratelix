@@ -12,7 +12,8 @@ CONTRIBUTING.md). Others have nothing to look at yet: no `spec/`,
 no AnTT file, no record under `docs/records/`, no built contract.
 
 Two constraints from CONTRIBUTING.md shape the answer. Rust is allowed only in `verify/` and `tools/`, and neither
-may use anything of ours (see [design.md](../design.md)). The only script allowed anywhere is the one in `web/`.
+may use anything of ours (see [design.md](../design.md)). Scripts are the one browser script in `web/` and
+the Bash that builds Rattle ([decision 005](005-rattle-toolchain-and-patched-copy.md)), so checks are not scripts.
 
 Sources: the sections Architecture in brief, Languages, Dependencies and licences, Commits and Enforcement of
 CONTRIBUTING.md, and [rules.md](../rules.md), both in this repository.
