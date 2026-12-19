@@ -1,0 +1,30 @@
+-- Copyright 2026 The Ratelix Authors
+-- SPDX-License-Identifier: Apache-2.0
+
+from RattleGenerated.Prelude use None, Some
+from native.Bool use leb, ltb
+from std.Bool use Bool, cond, false, not, true, ◌&&◌
+from std.Path use ap, sym, ◌∙◌, ◌≡◌
+from Rattle.curve.specs.Model use Outcome, bought, gross_of, seller_gets
+from Rattle.curve.crate.proofs.Outcomes use accepted_as, bought_outcome, claimed_outcome, sold_outcome
+from Rattle.curve.crate.proofs.Goals use closed-forever
+
+-- Promise, graduation can't be captured (3 of 3): after graduation the curve refuses every trade, forever.
+pub closed_forever : closed-forever
+closed_forever terms book closed =
+    let shut : not book.closed ≡ false = ap not closed in
+    ((λ _ paid_wei min_tokens.
+        ap (λ (still_open : Bool).
+            cond (still_open && ltb 0 (bought terms book paid_wei) && leb min_tokens (bought terms book paid_wei)
+                && leb (book.sold + bought terms book paid_wei) terms.sale_tokens)
+              (Some (bought_outcome terms book paid_wei)) None)
+          shut),
+      (λ seller tokens min_wei.
+        ap (λ (still_open : Bool).
+            cond (still_open && ltb 0 tokens && leb tokens book.sold && leb min_wei (seller_gets terms book tokens)
+                && leb (gross_of terms book tokens) book.raised_wei)
+              (Some (sold_outcome terms book seller tokens)) None)
+          shut),
+      (λ outcome stepped.
+        let (_, is_outcome) = accepted_as (ltb 0 book.fees_owed_wei) (claimed_outcome terms book) outcome stepped in
+        sym (ap (λ (it : Outcome). it.book.closed) is_outcome) ∙ closed))

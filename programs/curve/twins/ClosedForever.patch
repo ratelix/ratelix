@@ -1,0 +1,14 @@
+A buy no longer checks that the curve is still trading, so a closed curve sells again.
+closed_forever must fail at its first part: the buy's test no longer starts with not closed.
+
+--- a/programs/curve/specs/Model.antt
++++ b/programs/curve/specs/Model.antt
+@@ -103,7 +103,7 @@
+ 
+ abbrev pub buy_accepted : Terms → Book → (paid_wei min_tokens : ℕ) → Bool
+ buy_accepted terms book paid_wei min_tokens =
+-    not book.closed && ltb 0 (bought terms book paid_wei) && leb min_tokens (bought terms book paid_wei)
++    ltb 0 (bought terms book paid_wei) && leb min_tokens (bought terms book paid_wei)
+     && leb (book.sold + bought terms book paid_wei) terms.sale_tokens
+ 
+ abbrev pub gross_of : Terms → Book → (tokens : ℕ) → ℕ

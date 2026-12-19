@@ -13,3 +13,4 @@ pub mod Outcomes
 pub mod Fees
 pub mod Rounding
 pub mod Solvency
+pub mod Closed
