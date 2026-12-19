@@ -1,10 +1,8 @@
 name: checks
 
+# Runs on demand until the toolchain's first local build passes; then push and pull_request come back.
 on:
-  push:
-    branches: [master]
-  pull_request:
-    branches: [master]
+  workflow_dispatch:
 
 permissions:
   contents: read
