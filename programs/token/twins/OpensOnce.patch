@@ -1,0 +1,14 @@
+The pool, not the curve, may open itself.
+opens_once must fail at open_pool: the sender is known to be the pool, not the curve.
+
+--- a/programs/token/specs/Model.antt
++++ b/programs/token/specs/Model.antt
+@@ -72,7 +72,7 @@
+ step terms book (approve owner spender amount) =
+     Some (record book { allowance = with_allowance book.allowance owner spender amount })
+ step terms book (open_pool sender) =
+-    cond (eqb sender terms.curve) (Some (record book { pool_open = true })) None
++    cond (eqb sender terms.pool) (Some (record book { pool_open = true })) None
+ 
+ -- After `init`: the whole supply is the curve's, nobody may spend for anybody, and the pool is shut.
+ abbrev pub minted : Terms → Book

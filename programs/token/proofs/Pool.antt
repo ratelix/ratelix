@@ -4,10 +4,12 @@
 from Prim.Native.Nat use ℕ
 from RattleGenerated.Prelude use None, Some
 from native.Bool use eqb, eqb-eq-true_iff, leb
-from std.Bool use Bool, cond, false, not, true, ◌&&◌, ◌||◌
-from std.Path use ap, refl, ◌∙◌, ◌≡◌
-from Rattle.token.specs.Model use Book, Terms, may_receive, moved, spent, with_allowance
-from Rattle.token.crate.proofs.Goals use pool-shut
+from std.Bool use Bool, cond, false, not, true, true≢false, ◌&&◌, ◌||◌
+from std.Path use ap, refl, sym, ◌∙◌, ◌≡◌
+from Rattle.token.specs.Model use
+    Book, Step, Terms, approve, may_receive, moved, open_pool, spent, transfer, transfer_from, with_allowance
+from Rattle.token.crate.proofs.Goals use opens-once, pool-shut
+from Rattle.token.crate.proofs.Supply use some_same, took
 
 -- While the pool is shut, it may receive nothing.
 shut_pool_refuses : (terms : Terms) (book : Book) → book.pool_open ≡ false
@@ -30,3 +32,28 @@ pool_shut terms book shut sender spender amount =
           cond (test && leb amount (book.balance sender) && leb amount (book.allowance sender spender))
             (Some sent_for) None)
         refused)
+
+-- A step that leaves the pool's state alone keeps both halves of the rule.
+pool_unchanged : (terms : Terms) (book later : Book) (call : Step) → book.pool_open ≡ later.pool_open
+    → (book.pool_open ≡ true → later.pool_open ≡ true)
+      × (book.pool_open ≡ false → later.pool_open ≡ true → call ≡ open_pool terms.curve)
+pool_unchanged _ _ _ _ same =
+    ((λ opened. sym same ∙ opened), (λ shut opened. absurd (true≢false (sym opened ∙ sym same ∙ shut))))
+
+-- Promise: only the curve opens the pool, and once open it never shuts.
+pub opens_once : opens-once
+opens_once terms book later (transfer sender to amount) stepped =
+    let (_, made) = took (may_receive terms book to && leb amount (book.balance sender)) _ later stepped in
+    pool_unchanged terms book later (transfer sender to amount) (ap (λ (it : Book). it.pool_open) made)
+opens_once terms book later (transfer_from spender owner to amount) stepped =
+    let (_, made) =
+      took (may_receive terms book to && leb amount (book.balance owner)
+          && leb amount (book.allowance owner spender)) _ later stepped in
+    pool_unchanged terms book later (transfer_from spender owner to amount) (ap (λ (it : Book). it.pool_open) made)
+opens_once terms book later (approve owner spender amount) stepped =
+    pool_unchanged terms book later (approve owner spender amount)
+      (ap (λ (it : Book). it.pool_open) (some_same _ later stepped))
+opens_once terms book later (open_pool sender) stepped =
+    let (accepted, made) = took (eqb sender terms.curve) _ later stepped in
+    let opened : later.pool_open ≡ true = sym (ap (λ (it : Book). it.pool_open) made) in
+    ((λ _. opened), (λ _ _. ap open_pool ((eqb-eq-true_iff sender terms.curve).0 accepted)))

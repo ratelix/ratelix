@@ -32,12 +32,12 @@ false_of_not_true true never = absurd (never refl)
 false_of_not_true false _ = refl
 
 -- A `cond` that gave `Some` took its first branch.
-took : {A : Type 0} (test : Bool) (taken result : A) → cond test (Some taken) None ≡ Some result
+pub took : {A : Type 0} (test : Bool) (taken result : A) → cond test (Some taken) None ≡ Some result
     → (test ≡ true) × (taken ≡ result)
 took true _ _ same = (refl, cc only same)
 took false _ _ same = absurd (cc only same)
 
-some_same : {A : Type 0} (a b : A) → Some a ≡ Some b → a ≡ b
+pub some_same : {A : Type 0} (a b : A) → Some a ≡ Some b → a ≡ b
 some_same _ _ same = cc only same
 
 outside_of : (wider holders : List ℕ)
