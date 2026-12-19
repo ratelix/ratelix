@@ -1,0 +1,161 @@
+-- Copyright 2026 The Ratelix Authors
+-- SPDX-License-Identifier: Apache-2.0
+
+from Prim.Native.Nat use ℕ, ◌*◌, ◌+◌, ◌-◌, ◌<◌, ◌≤◌
+from RattleGenerated.Prelude use Some
+from native.Bool use leb, leb-eq-true_iff, ltb, ltb-eq-true_iff
+from native.Nat use le_of_mul-le-mul_left, mul-le-mul_left, mul_comm
+from std.Bool use Bool, and-eq-true_iff, cond, false, not, true, true≢false, ◌&&◌
+from std.List use List, []
+from std.Logic use inl, inr, ◌⊎◌
+from std.Path use ap, refl, subst, sym, ◌∙◌, ◌≡◌
+from Rattle.curve.specs.Model use
+    Book, Outcome, Reachable, Step, Terms, after, after_buy, after_sell, at_init, bought, buy, buy_accepted,
+    claim_fees, div_up, fee_of, graduating, gross_of, opening, sell, sell_accepted, step, token_reserve, trading,
+    wei_reserve
+from Rattle.curve.crate.proofs.Rounding use div_up_covers, div_up_within
+from Rattle.curve.crate.proofs.Outcomes use accepted_as, bought_outcome, claimed_outcome, sold_outcome
+from Rattle.curve.crate.proofs.Goals use solvent
+
+-- The product of the reserves never falls below where it started, and no more is sold than is for sale.
+abbrev Kept : Terms → Book → Type 0
+Kept terms book =
+    (book.sold ≤ terms.sale_tokens)
+    × (terms.virtual_wei * terms.virtual_tokens ≤ wei_reserve terms book * token_reserve terms book)
+
+abbrev Balanced : Terms → Book → Type 0
+Balanced terms book = (book.closed ≡ true) ⊎ Kept terms book
+
+kept_while_open : (terms : Terms) (book : Book) → Balanced terms book → not book.closed ≡ true → Kept terms book
+kept_while_open _ book (inl closed) still_open = absurd (true≢false (sym still_open ∙ ap not closed))
+kept_while_open _ _ (inr kept) _ = kept
+
+opening_kept : (terms : Terms) → Kept terms opening
+opening_kept terms =
+    let wei_same : terms.virtual_wei + 0 ≡ terms.virtual_wei = omega in
+    let tokens_same : terms.virtual_tokens - 0 ≡ terms.virtual_tokens = omega in
+    let product : (terms.virtual_wei + 0) * (terms.virtual_tokens - 0) ≡ terms.virtual_wei * terms.virtual_tokens =
+      ap (λ (wei : ℕ). wei * (terms.virtual_tokens - 0)) wei_same
+      ∙ ap (λ (tokens : ℕ). terms.virtual_wei * tokens) tokens_same in
+    (omega, omega (product))
+
+-- A buy keeps the product, since the token reserve it leaves is rounded up.
+bought_kept : (terms : Terms) (book : Book) (paid_wei min_tokens : ℕ) → Balanced terms book
+    → buy_accepted terms book paid_wei min_tokens ≡ true → Kept terms (after_buy terms book paid_wei)
+bought_kept terms book paid_wei min_tokens balanced accepted =
+    let parts = (and-eq-true_iff _ _).0 accepted in
+    let first_three = (and-eq-true_iff _ _).0 parts.0 in
+    let first_two = (and-eq-true_iff _ _).0 first_three.0 in
+    let (sold_within, product) = kept_while_open terms book balanced first_two.0 in
+    let some_bought : 0 < bought terms book paid_wei =
+      (ltb-eq-true_iff 0 (bought terms book paid_wei)).0 first_two.1 in
+    let within : book.sold + bought terms book paid_wei ≤ terms.sale_tokens =
+      (leb-eq-true_iff (book.sold + bought terms book paid_wei) terms.sale_tokens).0 parts.1 in
+    let after_book = after_buy terms book paid_wei in
+    let wei = wei_reserve terms book in
+    let tokens = token_reserve terms book in
+    let net = paid_wei - fee_of paid_wei in
+    let left = div_up (wei * tokens) (wei + net) in
+    let positive : 0 < wei + net = omega (terms.sound.0) in
+    let covered : wei * tokens ≤ (wei + net) * left = div_up_covers (wei * tokens) (wei + net) positive in
+    let wei_after : wei_reserve terms after_book ≡ wei + net = omega in
+    let tokens_after : token_reserve terms after_book ≡ left = omega (some_bought, sold_within, terms.sound.1) in
+    let product_after : wei_reserve terms after_book * token_reserve terms after_book ≡ (wei + net) * left =
+      ap (λ (reserve : ℕ). reserve * token_reserve terms after_book) wei_after
+      ∙ ap (λ (reserve : ℕ). (wei + net) * reserve) tokens_after in
+    (within, omega (product, covered, product_after))
+
+-- A sale keeps the product, since the BNB reserve it leaves is rounded up.
+sold_kept : (terms : Terms) (book : Book) (tokens_in min_wei : ℕ) → Balanced terms book
+    → sell_accepted terms book tokens_in min_wei ≡ true → Kept terms (after_sell terms book tokens_in)
+sold_kept terms book tokens_in min_wei balanced accepted =
+    let parts = (and-eq-true_iff _ _).0 accepted in
+    let first_four = (and-eq-true_iff _ _).0 parts.0 in
+    let first_three = (and-eq-true_iff _ _).0 first_four.0 in
+    let first_two = (and-eq-true_iff _ _).0 first_three.0 in
+    let (sold_within, product) = kept_while_open terms book balanced first_two.0 in
+    let some_sold : 0 < tokens_in = (ltb-eq-true_iff 0 tokens_in).0 first_two.1 in
+    let held : tokens_in ≤ book.sold = (leb-eq-true_iff tokens_in book.sold).0 first_three.1 in
+    let paid_from : gross_of terms book tokens_in ≤ book.raised_wei =
+      (leb-eq-true_iff (gross_of terms book tokens_in) book.raised_wei).0 parts.1 in
+    let after_book = after_sell terms book tokens_in in
+    let wei = wei_reserve terms book in
+    let tokens = token_reserve terms book in
+    let left = div_up (wei * tokens) (tokens + tokens_in) in
+    let positive : 0 < tokens + tokens_in = omega (some_sold) in
+    let covered : wei * tokens ≤ (tokens + tokens_in) * left =
+      div_up_covers (wei * tokens) (tokens + tokens_in) positive in
+    let grows : tokens ≤ tokens + tokens_in = omega in
+    let widened : wei * tokens ≤ wei * (tokens + tokens_in) = mul-le-mul_left wei grows in
+    let at_most : left ≤ wei = div_up_within (wei * tokens) (tokens + tokens_in) wei positive widened in
+    let wei_after : wei_reserve terms after_book ≡ left = omega (paid_from, at_most) in
+    let tokens_after : token_reserve terms after_book ≡ tokens + tokens_in =
+      omega (held, sold_within, terms.sound.1) in
+    let product_after : wei_reserve terms after_book * token_reserve terms after_book ≡ left * (tokens + tokens_in) =
+      ap (λ (reserve : ℕ). reserve * token_reserve terms after_book) wei_after
+      ∙ ap (λ (reserve : ℕ). left * reserve) tokens_after in
+    (omega (held, sold_within), omega (product, covered, product_after, mul_comm left (tokens + tokens_in)))
+
+abbrev book_of : Outcome → Book
+book_of outcome = outcome.book
+
+-- A buy that graduates closes the curve; one that does not leaves it kept.
+bought_balanced : (terms : Terms) (book : Book) (paid_wei : ℕ) (graduates : Bool)
+    → Kept terms (after_buy terms book paid_wei)
+    → Balanced terms (book_of
+        (cond graduates
+          (graduating terms (after_buy terms book paid_wei))
+          (trading (after_buy terms book paid_wei) [])))
+bought_balanced _ _ _ true _ = inl refl
+bought_balanced _ _ _ false kept = inr kept
+
+balanced_after : (terms : Terms) (book : Book) (call : Step) (outcome : Outcome)
+    → Balanced terms book → step terms book call ≡ Some outcome → Balanced terms outcome.book
+balanced_after terms book (buy _ paid_wei min_tokens) outcome balanced stepped =
+    let (accepted, is_outcome) =
+      accepted_as (buy_accepted terms book paid_wei min_tokens) (bought_outcome terms book paid_wei) outcome stepped in
+    let graduates = leb terms.threshold_wei (after_buy terms book paid_wei).raised_wei in
+    subst (λ (it : Outcome). Balanced terms (book_of it)) is_outcome
+      (bought_balanced terms book paid_wei graduates
+        (bought_kept terms book paid_wei min_tokens balanced accepted))
+balanced_after terms book (sell seller tokens_in min_wei) outcome balanced stepped =
+    let (accepted, is_outcome) =
+      accepted_as (sell_accepted terms book tokens_in min_wei) (sold_outcome terms book seller tokens_in) outcome
+        stepped in
+    subst (λ (it : Outcome). Balanced terms (book_of it)) is_outcome
+      (inr (sold_kept terms book tokens_in min_wei balanced accepted))
+balanced_after terms book claim_fees outcome balanced stepped =
+    let (_, is_outcome) = accepted_as (ltb 0 book.fees_owed_wei) (claimed_outcome terms book) outcome stepped in
+    subst (λ (it : Outcome). Balanced terms (book_of it)) is_outcome balanced
+
+balanced_when_reached : (terms : Terms) (book : Book) → Reachable terms book → Balanced terms book
+balanced_when_reached terms _ at_init = inr (opening_kept terms)
+balanced_when_reached terms _ (after before call outcome earlier stepped) =
+    balanced_after terms before call outcome (balanced_when_reached terms before earlier) stepped
+
+-- With the product kept, buying back every token sold pays at most what was raised.
+covers_buy_back : (terms : Terms) (book : Book) → Kept terms book
+    → gross_of terms book book.sold ≤ book.raised_wei
+covers_buy_back terms book (sold_within, product) =
+    let wei = wei_reserve terms book in
+    let tokens = token_reserve terms book in
+    let all_tokens = terms.virtual_tokens in
+    let whole : tokens + book.sold ≡ all_tokens = omega (sold_within, terms.sound.1) in
+    let repaid : gross_of terms book book.sold ≡ wei - div_up (wei * tokens) all_tokens =
+      ap (λ (count : ℕ). wei - div_up (wei * tokens) count) whole in
+    let positive : 0 < all_tokens = omega (terms.sound.1) in
+    let covered : wei * tokens ≤ all_tokens * div_up (wei * tokens) all_tokens =
+      div_up_covers (wei * tokens) all_tokens positive in
+    let scaled : all_tokens * terms.virtual_wei ≤ all_tokens * div_up (wei * tokens) all_tokens =
+      omega (product, covered, mul_comm terms.virtual_wei all_tokens) in
+    let enough : terms.virtual_wei ≤ div_up (wei * tokens) all_tokens = le_of_mul-le-mul_left scaled positive in
+    omega (repaid, enough)
+
+-- Promise, the curve is solvent: while it trades, the BNB it keeps for buy-backs is at least what buying back every
+-- token it has sold would pay, in one sale, before the fee.
+pub curve_is_solvent : solvent
+curve_is_solvent terms book reachable still_open =
+    elim (balanced_when_reached terms book reachable) [
+    | inl closed ↦ absurd (true≢false (sym closed ∙ still_open))
+    | inr kept ↦ covers_buy_back terms book kept
+    ]

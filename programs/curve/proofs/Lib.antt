@@ -11,3 +11,5 @@ pub ruleset default_tactic = (auto)
 pub mod Goals
 pub mod Outcomes
 pub mod Fees
+pub mod Rounding
+pub mod Solvency

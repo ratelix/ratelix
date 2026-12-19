@@ -1,0 +1,18 @@
+-- Copyright 2026 The Ratelix Authors
+-- SPDX-License-Identifier: Apache-2.0
+
+from Prim.Native.Nat use ℕ, ◌*◌, ◌+◌, ◌-◌, ◌/◌, ◌<◌, ◌≤◌
+from native.Nat use add-mul, div-add-mod, div-lt_iff_lt-mul, mod-lt
+from std.Path use ◌≡◌
+from Rattle.curve.specs.Model use div_up
+
+-- Division rounded up, times the divisor, is at least what was divided.
+pub div_up_covers : (a d : ℕ) → 0 < d → a ≤ d * div_up a d
+div_up_covers a d positive = omega (div-add-mod (a + (d - 1)) d, mod-lt (a + (d - 1)) positive)
+
+-- If what is divided is at most `bound` times the divisor, the division rounded up is at most `bound`.
+pub div_up_within : (a d bound : ℕ) → 0 < d → a ≤ bound * d → div_up a d ≤ bound
+div_up_within a d bound positive within =
+    let below : (a + (d - 1)) / d < bound + 1 =
+      (div-lt_iff_lt-mul {k = d} {x = a + (d - 1)} {y = bound + 1} positive).1 (omega (within, add-mul bound 1 d)) in
+    omega (below)

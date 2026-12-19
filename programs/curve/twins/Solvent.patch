@@ -1,0 +1,14 @@
+A buy rounds the token reserve it leaves down, so the buyer gets the rounding and the product of the reserves
+can fall. curve_is_solvent must fail in bought_kept, where div_up_covers no longer bounds what is left.
+
+--- a/programs/curve/specs/Model.antt
++++ b/programs/curve/specs/Model.antt
+@@ -20,7 +20,7 @@
+ 
+ -- Rounding the new token reserve up rounds the buyer's tokens down.
+ abbrev pub tokens_out_of : (wei tokens net_wei : ℕ) → ℕ
+-tokens_out_of wei tokens net_wei = tokens - div_up (wei * tokens) (wei + net_wei)
++tokens_out_of wei tokens net_wei = tokens - wei * tokens / (wei + net_wei)
+ 
+ -- Rounding the new BNB reserve up rounds the seller's BNB down.
+ abbrev pub wei_out_of : (wei tokens tokens_in : ℕ) → ℕ
