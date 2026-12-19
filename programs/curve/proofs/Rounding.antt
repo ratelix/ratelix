@@ -1,9 +1,12 @@
 -- Copyright 2026 The Ratelix Authors
 -- SPDX-License-Identifier: Apache-2.0
 
-from Prim.Native.Nat use ℕ, ◌*◌, ◌+◌, ◌-◌, ◌/◌, ◌<◌, ◌≤◌
-from native.Nat use add-mul, div-add-mod, div-lt_iff_lt-mul, mod-lt
-from std.Path use ◌≡◌
+from Prim.Native.Nat use ℕ, ◌%◌, ◌*◌, ◌+◌, ◌-◌, ◌/◌, ◌<◌, ◌≤◌
+from native.Bool use eqb, eqb-eq-false_iff, eqb-eq-true_iff
+from native.Nat use add-mul, div-add-mod, div-add-mod', div-eq_of_lt-le, div-lt_iff_lt-mul, mod-lt
+from std.Bool use Bool, cond, false, true
+from std.Logic use ◌≢◌
+from std.Path use refl, ◌≡◌
 from Rattle.curve.specs.Model use div_up
 
 -- Division rounded up, times the divisor, is at least what was divided.
@@ -16,3 +19,26 @@ div_up_within a d bound positive within =
     let below : (a + (d - 1)) / d < bound + 1 =
       (div-lt_iff_lt-mul {k = d} {x = a + (d - 1)} {y = bound + 1} positive).1 (omega (within, add-mul bound 1 d)) in
     omega (below)
+
+-- Rounded up, a quotient is the quotient rounded down, plus one exactly when something remains, as the quote code
+-- computes it.
+pub div_up_by_remainder : (a d : ℕ) → 0 < d → div_up a d ≡ a / d + cond (eqb (a % d) 0) 0 1
+div_up_by_remainder a d positive = by_test (eqb (a % d) 0) refl
+  where
+    by_test : (test : Bool) → eqb (a % d) 0 ≡ test → div_up a d ≡ a / d + cond test 0 1
+    by_test true exact =
+        let nothing_left : a % d ≡ 0 = (eqb-eq-true_iff (a % d) 0).0 exact in
+        let split = div-add-mod' a d in
+        let quotient : (a + (d - 1)) / d ≡ a / d =
+          div-eq_of_lt-le {k = a / d} d {m = a + (d - 1)} (omega (split, nothing_left))
+            (omega (split, nothing_left, add-mul (a / d) 1 d)) in
+        omega (quotient)
+    by_test false inexact =
+        let some_left : a % d ≢ 0 = (eqb-eq-false_iff (a % d) 0).0 inexact in
+        let split = div-add-mod' a d in
+        let below = mod-lt a positive in
+        let quotient : (a + (d - 1)) / d ≡ a / d + 1 =
+          div-eq_of_lt-le {k = a / d + 1} d {m = a + (d - 1)}
+            (omega (split, some_left, add-mul (a / d) 1 d))
+            (omega (split, below, add-mul (a / d + 1) 1 d, add-mul (a / d) 1 d)) in
+        omega (quotient)
