@@ -4,7 +4,7 @@ use runner::Word;
 
 pub fn quantity_word(text: &str) -> Result<Word, String> {
     let digits = text.strip_prefix("0x").ok_or_else(|| format!("{text:?} lacks 0x"))?;
-    let padded = if digits.len() % 2 == 0 { digits.to_owned() } else { format!("0{digits}") };
+    let padded = if digits.len().is_multiple_of(2) { digits.to_owned() } else { format!("0{digits}") };
     let bytes = bytes_of(&padded).ok_or_else(|| format!("{text:?} is not hex"))?;
     Word::from_low_bytes(&bytes).ok_or_else(|| format!("{text:?} is wider than a word"))
 }
@@ -27,7 +27,7 @@ pub fn unprefixed_bytes(text: &str) -> Result<Vec<u8>, String> {
 }
 
 fn bytes_of(digits: &str) -> Option<Vec<u8>> {
-    if digits.len() % 2 != 0 || !is_hex(digits) {
+    if !digits.len().is_multiple_of(2) || !is_hex(digits) {
         return None;
     }
     (0..digits.len())

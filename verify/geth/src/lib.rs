@@ -114,9 +114,13 @@ fn arguments(run: &Run, genesis: &Path, payload: &Path) -> Vec<OsString> {
     }
     match run.op {
         Message::Call => {
-            arguments.extend(["--receiver".into(), run.target.to_hex().into(), "--inputfile".into()]);
+            arguments.extend([
+                OsString::from("--receiver"),
+                OsString::from(run.target.to_hex()),
+                OsString::from("--inputfile"),
+            ]);
         }
-        Message::Create => arguments.extend(["--create".into(), "--codefile".into()]),
+        Message::Create => arguments.extend([OsString::from("--create"), OsString::from("--codefile")]),
     }
     arguments.push(payload.into());
     arguments

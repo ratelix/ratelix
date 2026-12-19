@@ -54,7 +54,7 @@ pub fn decode_hex(text: &str) -> Result<Vec<u8>, ValueError> {
     let digits = text
         .strip_prefix(HEX_PREFIX)
         .ok_or_else(|| ValueError::MissingPrefix(text.to_owned()))?;
-    if digits.len() % 2 != 0 {
+    if !digits.len().is_multiple_of(2) {
         return Err(ValueError::OddLength(text.to_owned()));
     }
     digits

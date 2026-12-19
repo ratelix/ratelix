@@ -101,10 +101,6 @@ impl FrameOp {
             Self::Create2 => "create2",
         }
     }
-
-    pub fn creates(self) -> bool {
-        matches!(self, Self::Create | Self::Create2)
-    }
 }
 
 #[derive(Clone, Debug, PartialEq, Eq)]

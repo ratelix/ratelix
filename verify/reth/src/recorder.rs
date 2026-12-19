@@ -13,7 +13,7 @@ use crate::convert::{amount, from_address, topic};
 #[derive(Debug, Default)]
 pub struct Recorder {
     events: Vec<Event>,
-    open: Vec<Frame>,
+    frames: Vec<Frame>,
     closed: Option<Closed>,
 }
 
@@ -41,15 +41,15 @@ pub struct Recording {
 
 impl Recorder {
     pub fn finish(self) -> Result<Recording, String> {
-        if !self.open.is_empty() {
-            return Err(format!("{} frames never closed", self.open.len()));
+        if !self.frames.is_empty() {
+            return Err(format!("{} frames never closed", self.frames.len()));
         }
         let closed = self.closed.ok_or("the run's frame never closed")?;
         Ok(Recording { events: self.events, closed })
     }
 
     fn depth(&self) -> usize {
-        self.open.len()
+        self.frames.len()
     }
 
     fn open(&mut self, gas_limit: u64, enter: impl FnOnce(usize) -> Enter) {
@@ -58,12 +58,12 @@ impl Recorder {
             self.events.push(Event::Enter(enter(depth)));
             self.events.len() - 1
         });
-        self.open.push(Frame { gas_limit, enter: index });
+        self.frames.push(Frame { gas_limit, enter: index });
     }
 
     fn close(&mut self, result: &InterpreterResult, created: Option<Address>) {
         let depth = self.depth();
-        let Some(frame) = self.open.pop() else {
+        let Some(frame) = self.frames.pop() else {
             return;
         };
         let ending = ending(result);
@@ -80,7 +80,7 @@ impl Recorder {
     }
 
     fn name_creation(&mut self, address: Address) {
-        let Some(index) = self.open.last().and_then(|frame| frame.enter) else {
+        let Some(index) = self.frames.last().and_then(|frame| frame.enter) else {
             return;
         };
         if let Some(Event::Enter(enter)) = self.events.get_mut(index) {
@@ -91,13 +91,13 @@ impl Recorder {
 
 impl<CTX: ContextTr> Inspector<CTX> for Recorder {
     fn call(&mut self, context: &mut CTX, inputs: &mut CallInputs) -> Option<CallOutcome> {
-        let input = inputs.input.bytes(context).to_vec();
+        let input = inputs.input.bytes(&*context).to_vec();
         self.open(inputs.gas_limit, |depth| Enter {
             depth,
             op: call_op(inputs.scheme),
             caller: from_address(storage_owner(inputs)),
             callee: from_address(inputs.bytecode_address),
-            wei: transferred(inputs.value),
+            wei: transferred(&inputs.value),
             input,
         });
         None
@@ -167,9 +167,9 @@ fn storage_owner(inputs: &CallInputs) -> revm::primitives::Address {
     }
 }
 
-fn transferred(value: CallValue) -> Amount {
+fn transferred(value: &CallValue) -> Amount {
     match value {
-        CallValue::Transfer(wei) => amount(wei),
+        CallValue::Transfer(wei) => amount(*wei),
         CallValue::Apparent(_) => Amount::ZERO,
     }
 }

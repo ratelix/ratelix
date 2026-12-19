@@ -132,10 +132,10 @@ fn members<'a>(
     expected: &[&'static str],
 ) -> Result<&'a Map<String, Value>, CaseError> {
     let object = value.as_object().ok_or(CaseError::NotObject(place))?;
-    if let Some(member) = object.keys().find(|key| !expected.contains(&key.as_str())) {
+    if let Some(member) = object.keys().find(|key| !expected.iter().any(|member| *member == key.as_str())) {
         return Err(CaseError::Unknown { place, member: member.clone() });
     }
-    if let Some(member) = expected.iter().find(|member| !object.contains_key(**member)) {
+    if let Some(member) = expected.iter().copied().find(|member| !object.contains_key(*member)) {
         return Err(CaseError::Missing { place, member });
     }
     Ok(object)

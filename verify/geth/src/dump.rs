@@ -1,5 +1,5 @@
 use runner::{Account, Address, Amount, State, Word};
-use serde_json::{Map, Value};
+use serde_json::Value;
 
 use crate::hex::{prefixed_bytes, unprefixed_bytes};
 
@@ -12,7 +12,9 @@ pub fn parse_dump(text: &str) -> Result<State, String> {
         .ok_or("the dump has no accounts")?;
     accounts
         .iter()
-        .map(|(key, account)| Ok((address(key)?, parse_account(account)?)))
+        .map(|(key, account)| -> Result<(Address, Account), String> {
+            Ok((address(key)?, parse_account(account)?))
+        })
         .collect()
 }
 

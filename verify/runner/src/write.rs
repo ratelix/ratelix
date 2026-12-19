@@ -26,7 +26,7 @@ pub fn write_trace(trace: &Trace, out: &mut String) {
 }
 
 fn write_run(run: &Run, out: &mut String) {
-    Line::new(out, "run")
+    Line::new("run")
         .text("version", VERSION)
         .text("fork", run.fork.name())
         .text("chain", &run.chain.to_string())
@@ -38,7 +38,7 @@ fn write_run(run: &Run, out: &mut String) {
         .text("wei", &run.wei.to_decimal())
         .text("input", &encode_hex(&run.input))
         .text("gas", &run.gas.to_string())
-        .close();
+        .close(out);
 }
 
 fn write_account(event: &str, address: Address, account: &Account, out: &mut String) {
@@ -47,13 +47,13 @@ fn write_account(event: &str, address: Address, account: &Account, out: &mut Str
         .iter()
         .map(|(key, word)| format!("{{\"key\":\"{}\",\"word\":\"{}\"}}", key.to_hex(), word.to_hex()))
         .collect();
-    Line::new(out, event)
+    Line::new(event)
         .text("address", &address.to_hex())
         .text("wei", &account.wei.to_decimal())
         .text("nonce", &account.nonce.to_string())
         .text("code", &encode_hex(&account.code))
         .list("slots", &slots)
-        .close();
+        .close(out);
 }
 
 fn write_event(event: &Event, out: &mut String) {
@@ -65,34 +65,34 @@ fn write_event(event: &Event, out: &mut String) {
 }
 
 fn write_enter(enter: &Enter, out: &mut String) {
-    Line::new(out, "enter")
+    Line::new("enter")
         .text("depth", &enter.depth.to_string())
         .text("op", enter.op.name())
         .text("caller", &enter.caller.to_hex())
         .text("callee", &enter.callee.to_hex())
         .text("wei", &enter.wei.to_decimal())
         .text("input", &encode_hex(&enter.input))
-        .close();
+        .close(out);
 }
 
 fn write_emit(emit: &Emit, out: &mut String) {
     let topics: Vec<String> = emit.topics.iter().map(|topic| format!("\"{}\"", topic.to_hex())).collect();
-    Line::new(out, "emit")
+    Line::new("emit")
         .text("depth", &emit.depth.to_string())
         .text("address", &emit.address.to_hex())
         .list("topics", &topics)
         .text("data", &encode_hex(&emit.data))
-        .close();
+        .close(out);
 }
 
 fn write_leave(leave: &Leave, out: &mut String) {
     let (outcome, output) = ending_parts(&leave.ending);
-    Line::new(out, "leave")
+    Line::new("leave")
         .text("depth", &leave.depth.to_string())
         .text("outcome", outcome)
         .text("output", &output)
         .text("gas", &leave.gas.to_string())
-        .close();
+        .close(out);
 }
 
 fn write_end(outcome: &Outcome, out: &mut String) {
@@ -101,14 +101,14 @@ fn write_end(outcome: &Outcome, out: &mut String) {
         Outcome::Reverted(output) => (REVERTED, encode_hex(output)),
         Outcome::Halted => (HALTED, encode_hex(&[])),
     };
-    Line::new(out, "end").text("outcome", name).text("output", &output).close();
+    Line::new("end").text("outcome", name).text("output", &output).close(out);
 }
 
 fn write_spent(gas: u64, refund: u64, out: &mut String) {
-    Line::new(out, "spent")
+    Line::new("spent")
         .text("gas", &gas.to_string())
         .text("refund", &refund.to_string())
-        .close();
+        .close(out);
 }
 
 fn ending_parts(ending: &Ending) -> (&'static str, String) {
@@ -120,17 +120,14 @@ fn ending_parts(ending: &Ending) -> (&'static str, String) {
 }
 
 /// One compact JSON object. Every value is a name, decimal or hex, so nothing needs escaping.
-struct Line<'a>(&'a mut String);
+struct Line(String);
 
-impl<'a> Line<'a> {
-    fn new(out: &'a mut String, event: &str) -> Self {
-        out.push_str("{\"event\":\"");
-        out.push_str(event);
-        out.push('"');
-        Self(out)
+impl Line {
+    fn new(event: &str) -> Self {
+        Self(format!("{{\"event\":\"{event}\""))
     }
 
-    fn text(self, name: &str, value: &str) -> Self {
+    fn text(mut self, name: &str, value: &str) -> Self {
         self.member(name);
         self.0.push('"');
         self.0.push_str(value);
@@ -138,7 +135,7 @@ impl<'a> Line<'a> {
         self
     }
 
-    fn list(self, name: &str, items: &[String]) -> Self {
+    fn list(mut self, name: &str, items: &[String]) -> Self {
         self.member(name);
         self.0.push('[');
         self.0.push_str(&items.join(","));
@@ -152,8 +149,9 @@ impl<'a> Line<'a> {
         self.0.push_str("\":");
     }
 
-    fn close(self) {
-        self.0.push_str("}\n");
+    fn close(self, out: &mut String) {
+        out.push_str(&self.0);
+        out.push_str("}\n");
     }
 }
 
