@@ -29,6 +29,17 @@ pub enum RequestError {
     Malformed,
 }
 
+impl RequestError {
+    /// The answer to a request that could not be read, if anyone is left to read it.
+    pub fn response(&self) -> Option<Response> {
+        match self {
+            RequestError::Gone => None,
+            RequestError::TooLarge => Some(Response::error(Status::TooLarge, "request head too large")),
+            RequestError::Malformed => Some(Response::error(Status::BadRequest, "malformed request")),
+        }
+    }
+}
+
 #[derive(Clone, Copy)]
 pub enum Status {
     Ok,
@@ -136,15 +147,4 @@ pub fn write_response(stream: &mut TcpStream, response: &Response) -> std::io::R
     stream.write_all(head.as_bytes())?;
     stream.write_all(&response.body)?;
     stream.flush()
-}
-
-impl RequestError {
-    /// The answer to a request that could not be read, if anyone is left to read it.
-    pub fn response(&self) -> Option<Response> {
-        match self {
-            RequestError::Gone => None,
-            RequestError::TooLarge => Some(Response::error(Status::TooLarge, "request head too large")),
-            RequestError::Malformed => Some(Response::error(Status::BadRequest, "malformed request")),
-        }
-    }
 }
