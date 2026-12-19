@@ -26,9 +26,10 @@ reads 0. The block gas limit is the run's `gas`. Every BSC fork up to and includ
 after it.
 
 **Runs that are refused.** BSC Geth requires Hooke to begin strictly after Jenner, so a `hooke` run whose `time` is 0
-is refused. A run is also refused if the sender has code, if `gas` exceeds 16,777,216, or if the init code is longer
-than 49,152 bytes, since no real transaction could carry any of those. A runner that cannot start a run at all, for
-example because it does not know the fork, writes no trace, explains why, and exits with a nonzero status.
+is refused. A run is also refused if the sender has code or less wei than it sends, if `gas` exceeds 16,777,216, or
+if the init code is longer than 49,152 bytes, since no real transaction could carry any of those. A runner that cannot
+start a run at all, for example because it does not know the fork, writes no trace, explains why, and exits with a
+nonzero status.
 
 **Which judge wrote it** is kept in a separate record next to each stored trace, never in the trace: the judge's
 name, version and source commit. If a stored trace changes after one of the judges is upgraded, that record shows the

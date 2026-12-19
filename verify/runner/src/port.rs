@@ -38,6 +38,7 @@ pub struct Execution {
 pub enum Refusal {
     SenderMissing,
     SenderHasCode,
+    SenderCannotPay,
     HookeAtTimeZero,
     GasAboveCap(u64),
     InitCodeTooLong(usize),
@@ -48,6 +49,7 @@ impl fmt::Display for Refusal {
         match self {
             Self::SenderMissing => write!(f, "the pre-state lacks the sender"),
             Self::SenderHasCode => write!(f, "the sender has code"),
+            Self::SenderCannotPay => write!(f, "the sender's balance is below the wei it sends"),
             Self::HookeAtTimeZero => write!(f, "hooke needs a time after jenner's, so above 0"),
             Self::GasAboveCap(gas) => write!(f, "gas {gas} exceeds {TRANSACTION_GAS_CAP}"),
             Self::InitCodeTooLong(length) => {
@@ -110,6 +112,9 @@ pub fn refuse_impossible(run: &Run, pre: &State) -> Result<(), Refusal> {
     let sender = pre.get(&run.sender).ok_or(Refusal::SenderMissing)?;
     if !sender.code.is_empty() {
         return Err(Refusal::SenderHasCode);
+    }
+    if sender.wei < run.wei {
+        return Err(Refusal::SenderCannotPay);
     }
     if run.fork == Fork::Hooke && run.time == 0 {
         return Err(Refusal::HookeAtTimeZero);
@@ -196,6 +201,9 @@ mod tests {
         heavy.gas = TRANSACTION_GAS_CAP + 1;
         assert_eq!(refuse_impossible(&heavy, &pre), Err(Refusal::GasAboveCap(heavy.gas)));
         assert_eq!(refuse_impossible(&run(Message::Call), &State::new()), Err(Refusal::SenderMissing));
+        let mut rich = run(Message::Call);
+        rich.wei = Amount::from(2);
+        assert_eq!(refuse_impossible(&rich, &pre), Err(Refusal::SenderCannotPay));
         let mut long = run(Message::Create);
         long.input = vec![0; INIT_CODE_LIMIT + 1];
         assert_eq!(refuse_impossible(&long, &pre), Err(Refusal::InitCodeTooLong(INIT_CODE_LIMIT + 1)));
