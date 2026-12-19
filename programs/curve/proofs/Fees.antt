@@ -1,0 +1,67 @@
+-- Copyright 2026 The Ratelix Authors
+-- SPDX-License-Identifier: Apache-2.0
+
+from Prim.Native.Nat use ℕ, ◌+◌
+from RattleGenerated.Prelude use Some
+from native.Bool use leb, ltb
+from std.Bool use Bool, cond, false, true
+from std.List use List, [], ◌∷◌
+from std.Logic use inl, inr, ◌≢◌, ◌⊎◌
+from std.Path use ap, refl, sym, ◌∙◌, ◌≡◌
+from Rattle.curve.specs.Model use
+    Book, Outcome, Step, Terms, after_buy, buy, buy_accepted, charged_on, claim_fees, fee_of, graduating, sell,
+    sell_accepted, step, trading
+from Rattle.curve.crate.proofs.Outcomes use accepted_as, bought_outcome, claimed_outcome, sold_outcome
+from Rattle.curve.crate.proofs.Goals use fee-exact
+
+-- What FeeExact asks of one accepted call.
+abbrev FeeCase : Terms → Book → Step → Outcome → Type 0
+FeeCase terms book call outcome =
+    ((call ≡ claim_fees) × (outcome.book.fees_owed_wei ≡ 0)
+      × (outcome.payments ≡ [ record { to = terms.fee_to; wei = book.fees_owed_wei } ]))
+    ⊎ ((call ≢ claim_fees)
+      × (outcome.book.fees_owed_wei ≡ book.fees_owed_wei + fee_of (charged_on terms book call)))
+
+abbrev fees_of : Outcome → ℕ
+fees_of outcome = outcome.book.fees_owed_wei
+
+-- Graduating or not, a buy adds its fee to what is owed.
+buy_fees : (terms : Terms) (book : Book) (paid_wei : ℕ) (graduates : Bool)
+    → fees_of
+        (cond graduates (graduating terms (after_buy terms book paid_wei)) (trading (after_buy terms book paid_wei) []))
+      ≡ book.fees_owed_wei + fee_of paid_wei
+buy_fees _ _ _ true = refl
+buy_fees _ _ _ false = refl
+
+fee_of_buy : (terms : Terms) (book : Book) (buyer paid_wei min_tokens : ℕ) (outcome : Outcome)
+    → step terms book (buy buyer paid_wei min_tokens) ≡ Some outcome
+    → FeeCase terms book (buy buyer paid_wei min_tokens) outcome
+fee_of_buy terms book buyer paid_wei min_tokens outcome stepped =
+    let (_, is_outcome) =
+      accepted_as (buy_accepted terms book paid_wei min_tokens) (bought_outcome terms book paid_wei) outcome stepped in
+    let graduates = leb terms.threshold_wei (after_buy terms book paid_wei).raised_wei in
+    inr ((λ same. cc only same), sym (ap fees_of is_outcome) ∙ buy_fees terms book paid_wei graduates)
+
+fee_of_sell : (terms : Terms) (book : Book) (seller tokens min_wei : ℕ) (outcome : Outcome)
+    → step terms book (sell seller tokens min_wei) ≡ Some outcome
+    → FeeCase terms book (sell seller tokens min_wei) outcome
+fee_of_sell terms book seller tokens min_wei outcome stepped =
+    let (_, is_outcome) =
+      accepted_as (sell_accepted terms book tokens min_wei) (sold_outcome terms book seller tokens) outcome stepped in
+    inr ((λ same. cc only same), sym (ap fees_of is_outcome))
+
+fee_of_claim : (terms : Terms) (book : Book) (outcome : Outcome)
+    → step terms book claim_fees ≡ Some outcome → FeeCase terms book claim_fees outcome
+fee_of_claim terms book outcome stepped =
+    let (_, is_outcome) =
+      accepted_as (ltb 0 book.fees_owed_wei) (claimed_outcome terms book) outcome stepped in
+    inl (refl, sym (ap fees_of is_outcome), sym (ap (λ (it : Outcome). it.payments) is_outcome))
+
+-- Promise, the fee is exactly 1%, forever: each buy and each sale adds exactly 1% of the BNB it trades, rounded
+-- down, to what the fee address is owed, and a claim pays exactly what is owed, to the fee address only.
+pub fee_exact : fee-exact
+fee_exact terms book _ (buy buyer paid_wei min_tokens) outcome stepped =
+    fee_of_buy terms book buyer paid_wei min_tokens outcome stepped
+fee_exact terms book _ (sell seller tokens min_wei) outcome stepped =
+    fee_of_sell terms book seller tokens min_wei outcome stepped
+fee_exact terms book _ claim_fees outcome stepped = fee_of_claim terms book outcome stepped

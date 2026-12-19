@@ -1,0 +1,31 @@
+-- Copyright 2026 The Ratelix Authors
+-- SPDX-License-Identifier: Apache-2.0
+
+from Prim.Native.Nat use ℕ
+from RattleGenerated.Prelude use None, Some
+from native.Bool use leb
+from std.Bool use Bool, cond, false, true
+from std.List use List, [], ◌∷◌
+from std.Path use refl, ◌≡◌
+from Rattle.curve.specs.Model use Book, Outcome, Terms, after_buy, after_sell, graduating, seller_gets, trading
+
+-- What an accepted buy, sale or claim gives.
+abbrev pub bought_outcome : Terms → Book → (paid_wei : ℕ) → Outcome
+bought_outcome terms book paid_wei =
+    cond (leb terms.threshold_wei (after_buy terms book paid_wei).raised_wei)
+        (graduating terms (after_buy terms book paid_wei))
+        (trading (after_buy terms book paid_wei) [])
+
+abbrev pub sold_outcome : Terms → Book → (seller tokens : ℕ) → Outcome
+sold_outcome terms book seller tokens =
+    trading (after_sell terms book tokens) [ record { to = seller; wei = seller_gets terms book tokens } ]
+
+abbrev pub claimed_outcome : Terms → Book → Outcome
+claimed_outcome terms book =
+    trading (record book { fees_owed_wei = 0 }) [ record { to = terms.fee_to; wei = book.fees_owed_wei } ]
+
+-- A call that gave an outcome passed its test, and gave the outcome of its accepted branch.
+pub accepted_as : (test : Bool) (made outcome : Outcome) → cond test (Some made) None ≡ Some outcome
+    → (test ≡ true) × (made ≡ outcome)
+accepted_as true _ _ same = (refl, cc only same)
+accepted_as false _ _ same = absurd (cc only same)

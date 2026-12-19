@@ -1,0 +1,14 @@
+A sale charges its fee on what the seller gets rather than on the BNB it trades.
+fee_exact must fail in fee_of_sell: the fee owed no longer grows by fee_of of the gross.
+
+--- a/programs/curve/specs/Model.antt
++++ b/programs/curve/specs/Model.antt
+@@ -116,7 +116,7 @@
+ after_sell terms book tokens = record book {
+   raised_wei = book.raised_wei - gross_of terms book tokens;
+   sold = book.sold - tokens;
+-  fees_owed_wei = book.fees_owed_wei + fee_of (gross_of terms book tokens);
++  fees_owed_wei = book.fees_owed_wei + fee_of (seller_gets terms book tokens);
+ }
+ 
+ abbrev pub sell_accepted : Terms → Book → (tokens min_wei : ℕ) → Bool
