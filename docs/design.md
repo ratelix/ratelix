@@ -62,7 +62,8 @@ browser.
 **Checking, building and the rest**
 
 - `verify/` (Rust): the judges, BSC Geth's EVM and reth-bsc's, both reached through one `Runner` interface.
-- `toolchain/`: the pinned Rattle, its patches, the container and the build (decision 005, not yet written).
+- `toolchain/`: the pinned Rattle, its patches, the container and the build
+  ([decision 005](decisions/005-rattle-toolchain-and-patched-copy.md)).
 - `tools/` (Rust): this repository's own checks ([decision 002](decisions/002-checks-arrive-with-their-subjects.md)).
 - `docs/`: this page, [terms](terms.md), [commands](commands.md), [rules](rules.md), [decisions/](decisions/README.md),
   [studies/](studies/evm-backend-cost.md), the [trace format](trace-format.md), [BSC's EVM](bsc-evm.md) and

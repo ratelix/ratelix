@@ -10,4 +10,4 @@ reused.
 | [002](002-checks-arrive-with-their-subjects.md) | When and how the repository's own checks get written | Proposed |
 | [003](003-first-backend-below-rattle-words.md) | How the first backend turns Rattle's words into EVM bytecode | Proposed |
 | [004](004-two-bsc-evms-as-judges.md) | Which EVMs in `verify/` run built contracts, and what they compare | Proposed |
-| 005 | The toolchain: pinning, patching and building Rattle | Number given, file not written |
+| [005](005-rattle-toolchain-and-patched-copy.md) | The toolchain: pinning, patching and building Rattle, and where shell scripts may live | Proposed |
