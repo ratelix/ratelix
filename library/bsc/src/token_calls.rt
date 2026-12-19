@@ -29,6 +29,8 @@ pub fn transfer(token: Address, to: Address, amount: u128) -> Result<(), TokenCa
                 ∪ call_named "returndatacopy" ∪ call_named "exit")
             this-clauses run
     }
+    always io { specs.Own (specs.CallingWith token (specs.abi.word_of 0) io.old) io.log }
+    ensures io { specs.CalledWith token (specs.abi.word_of 0) io.old io.new }
 {
     let mut input = Writer::new(2);
     input.address(to);
@@ -47,6 +49,8 @@ pub fn transfer_from(token: Address, from: Address, to: Address, amount: u128) -
                 ∪ call_named "returndatacopy" ∪ call_named "exit")
             this-clauses run
     }
+    always io { specs.Own (specs.CallingWith token (specs.abi.word_of 0) io.old) io.log }
+    ensures io { specs.CalledWith token (specs.abi.word_of 0) io.old io.new }
 {
     let mut input = Writer::new(3);
     input.address(from);
@@ -66,6 +70,8 @@ pub fn balance_of(token: Address, who: Address) -> Result<U256, TokenCallError>
                 ∪ call_named "returndatacopy" ∪ call_named "exit")
             this-clauses run
     }
+    always io { specs.Own (specs.StaticCallingWith token io.old) io.log }
+    ensures io { specs.StaticCalledWith token io.old io.new }
 {
     let mut input = Writer::new(1);
     input.address(who);

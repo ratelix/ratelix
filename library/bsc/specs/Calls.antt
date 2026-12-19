@@ -196,6 +196,22 @@ CalledHeld asked before after result =
     × (data : List ℕ) × ReadsBack (before ++ [ held, made, released ]) after data
     × (result ≡ cond succeeded (Ok data) (Err data))
 
+-- As `CallingHeld` and `CalledHeld`, for a call whose input the library built: only where it goes and the value it
+-- carries are named.
+abbrev pub CallingWith : (to value : List ℕ) (before now : List Exchange) → Type 0
+CallingWith to value before now = (input : List ℕ) × CallingHeld (call_request to value input) before now
+
+abbrev pub CalledWith : (to value : List ℕ) (before after : List Exchange) → Type 0
+CalledWith to value before after =
+    (input : List ℕ) × (answer : Result (List ℕ) (List ℕ)) × CalledHeld (call_request to value input) before after answer
+
+abbrev pub StaticCallingWith : (to : List ℕ) (before now : List Exchange) → Type 0
+StaticCallingWith to before now = (input : List ℕ) × CallingHeld (static_call_request to input) before now
+
+abbrev pub StaticCalledWith : (to : List ℕ) (before after : List Exchange) → Type 0
+StaticCalledWith to before after =
+    (input : List ℕ) × (answer : Result (List ℕ) (List ℕ)) × CalledHeld (static_call_request to input) before after answer
+
 -- A contract was deployed by CREATE2 with the lock held: `result` holds its address, or what its constructor
 -- reverted with.
 abbrev pub Created : (value salt code : List ℕ) → Result (List ℕ) (List ℕ) → Type 0

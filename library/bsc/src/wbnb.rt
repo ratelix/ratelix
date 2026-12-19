@@ -32,6 +32,8 @@ pub fn deposit(wbnb: Address, wei: u128) -> Result<(), Vec<u8>>
                 ∪ call_named "returndatacopy" ∪ call_named "exit")
             this-clauses run
     }
+    always io { specs.Own (specs.CallingWith wbnb (specs.abi.word_of wei) io.old) io.log }
+    ensures io { specs.CalledWith wbnb (specs.abi.word_of wei) io.old io.new }
 {
     call(wbnb, wei, &Writer::new(0).finish_call(DEPOSIT))?;
     Ok(())

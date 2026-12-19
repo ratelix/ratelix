@@ -136,6 +136,8 @@ pub fn get_pair(deployment: &Deployment, a: Address, b: Address) -> Result<Addre
                 ∪ call_named "returndatacopy" ∪ call_named "exit")
             this-clauses run
     }
+    always io { specs.Own (specs.StaticCallingWith deployment.now.factory io.old) io.log }
+    ensures io { specs.StaticCalledWith deployment.now.factory io.old io.new }
 {
     let answer = static_call(deployment.factory, &two_addresses(GET_PAIR, a, b))?;
     Ok(Reader::of_data(&answer).address(0)?)
@@ -152,6 +154,8 @@ pub fn create_pair(deployment: &Deployment, a: Address, b: Address) -> Result<Ad
                 ∪ call_named "returndatacopy" ∪ call_named "exit")
             this-clauses run
     }
+    always io { specs.Own (specs.CallingWith deployment.now.factory (specs.abi.word_of 0) io.old) io.log }
+    ensures io { specs.CalledWith deployment.now.factory (specs.abi.word_of 0) io.old io.new }
 {
     let answer = call(deployment.factory, NO_VALUE, &two_addresses(CREATE_PAIR, a, b))?;
     Ok(Reader::of_data(&answer).address(0)?)
@@ -168,6 +172,8 @@ pub fn mint(pair: Address, to: Address) -> Result<U256, PancakeError>
                 ∪ call_named "returndatacopy" ∪ call_named "exit")
             this-clauses run
     }
+    always io { specs.Own (specs.CallingWith pair (specs.abi.word_of 0) io.old) io.log }
+    ensures io { specs.CalledWith pair (specs.abi.word_of 0) io.old io.new }
 {
     let mut input = Writer::new(1);
     input.address(to);
