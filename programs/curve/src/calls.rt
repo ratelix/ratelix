@@ -3,11 +3,11 @@
 
 //! The curve's calls to other contracts. Each may fail, and may call back first; the lock refuses that.
 
-use abi::selectors::{BALANCE_OF, OPEN_POOL, TRANSFER, TRANSFER_FROM};
-use abi::{DecodeError, Reader, Writer};
-use alloc::vec::Vec;
+use abi::Writer;
+use abi::selectors::OPEN_POOL;
 use bsc::Address;
-use bsc::call::{NO_VALUE, call, static_call};
+use bsc::call::{NO_VALUE, call};
+use bsc::token_calls;
 
 use crate::refusal::Refusal;
 
@@ -16,45 +16,11 @@ pub fn send_wei(to: Address, wei: u128) -> Result<(), Refusal> {
     Ok(())
 }
 
-pub fn transfer(token: Address, to: Address, amount: u128) -> Result<(), Refusal> {
-    let mut input = Writer::new(2);
-    input.address(to);
-    input.amount(amount);
-    expect_true(call(token, NO_VALUE, &input.finish_call(TRANSFER)))
-}
-
-pub fn transfer_from(token: Address, from: Address, to: Address, amount: u128) -> Result<(), Refusal> {
-    let mut input = Writer::new(3);
-    input.address(from);
-    input.address(to);
-    input.amount(amount);
-    expect_true(call(token, NO_VALUE, &input.finish_call(TRANSFER_FROM)))
-}
-
 pub fn balance_of(token: Address, who: Address) -> Result<u128, Refusal> {
-    let mut input = Writer::new(1);
-    input.address(who);
-    let output = static_call(token, &input.finish_call(BALANCE_OF)).map_err(|_| Refusal::CallFailed)?;
-    match Reader::of_data(&output).amount(0) {
-        Ok(balance) => Ok(balance),
-        Err(DecodeError::TooLarge) => Err(Refusal::Overflow),
-        Err(_) => Err(Refusal::CallFailed),
-    }
+    token_calls::balance_of(token, who)?.to_u128().ok_or(Refusal::Overflow)
 }
 
 pub fn open_pool(token: Address) -> Result<(), Refusal> {
     call(token, NO_VALUE, &Writer::new(0).finish_call(OPEN_POOL)).map_err(|_| Refusal::CallFailed)?;
     Ok(())
-}
-
-/// Some BEP-20 tokens return nothing from a successful change.
-fn expect_true(answer: Result<Vec<u8>, Vec<u8>>) -> Result<(), Refusal> {
-    let output = answer.map_err(|_| Refusal::CallFailed)?;
-    if output.is_empty() {
-        return Ok(());
-    }
-    match Reader::of_data(&output).boolean(0) {
-        Ok(true) => Ok(()),
-        _ => Err(Refusal::CallFailed),
-    }
 }

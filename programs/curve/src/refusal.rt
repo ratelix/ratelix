@@ -4,6 +4,7 @@
 use abi::selectors::{BAD_INPUT, OVERFLOW, UNKNOWN_SELECTOR};
 use abi::{DecodeError, Selector};
 use alloc::vec::Vec;
+use bsc::token_calls::TokenCallError;
 
 /// `ValueNotAccepted()`
 const VALUE_NOT_ACCEPTED: Selector = [0x0d, 0x7b, 0x65, 0xad];
@@ -68,5 +69,11 @@ impl Refusal {
             Refusal::Overflow => OVERFLOW,
         };
         selector.to_vec()
+    }
+}
+
+impl From<TokenCallError> for Refusal {
+    fn from(_problem: TokenCallError) -> Refusal {
+        Refusal::CallFailed
     }
 }

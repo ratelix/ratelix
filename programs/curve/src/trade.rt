@@ -5,7 +5,7 @@
 
 use abi::Writer;
 use alloc::vec::Vec;
-use bsc::{Address, U256, Word, env, event};
+use bsc::{Address, U256, Word, env, event, token_calls};
 
 use crate::book::{self, Book, Terms};
 use crate::calls;
@@ -36,7 +36,7 @@ pub fn buy(terms: &Terms, buyer: &Address, paid_wei: u128, min_tokens: u128) -> 
     let graduates = graduation::is_due(terms, &trade.after);
     let stored = if graduates { graduation::closed(&trade.after) } else { trade.after };
     stored.store();
-    calls::transfer(terms.token, *buyer, trade.tokens)?;
+    token_calls::transfer(terms.token, *buyer, trade.tokens)?;
     emit_trade(BOUGHT, *buyer, [paid_wei, trade.tokens, trade.fee_wei]);
     if graduates {
         graduation::graduate(terms, trade.after.raised_wei)?;
@@ -50,7 +50,7 @@ pub fn sell(terms: &Terms, seller: &Address, tokens: u128, min_wei: u128) -> Res
 {
     let trade = book::quote_sell(terms, &Book::load(), tokens, min_wei)?;
     trade.after.store();
-    calls::transfer_from(terms.token, *seller, env::this(), tokens)?;
+    token_calls::transfer_from(terms.token, *seller, env::this(), tokens)?;
     calls::send_wei(*seller, trade.trader_wei)?;
     emit_trade(SOLD, *seller, [tokens, trade.trader_wei, trade.fee_wei]);
     Ok(amount(trade.trader_wei))

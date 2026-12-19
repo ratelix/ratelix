@@ -4,7 +4,7 @@
 //! Graduation: the curve's tokens and BNB go to the PancakeSwap V2 pair, and the LP tokens to the dead address.
 
 use abi::Writer;
-use bsc::{Address, Word, env, event, pancake, wbnb};
+use bsc::{Address, Word, env, event, pancake, token_calls, wbnb};
 
 use crate::book::{Book, Terms};
 use crate::calls;
@@ -43,10 +43,10 @@ pub fn graduate(terms: &Terms, wei: u128) -> Result<(), Refusal>
     let pair = find_pair(terms)?;
     calls::open_pool(terms.token)?;
     let tokens = calls::balance_of(terms.token, env::this())?;
-    calls::transfer(terms.token, pair, tokens)?;
+    token_calls::transfer(terms.token, pair, tokens)?;
     // A V2 pair's reserves are BEP-20 balances, so BNB enters as WBNB.
     wbnb::deposit(terms.wbnb, wei).map_err(|_| Refusal::CallFailed)?;
-    calls::transfer(terms.wbnb, pair, wei)?;
+    token_calls::transfer(terms.wbnb, pair, wei)?;
     let liquidity = pancake::mint(pair, DEAD).map_err(|_| Refusal::CallFailed)?;
     let mut data = Writer::new(4);
     data.address(pair);

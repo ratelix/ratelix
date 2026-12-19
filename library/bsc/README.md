@@ -13,6 +13,7 @@ taken for success: the wrapper reverts, and `call` and `static_call` count it as
 | `event` | `emit`, and BEP-20's `Transfer` and `Approval` |
 | `call` | `call` and `static_call`, which give the callee's return or revert data; `create2`, which deploys a contract, and the address it will have; `constructor_arguments`, a constructor's input or else its deployer's answer |
 | `bep20` | A fixed-supply token core: no mint after `init`, no owner, no pause, no blacklist |
+| `token_calls` | `transfer`, `transfer_from` and `balance_of` on a BEP-20 at another address, accepting tokens that return nothing |
 | `pancake` | PancakeSwap V2's factory and pair calls, and a pair's address by CREATE2 |
 | `wbnb` | WBNB's `deposit` and `withdraw`, and its address on mainnet and Chapel |
 

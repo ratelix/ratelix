@@ -1,0 +1,88 @@
+// SPDX-License-Identifier: Apache-2.0
+
+//! Calls to a BEP-20 token at another address.
+
+use abi::selectors::{BALANCE_OF, TRANSFER, TRANSFER_FROM};
+use abi::{Address, DecodeError, Reader, U256, Writer};
+use alloc::vec::Vec;
+use crate::call::{NO_VALUE, call, static_call};
+
+/// Why a call to a token did not do what was asked.
+#[derive(Drop)]
+pub enum TokenCallError {
+    /// The call reverted with this data.
+    Reverted(Vec<u8>),
+    /// A change returned something other than `true`.
+    Refused,
+    /// What it returned was not what its ABI says.
+    Malformed(DecodeError),
+}
+
+/// Has `token` move `amount` of this contract's tokens to `to`.
+#[partial]
+#[unconfined]
+pub fn transfer(token: Address, to: Address, amount: u128) -> Result<(), TokenCallError>
+    panics_only_if { ⊥ }
+    spec {
+        λ run. limited_to
+            (λ _ _ _ _. call_named "tstore" ∪ call_named "call" ∪ call_named "returndatasize"
+                ∪ call_named "returndatacopy" ∪ call_named "exit")
+            this-clauses run
+    }
+{
+    let mut input = Writer::new(2);
+    input.address(to);
+    input.amount(amount);
+    expect_true(call(token, NO_VALUE, &input.finish_call(TRANSFER)))
+}
+
+/// Has `token` move `amount` from `from` to `to`, spending this contract's allowance.
+#[partial]
+#[unconfined]
+pub fn transfer_from(token: Address, from: Address, to: Address, amount: u128) -> Result<(), TokenCallError>
+    panics_only_if { ⊥ }
+    spec {
+        λ run. limited_to
+            (λ _ _ _ _ _. call_named "tstore" ∪ call_named "call" ∪ call_named "returndatasize"
+                ∪ call_named "returndatacopy" ∪ call_named "exit")
+            this-clauses run
+    }
+{
+    let mut input = Writer::new(3);
+    input.address(from);
+    input.address(to);
+    input.amount(amount);
+    expect_true(call(token, NO_VALUE, &input.finish_call(TRANSFER_FROM)))
+}
+
+/// The tokens `who` holds at `token`.
+#[partial]
+#[unconfined]
+pub fn balance_of(token: Address, who: Address) -> Result<U256, TokenCallError>
+    panics_only_if { ⊥ }
+    spec {
+        λ run. limited_to
+            (λ _ _ _. call_named "tstore" ∪ call_named "staticcall" ∪ call_named "returndatasize"
+                ∪ call_named "returndatacopy" ∪ call_named "exit")
+            this-clauses run
+    }
+{
+    let mut input = Writer::new(1);
+    input.address(who);
+    let output = static_call(token, &input.finish_call(BALANCE_OF)).map_err(TokenCallError::Reverted)?;
+    Reader::of_data(&output).uint256(0).map_err(TokenCallError::Malformed)
+}
+
+/// Some BEP-20 tokens return nothing from a successful change.
+#[total]
+fn expect_true(answer: Result<Vec<u8>, Vec<u8>>) -> Result<(), TokenCallError> {
+    let output = answer.map_err(TokenCallError::Reverted)?;
+    if output.is_empty() {
+        return Ok(());
+    }
+    match Reader::of_data(&output).boolean(0) {
+        Ok(true) => Ok(()),
+        Ok(false) => Err(TokenCallError::Refused),
+        Err(problem) => Err(TokenCallError::Malformed(problem)),
+    }
+}
