@@ -2,10 +2,11 @@
 
 //! The re-entry lock, kept in transient storage so that the chain clears it when the transaction ends.
 
-use abi::word_of_bool;
+use abi::{Word, word_of_bool};
 use alloc::vec::Vec;
+use core::marker::{Model, PhantomData};
 use crate::raw;
-use crate::storage::slot_key;
+use crate::storage::{StorageValue, slot_key};
 
 /// Held by `call::call`, `call::static_call` and `call::create2` for the whole of every outgoing call and creation. An
 /// entry checks it first, so a callee that calls back into this contract is refused.
@@ -63,5 +64,51 @@ impl Reentered {
     /// The revert data for this refusal.
     pub fn revert_data(self) -> Vec<u8> {
         abi::error_message(b"re-entered")
+    }
+}
+
+/// One value in transient storage at a fixed slot, which the chain clears when the transaction ends. Slot 0 is the
+/// lock's. A clause sees the slot's key.
+#[derive(Clone, Copy)]
+pub struct TransientSlot<T: StorageValue> {
+    key: Word,
+    kind: PhantomData<T>,
+}
+
+impl<T: StorageValue> Model for TransientSlot<T> {
+    ghost Value = { List ℕ };
+    ghost TransientSlot = { λ key _. key };
+}
+
+impl<T: StorageValue> TransientSlot<T> {
+    /// The transient slot numbered `number`.
+    #[total]
+    pub fn at(number: u64) -> TransientSlot<T>
+        requires { 0 < number }
+        ensures { result ≡ specs.abi.word_of number }
+    {
+        TransientSlot { key: slot_key(number), kind: PhantomData }
+    }
+
+    /// Its value; the type's zero if it was not set in this transaction.
+    #[partial]
+    #[unconfined]
+    pub fn get(&self) -> T
+        ensures { specs.Recalled self.now T-StorageValue.decode result }
+        panics_only_if { ⊥ }
+        spec { λ run. limited_to (λ _ _. call_named "tload" ∪ call_named "exit") this-clauses run }
+    {
+        T::from_word(raw::tload(&self.key))
+    }
+
+    /// Sets its value until the transaction ends.
+    #[partial]
+    #[unconfined]
+    pub fn set(&self, value: T)
+        ensures { specs.Kept self.now (T-StorageValue.encode value) }
+        panics_only_if { ⊥ }
+        spec { λ run. limited_to (λ _ _ _. call_named "tstore" ∪ call_named "exit") this-clauses run }
+    {
+        raw::tstore(&self.key, &value.to_word());
     }
 }

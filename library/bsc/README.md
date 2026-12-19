@@ -9,7 +9,7 @@ taken for success: the wrapper reverts, and `call` and `static_call` count it as
 | `env` | The caller, this contract's address, the call's value, balances, the block's time, number and chain ID |
 | `u256` | 256-bit arithmetic through the EVM's own instructions, each saying when it would overflow |
 | `storage` | `Slot`, `Map` and `PairMap`, laid out as Solidity lays out storage, and `StorageValue` |
-| `transient` | `Lock`, held for every outgoing call, so a callback into a state-changing entry is refused |
+| `transient` | `Lock`, held for every outgoing call, so a callback into an entry is refused; `TransientSlot`, a value kept until the transaction ends |
 | `event` | `emit`, and BEP-20's `Transfer` and `Approval` |
 | `call` | `call` and `static_call`, which give the callee's return or revert data; `create2`, which deploys a contract, and the address it will have |
 | `bep20` | A fixed-supply token core: no mint after `init`, no owner, no pause, no blacklist |

@@ -55,6 +55,13 @@ Loaded key decode value = (stored : List ℕ) × Answered (request "sload" [] [ 
 abbrev pub Stored : (key word : List ℕ) → Type 0
 Stored key word = Answered (request "sstore" [] [ key, word ]) []
 
+-- As `Loaded` and `Stored`, for transient storage.
+abbrev pub Recalled : {A : Type 0} → (key : List ℕ) → (decode : List ℕ → A) → A → Type 0
+Recalled key decode value = (kept : List ℕ) × Answered (request "tload" [] [ key ]) [ kept ] × (value ≡ decode kept)
+
+abbrev pub Kept : (key word : List ℕ) → Type 0
+Kept key word = Answered (request "tstore" [] [ key, word ]) []
+
 -- Where a `PairMap` at `slot` keeps the value for `first` and `second`.
 abbrev pub PairPlace : (slot first second place : List ℕ) → Type 0
 PairPlace slot first second place = (inner : List ℕ) × Hashed (first ++ slot) inner × Hashed (second ++ inner) place
