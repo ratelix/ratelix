@@ -4,8 +4,10 @@
 
 #![total]
 
+pub mod selectors;
 mod word;
 
+pub use selectors::Selector;
 pub use word::{Address, U256, Word};
 
 /// Why an ABI value was refused where it entered.
