@@ -1,0 +1,88 @@
+// Copyright 2026 The Ratelix Authors
+// SPDX-License-Identifier: Apache-2.0
+
+//! The terms fixed at `init`, the same for every launch. Nothing stores them again.
+
+use abi::{DecodeError, Reader};
+use bsc::pancake::Deployment;
+use bsc::storage::Slot;
+use bsc::{Address, Word};
+
+const FEE_TO_SLOT: u64 = 0;
+const WBNB_SLOT: u64 = 1;
+const FACTORY_SLOT: u64 = 2;
+const PAIR_CODE_HASH_SLOT: u64 = 3;
+const VIRTUAL_WEI_SLOT: u64 = 4;
+const VIRTUAL_TOKENS_SLOT: u64 = 5;
+const SALE_TOKENS_SLOT: u64 = 6;
+const THRESHOLD_WEI_SLOT: u64 = 7;
+const TOKEN_CODE_HASH_SLOT: u64 = 8;
+const CURVE_CODE_HASH_SLOT: u64 = 9;
+
+#[derive(Clone, Copy)]
+pub struct Terms {
+    pub fee_to: Address,
+    pub pancake: Deployment,
+    pub virtual_wei: u128,
+    pub virtual_tokens: u128,
+    pub sale_tokens: u128,
+    pub threshold_wei: u128,
+    pub token_code_hash: Word,
+    pub curve_code_hash: Word,
+}
+
+impl Terms {
+    /// The first eight fields of `init`'s input, with the hashes of the two codes the factory holds.
+    pub fn read(fields: &Reader, token_code_hash: Word, curve_code_hash: Word) -> Result<Terms, DecodeError> {
+        Ok(Terms {
+            fee_to: fields.address(0)?,
+            pancake: Deployment {
+                wbnb: fields.address(1)?,
+                factory: fields.address(2)?,
+                init_code_hash: fields.bytes32(3)?,
+            },
+            virtual_wei: fields.amount(4)?,
+            virtual_tokens: fields.amount(5)?,
+            sale_tokens: fields.amount(6)?,
+            threshold_wei: fields.amount(7)?,
+            token_code_hash,
+            curve_code_hash,
+        })
+    }
+
+    #[unconfined]
+    pub fn load() -> Terms
+        spec { λ run. limited_to (λ _. call_named "sload" ∪ call_named "exit") this-clauses run }
+    {
+        Terms {
+            fee_to: Slot::at(FEE_TO_SLOT).get(),
+            pancake: Deployment {
+                wbnb: Slot::at(WBNB_SLOT).get(),
+                factory: Slot::at(FACTORY_SLOT).get(),
+                init_code_hash: Slot::at(PAIR_CODE_HASH_SLOT).get(),
+            },
+            virtual_wei: Slot::at(VIRTUAL_WEI_SLOT).get(),
+            virtual_tokens: Slot::at(VIRTUAL_TOKENS_SLOT).get(),
+            sale_tokens: Slot::at(SALE_TOKENS_SLOT).get(),
+            threshold_wei: Slot::at(THRESHOLD_WEI_SLOT).get(),
+            token_code_hash: Slot::at(TOKEN_CODE_HASH_SLOT).get(),
+            curve_code_hash: Slot::at(CURVE_CODE_HASH_SLOT).get(),
+        }
+    }
+
+    #[unconfined]
+    pub fn store(&self)
+        spec { λ run. limited_to (λ _ _. call_named "sstore" ∪ call_named "exit") this-clauses run }
+    {
+        Slot::at(FEE_TO_SLOT).set(self.fee_to);
+        Slot::at(WBNB_SLOT).set(self.pancake.wbnb);
+        Slot::at(FACTORY_SLOT).set(self.pancake.factory);
+        Slot::at(PAIR_CODE_HASH_SLOT).set(self.pancake.init_code_hash);
+        Slot::at(VIRTUAL_WEI_SLOT).set(self.virtual_wei);
+        Slot::at(VIRTUAL_TOKENS_SLOT).set(self.virtual_tokens);
+        Slot::at(SALE_TOKENS_SLOT).set(self.sale_tokens);
+        Slot::at(THRESHOLD_WEI_SLOT).set(self.threshold_wei);
+        Slot::at(TOKEN_CODE_HASH_SLOT).set(self.token_code_hash);
+        Slot::at(CURVE_CODE_HASH_SLOT).set(self.curve_code_hash);
+    }
+}

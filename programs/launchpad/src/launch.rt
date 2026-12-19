@@ -1,0 +1,167 @@
+// Copyright 2026 The Ratelix Authors
+// SPDX-License-Identifier: Apache-2.0
+
+//! A launch: its token and curve deployed by CREATE2 from the held code at the addresses `predict` gives, and the
+//! creator's first buy. Each step that stores comes before the first outgoing call.
+
+use abi::selectors::{BUY, LAUNCHED_TOPIC};
+use abi::{Reader, Word, Writer, left_aligned};
+use alloc::vec::Vec;
+use bsc::call::{NO_VALUE, call, create2, create2_address};
+use bsc::{Address, env, event, keccak, token_calls};
+
+use crate::arguments::Pending;
+use crate::held::Held;
+use crate::refusal::Refusal;
+use crate::registry::{self, Launch};
+use crate::terms::Terms;
+
+const SYMBOL_BYTES: usize = 12;
+
+/// What `launch(name, symbol, salt, minTokens)` asks, with the name and symbol as the words the token keeps.
+pub struct Request {
+    pub name: Word,
+    pub symbol: Word,
+    name_text: Vec<u8>,
+    symbol_text: Vec<u8>,
+    pub salt: Word,
+    pub min_tokens: u128,
+}
+
+impl Request {
+    /// Refuses a name over 32 bytes or a symbol over 12.
+    pub fn read(arguments: &Reader) -> Result<Request, Refusal> {
+        let name = arguments.bytes(0).map_err(Refusal::of_input)?;
+        let symbol = arguments.bytes(1).map_err(Refusal::of_input)?;
+        if symbol.len() > SYMBOL_BYTES {
+            return Err(Refusal::SymbolTooLong);
+        }
+        Ok(Request {
+            name: left_aligned(name).ok_or(Refusal::NameTooLong)?,
+            symbol: left_aligned(symbol).ok_or(Refusal::SymbolTooLong)?,
+            name_text: name.to_vec(),
+            symbol_text: symbol.to_vec(),
+            salt: arguments.bytes32(2).map_err(Refusal::of_input)?,
+            min_tokens: arguments.amount(3).map_err(Refusal::of_input)?,
+        })
+    }
+}
+
+/// A launch's two addresses.
+#[derive(Clone, Copy)]
+pub struct Placed {
+    pub token: Address,
+    pub curve: Address,
+}
+
+impl Placed {
+    /// `(address token, address curve)` as return data.
+    pub fn encode(&self) -> Vec<u8> {
+        let mut out = Writer::new(2);
+        out.address(self.token);
+        out.address(self.curve);
+        out.finish()
+    }
+}
+
+/// Where `creator`'s launch with `salt` puts its token and curve, whether or not it has happened.
+#[unconfined]
+pub fn predict(terms: &Terms, creator: Address, salt: &Word) -> Placed
+    spec {
+        λ run. limited_to (λ _ _ _ _. call_named "address" ∪ call_named "keccak" ∪ call_named "exit") this-clauses run
+    }
+{
+    placed_at(terms, &launch_salt(creator, salt))
+}
+
+#[unconfined]
+fn placed_at(terms: &Terms, salt: &Word) -> Placed
+    spec { λ run. limited_to (λ _ _ _. call_named "address" ∪ call_named "keccak" ∪ call_named "exit") this-clauses run }
+{
+    let factory = env::this();
+    Placed {
+        token: create2_address(factory, salt, &terms.token_code_hash),
+        curve: create2_address(factory, salt, &terms.curve_code_hash),
+    }
+}
+
+/// keccak(creator's word ++ salt): one creator can never take another's addresses.
+#[unconfined]
+fn launch_salt(creator: Address, salt: &Word) -> Word
+    spec { λ run. limited_to (λ _ _ _. call_named "keccak" ∪ call_named "exit") this-clauses run }
+{
+    let mut data = Vec::new();
+    data.extend_from_slice(&creator.to_word());
+    data.extend_from_slice(salt);
+    keccak(&data)
+}
+
+/// Deploys the token, then the curve, records the launch, and makes the first buy if `paid_wei` is not 0. Returns
+/// `(address token, address curve)`.
+#[unconfined]
+pub fn launch(terms: &Terms, creator: Address, paid_wei: u128, request: &Request) -> Result<Vec<u8>, Refusal>
+    spec {
+        λ run. limited_to
+            (λ _ _ _ _ _. call_named "address" ∪ call_named "keccak" ∪ call_named "sload" ∪ call_named "sstore"
+                ∪ call_named "tstore" ∪ call_named "create2" ∪ call_named "call" ∪ call_named "returndatasize"
+                ∪ call_named "returndatacopy" ∪ call_named "log" ∪ call_named "exit")
+            this-clauses run
+    }
+{
+    let salt = launch_salt(creator, &request.salt);
+    let placed = placed_at(terms, &salt);
+    registry::record(&Launch { token: placed.token, curve: placed.curve, creator })?;
+    Pending { token: placed.token, curve: placed.curve, name: request.name, symbol: request.symbol }.store();
+    deploy(Held::Token, &salt)?;
+    deploy(Held::Curve, &salt)?;
+    Pending::clear();
+    emit_launched(&placed, creator, request);
+    if paid_wei > 0 {
+        first_buy(&placed, creator, paid_wei, request.min_tokens)?;
+    }
+    Ok(placed.encode())
+}
+
+/// The new contract asks `constructorArguments()` from its init, so its address follows from the held code alone.
+#[unconfined]
+fn deploy(held: Held, salt: &Word) -> Result<(), Refusal>
+    spec {
+        λ run. limited_to
+            (λ _ _ _. call_named "keccak" ∪ call_named "sload" ∪ call_named "tstore" ∪ call_named "create2"
+                ∪ call_named "returndatasize" ∪ call_named "returndatacopy" ∪ call_named "exit")
+            this-clauses run
+    }
+{
+    create2(NO_VALUE, salt, &held.load()).map_err(|_| Refusal::DeployFailed)?;
+    Ok(())
+}
+
+/// The curve credits whoever calls `buy`, so the factory buys and passes every token bought on to the creator.
+#[unconfined]
+fn first_buy(placed: &Placed, creator: Address, paid_wei: u128, min_tokens: u128) -> Result<(), Refusal>
+    spec {
+        λ run. limited_to
+            (λ _ _ _ _ _. call_named "tstore" ∪ call_named "call" ∪ call_named "returndatasize"
+                ∪ call_named "returndatacopy" ∪ call_named "exit")
+            this-clauses run
+    }
+{
+    let mut input = Writer::new(1);
+    input.amount(min_tokens);
+    let answer = call(placed.curve, paid_wei, &input.finish_call(BUY)).map_err(|_| Refusal::CallFailed)?;
+    let bought = Reader::of_data(&answer).amount(0).map_err(|_| Refusal::CallFailed)?;
+    token_calls::transfer(placed.token, creator, bought)?;
+    Ok(())
+}
+
+/// `Launched(address indexed token, address indexed curve, address indexed creator, string name, string symbol)`
+#[unconfined]
+fn emit_launched(placed: &Placed, creator: Address, request: &Request)
+    spec { λ run. limited_to (λ _ _ _ _. call_named "log" ∪ call_named "exit") this-clauses run }
+{
+    let mut data = Writer::new(2);
+    data.bytes(&request.name_text);
+    data.bytes(&request.symbol_text);
+    let topics = [LAUNCHED_TOPIC, placed.token.to_word(), placed.curve.to_word(), creator.to_word()];
+    event::emit(&topics, &data.finish());
+}

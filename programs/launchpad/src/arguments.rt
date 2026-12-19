@@ -1,0 +1,110 @@
+// Copyright 2026 The Ratelix Authors
+// SPDX-License-Identifier: Apache-2.0
+
+//! The launch under way, which its token and curve ask for from their `init` through `constructorArguments()`. It is
+//! kept in transient storage and cleared once both are deployed.
+
+use abi::{WORD_BYTES, Writer};
+use alloc::vec::Vec;
+use bsc::transient::TransientSlot;
+use bsc::{Address, Word};
+
+use crate::refusal::Refusal;
+use crate::terms::Terms;
+
+const TOKEN_SLOT: u64 = 1;
+const CURVE_SLOT: u64 = 2;
+const NAME_SLOT: u64 = 3;
+const SYMBOL_SLOT: u64 = 4;
+
+const TOKEN_FIELDS: usize = 6;
+const CURVE_FIELDS: usize = 9;
+
+/// Where a launch's token and curve will be, and the token's name and symbol as words.
+#[derive(Clone, Copy)]
+pub struct Pending {
+    pub token: Address,
+    pub curve: Address,
+    pub name: Word,
+    pub symbol: Word,
+}
+
+impl Pending {
+    #[unconfined]
+    pub fn store(&self)
+        spec { λ run. limited_to (λ _ _. call_named "tstore" ∪ call_named "exit") this-clauses run }
+    {
+        TransientSlot::at(TOKEN_SLOT).set(self.token);
+        TransientSlot::at(CURVE_SLOT).set(self.curve);
+        TransientSlot::at(NAME_SLOT).set(self.name);
+        TransientSlot::at(SYMBOL_SLOT).set(self.symbol);
+    }
+
+    /// Ends the launch under way, so neither address is answered again.
+    #[unconfined]
+    pub fn clear()
+        spec { λ run. limited_to (λ _. call_named "tstore" ∪ call_named "exit") this-clauses run }
+    {
+        let none = [0u8; WORD_BYTES];
+        Pending { token: Address::zero(), curve: Address::zero(), name: none, symbol: none }.store();
+    }
+
+    #[unconfined]
+    fn load() -> Pending
+        spec { λ run. limited_to (λ _. call_named "tload" ∪ call_named "exit") this-clauses run }
+    {
+        Pending {
+            token: TransientSlot::at(TOKEN_SLOT).get(),
+            curve: TransientSlot::at(CURVE_SLOT).get(),
+            name: TransientSlot::at(NAME_SLOT).get(),
+            symbol: TransientSlot::at(SYMBOL_SLOT).get(),
+        }
+    }
+}
+
+/// What `constructorArguments()` answers `asker`: the token's or the curve's `init` arguments, while a launch is
+/// deploying them.
+#[unconfined]
+pub fn answer(asker: Address, terms: &Terms) -> Result<Vec<u8>, Refusal>
+    spec { λ run. limited_to (λ _ _ _. call_named "tload" ∪ call_named "exit") this-clauses run }
+{
+    let pending = Pending::load();
+    if pending.token == Address::zero() {
+        return Err(Refusal::NotLaunching);
+    }
+    if asker == pending.token {
+        Ok(token_arguments(&pending, terms))
+    } else if asker == pending.curve {
+        Ok(curve_arguments(&pending, terms))
+    } else {
+        Err(Refusal::NotLaunching)
+    }
+}
+
+/// The token's `init(curve, factory, wbnb, pairCodeHash, name, symbol)`.
+fn token_arguments(pending: &Pending, terms: &Terms) -> Vec<u8> {
+    let mut out = Writer::new(TOKEN_FIELDS);
+    out.address(pending.curve);
+    out.address(terms.pancake.factory);
+    out.address(terms.pancake.wbnb);
+    out.bytes32(&terms.pancake.init_code_hash);
+    out.bytes32(&pending.name);
+    out.bytes32(&pending.symbol);
+    out.finish()
+}
+
+/// The curve's `init(token, feeTo, factory, wbnb, pairCodeHash, virtualWei, virtualTokens, saleTokens,
+/// thresholdWei)`: the same terms for every launch, with its own token.
+fn curve_arguments(pending: &Pending, terms: &Terms) -> Vec<u8> {
+    let mut out = Writer::new(CURVE_FIELDS);
+    out.address(pending.token);
+    out.address(terms.fee_to);
+    out.address(terms.pancake.factory);
+    out.address(terms.pancake.wbnb);
+    out.bytes32(&terms.pancake.init_code_hash);
+    out.amount(terms.virtual_wei);
+    out.amount(terms.virtual_tokens);
+    out.amount(terms.sale_tokens);
+    out.amount(terms.threshold_wei);
+    out.finish()
+}

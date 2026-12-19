@@ -1,0 +1,67 @@
+// Copyright 2026 The Ratelix Authors
+// SPDX-License-Identifier: Apache-2.0
+
+use abi::selectors::{BAD_INPUT, CALL_FAILED, OVERFLOW, UNKNOWN_SELECTOR, VALUE_NOT_ACCEPTED};
+use abi::{DecodeError, Selector};
+use alloc::vec::Vec;
+use bsc::token_calls::TokenCallError;
+
+/// `NameTooLong()`
+const NAME_TOO_LONG: Selector = [0x68, 0x0b, 0x6c, 0xaf];
+/// `SymbolTooLong()`
+const SYMBOL_TOO_LONG: Selector = [0x11, 0x24, 0xf7, 0x8b];
+/// `DeployFailed()`
+const DEPLOY_FAILED: Selector = [0xb4, 0xf5, 0x41, 0x11];
+/// `NotLaunching()`
+const NOT_LAUNCHING: Selector = [0x80, 0x2e, 0xa0, 0xca];
+/// `NoSuchLaunch()`
+const NO_SUCH_LAUNCH: Selector = [0x9a, 0xe7, 0x9d, 0xc2];
+
+/// Why the factory refused a call; reverted as the custom error of the same name.
+#[derive(Clone, Copy)]
+pub enum Refusal {
+    BadInput,
+    UnknownSelector,
+    ValueNotAccepted,
+    NameTooLong,
+    SymbolTooLong,
+    DeployFailed,
+    CallFailed,
+    NotLaunching,
+    NoSuchLaunch,
+    Overflow,
+}
+
+impl Refusal {
+    /// An argument that failed to decode, or a number too large for an amount.
+    #[total]
+    pub fn of_input(problem: DecodeError) -> Refusal {
+        match problem {
+            DecodeError::TooLarge => Refusal::Overflow,
+            _ => Refusal::BadInput,
+        }
+    }
+
+    #[total]
+    pub fn data(self) -> Vec<u8> {
+        let selector = match self {
+            Refusal::BadInput => BAD_INPUT,
+            Refusal::UnknownSelector => UNKNOWN_SELECTOR,
+            Refusal::ValueNotAccepted => VALUE_NOT_ACCEPTED,
+            Refusal::NameTooLong => NAME_TOO_LONG,
+            Refusal::SymbolTooLong => SYMBOL_TOO_LONG,
+            Refusal::DeployFailed => DEPLOY_FAILED,
+            Refusal::CallFailed => CALL_FAILED,
+            Refusal::NotLaunching => NOT_LAUNCHING,
+            Refusal::NoSuchLaunch => NO_SUCH_LAUNCH,
+            Refusal::Overflow => OVERFLOW,
+        };
+        selector.to_vec()
+    }
+}
+
+impl From<TokenCallError> for Refusal {
+    fn from(_problem: TokenCallError) -> Refusal {
+        Refusal::CallFailed
+    }
+}

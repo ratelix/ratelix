@@ -1,0 +1,79 @@
+// Copyright 2026 The Ratelix Authors
+// SPDX-License-Identifier: Apache-2.0
+
+//! The init code of every launch's token and curve, given to `init` and kept in storage a word at a time. In the
+//! factory's own code, both would pass EIP-170's limit of 24,576 bytes.
+
+use abi::{WORD_BYTES, Word, left_aligned};
+use alloc::vec::Vec;
+use bsc::storage::{Map, Slot};
+
+const TOKEN_LENGTH_SLOT: u64 = 10;
+const TOKEN_WORDS_SLOT: u64 = 11;
+const CURVE_LENGTH_SLOT: u64 = 12;
+const CURVE_WORDS_SLOT: u64 = 13;
+
+/// Which of the two codes.
+#[derive(Clone, Copy)]
+pub enum Held {
+    Token,
+    Curve,
+}
+
+impl Held {
+    /// Stores `code`: its length, then each 32 bytes as a word, the last one padded with zeros.
+    #[unconfined]
+    pub fn keep(self, code: &[u8])
+        spec {
+            λ run. limited_to (λ _ _ _. call_named "keccak" ∪ call_named "sstore" ∪ call_named "exit") this-clauses run
+        }
+    {
+        self.length().set(code.len() as u128);
+        let words = self.words();
+        let mut start = 0;
+        let mut index: u128 = 0;
+        while start < code.len() {
+            let end = if code.len() - start < WORD_BYTES { code.len() } else { start + WORD_BYTES };
+            words.set(index, left_aligned(&code[start..end]).unwrap());
+            start = end;
+            index += 1;
+        }
+    }
+
+    /// The code as `keep` stored it.
+    #[unconfined]
+    pub fn load(self) -> Vec<u8>
+        spec {
+            λ run. limited_to (λ _ _. call_named "keccak" ∪ call_named "sload" ∪ call_named "exit") this-clauses run
+        }
+    {
+        let length = self.length().get() as usize;
+        let words = self.words();
+        let mut code = Vec::new();
+        let mut index: u128 = 0;
+        while code.len() < length {
+            let word = words.get(index);
+            let left = length - code.len();
+            let taken = if left < WORD_BYTES { left } else { WORD_BYTES };
+            code.extend_from_slice(word.split_at(taken).0);
+            index += 1;
+        }
+        code
+    }
+
+    #[total]
+    fn length(self) -> Slot<u128> {
+        match self {
+            Held::Token => Slot::at(TOKEN_LENGTH_SLOT),
+            Held::Curve => Slot::at(CURVE_LENGTH_SLOT),
+        }
+    }
+
+    #[total]
+    fn words(self) -> Map<u128, Word> {
+        match self {
+            Held::Token => Map::at(TOKEN_WORDS_SLOT),
+            Held::Curve => Map::at(CURVE_WORDS_SLOT),
+        }
+    }
+}

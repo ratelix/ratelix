@@ -1,0 +1,119 @@
+// Copyright 2026 The Ratelix Authors
+// SPDX-License-Identifier: Apache-2.0
+
+//! The launch factory. One call deploys a launch's token and curve by CREATE2 from the init code held here, on terms
+//! fixed at `init`, and may make the creator's first buy. There is no owner, and nothing changes the terms.
+
+mod arguments;
+mod held;
+mod launch;
+mod refusal;
+mod registry;
+mod terms;
+
+use abi::selectors::{CONSTRUCTOR_ARGUMENTS, LAUNCH, LAUNCH_AT, LAUNCH_COUNT, PREDICT};
+use abi::{Reader, Selector, Writer, selector_of};
+use alloc::vec::Vec;
+use bsc::transient::{Lock, Reentered};
+use bsc::{U256, env, keccak};
+
+use held::Held;
+use launch::Request;
+use refusal::Refusal;
+use terms::Terms;
+
+const TOKEN_CODE_FIELD: usize = 8;
+const CURVE_CODE_FIELD: usize = 9;
+
+/// `init(feeTo, wbnb, factory, pairCodeHash, virtualWei, virtualTokens, saleTokens, thresholdWei, tokenCode,
+/// curveCode)`: the last two are `bytes`, the init code of every launch's token and of its curve.
+#[unconfined]
+pub fn init(input: &[u8]) -> Result<(), Vec<u8>>
+    spec {
+        λ run. limited_to
+            (λ _ _. call_named "keccak" ∪ call_named "sstore" ∪ call_named "exit")
+            this-clauses run
+    }
+{
+    hold(&Reader::of_data(input)).map_err(Refusal::data)
+}
+
+#[unconfined]
+fn hold(fields: &Reader) -> Result<(), Refusal>
+    spec {
+        λ run. limited_to
+            (λ _ _. call_named "keccak" ∪ call_named "sstore" ∪ call_named "exit")
+            this-clauses run
+    }
+{
+    let token_code = fields.bytes(TOKEN_CODE_FIELD).map_err(Refusal::of_input)?;
+    let curve_code = fields.bytes(CURVE_CODE_FIELD).map_err(Refusal::of_input)?;
+    if token_code.is_empty() || curve_code.is_empty() {
+        return Err(Refusal::BadInput);
+    }
+    let terms = Terms::read(fields, keccak(token_code), keccak(curve_code)).map_err(Refusal::of_input)?;
+    terms.store();
+    Held::Token.keep(token_code);
+    Held::Curve.keep(curve_code);
+    Ok(())
+}
+
+/// A launch holds the lock while it deploys, and its token and curve ask `constructorArguments()` from their init, so
+/// that one question is answered before the lock is checked.
+#[unconfined]
+pub fn main(input: &[u8]) -> Result<Vec<u8>, Vec<u8>>
+    spec {
+        λ run. limited_to
+            (λ _ _. call_named "caller" ∪ call_named "address" ∪ call_named "callvalue" ∪ call_named "sload"
+                ∪ call_named "sstore" ∪ call_named "tload" ∪ call_named "tstore" ∪ call_named "keccak"
+                ∪ call_named "create2" ∪ call_named "call" ∪ call_named "returndatasize"
+                ∪ call_named "returndatacopy" ∪ call_named "log" ∪ call_named "exit")
+            this-clauses run
+    }
+{
+    let selector = selector_of(input).map_err(|_| Refusal::UnknownSelector.data())?;
+    if selector == CONSTRUCTOR_ARGUMENTS {
+        return arguments::answer(env::caller(), &Terms::load()).map_err(Refusal::data);
+    }
+    Lock::check().map_err(Reentered::revert_data)?;
+    dispatch(selector, input).map_err(Refusal::data)
+}
+
+#[unconfined]
+fn dispatch(selector: Selector, input: &[u8]) -> Result<Vec<u8>, Refusal>
+    spec {
+        λ run. limited_to
+            (λ _ _ _. call_named "caller" ∪ call_named "address" ∪ call_named "callvalue" ∪ call_named "sload"
+                ∪ call_named "sstore" ∪ call_named "tstore" ∪ call_named "keccak" ∪ call_named "create2"
+                ∪ call_named "call" ∪ call_named "returndatasize" ∪ call_named "returndatacopy" ∪ call_named "log"
+                ∪ call_named "exit")
+            this-clauses run
+    }
+{
+    let arguments = Reader::of_call(input).map_err(Refusal::of_input)?;
+    let terms = Terms::load();
+    if selector == LAUNCH {
+        let request = Request::read(&arguments)?;
+        return launch::launch(&terms, env::caller(), env::value(), &request);
+    }
+    if env::value() != 0 {
+        return Err(Refusal::ValueNotAccepted);
+    }
+    if selector == LAUNCH_COUNT {
+        Ok(U256::from_u128(registry::count()).to_word().to_vec())
+    } else if selector == LAUNCH_AT {
+        let index = arguments.amount(0).map_err(Refusal::of_input)?;
+        let found = registry::at(index).ok_or(Refusal::NoSuchLaunch)?;
+        let mut out = Writer::new(3);
+        out.address(found.token);
+        out.address(found.curve);
+        out.address(found.creator);
+        Ok(out.finish())
+    } else if selector == PREDICT {
+        let creator = arguments.address(0).map_err(Refusal::of_input)?;
+        let salt = arguments.bytes32(1).map_err(Refusal::of_input)?;
+        Ok(launch::predict(&terms, creator, &salt).encode())
+    } else {
+        Err(Refusal::UnknownSelector)
+    }
+}

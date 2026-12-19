@@ -1,0 +1,68 @@
+// Copyright 2026 The Ratelix Authors
+// SPDX-License-Identifier: Apache-2.0
+
+//! Every launch, in the order made.
+
+use bsc::Address;
+use bsc::storage::{Map, Slot};
+
+use crate::refusal::Refusal;
+
+const COUNT_SLOT: u64 = 14;
+const TOKENS_SLOT: u64 = 15;
+const CURVES_SLOT: u64 = 16;
+const CREATORS_SLOT: u64 = 17;
+
+#[derive(Clone, Copy)]
+pub struct Launch {
+    pub token: Address,
+    pub curve: Address,
+    pub creator: Address,
+}
+
+#[unconfined]
+pub fn count() -> u128
+    spec { λ run. limited_to (λ _. call_named "sload" ∪ call_named "exit") this-clauses run }
+{
+    count_slot().get()
+}
+
+/// The launch numbered `index` from 0, if there is one.
+#[unconfined]
+pub fn at(index: u128) -> Option<Launch>
+    spec {
+        λ run. limited_to (λ _ _. call_named "keccak" ∪ call_named "sload" ∪ call_named "exit") this-clauses run
+    }
+{
+    if index >= count() {
+        return None;
+    }
+    Some(Launch {
+        token: Map::at(TOKENS_SLOT).get(index),
+        curve: Map::at(CURVES_SLOT).get(index),
+        creator: Map::at(CREATORS_SLOT).get(index),
+    })
+}
+
+/// Adds `launch` after the others.
+#[unconfined]
+pub fn record(launch: &Launch) -> Result<(), Refusal>
+    spec {
+        λ run. limited_to
+            (λ _ _. call_named "keccak" ∪ call_named "sload" ∪ call_named "sstore" ∪ call_named "exit")
+            this-clauses run
+    }
+{
+    let index = count();
+    let next = index.checked_add(1).ok_or(Refusal::Overflow)?;
+    Map::at(TOKENS_SLOT).set(index, launch.token);
+    Map::at(CURVES_SLOT).set(index, launch.curve);
+    Map::at(CREATORS_SLOT).set(index, launch.creator);
+    count_slot().set(next);
+    Ok(())
+}
+
+#[total]
+fn count_slot() -> Slot<u128> {
+    Slot::at(COUNT_SLOT)
+}
