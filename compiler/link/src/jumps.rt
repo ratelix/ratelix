@@ -1,0 +1,35 @@
+// SPDX-License-Identifier: Apache-2.0
+
+//! Every code label must be a `JUMPDEST` that the EVM accepts: one not inside push data
+//! (execution-specs, `vm/runtime.py`, `get_valid_jump_destinations`).
+
+use isa::{data_after, Label, JUMPDEST_BYTE};
+
+use crate::error::LinkError;
+use crate::layout::Placed;
+
+fn destinations(code: &Vec<u8>) -> Vec<bool> {
+    let mut valid = vec![false; code.len()];
+    let mut i = 0;
+    while i < code.len() {
+        if code[i] == JUMPDEST_BYTE {
+            valid[i] = true;
+        }
+        i += 1 + data_after(code[i]);
+    }
+    valid
+}
+
+pub fn check_jumps(code: &Vec<u8>, placed: &Vec<Placed>) -> Result<(), LinkError> {
+    let valid = destinations(code);
+    for it in placed.iter() {
+        if let Label::Data(_) = it.label {
+            continue;
+        }
+        let at = it.offset as usize;
+        if at >= valid.len() || !valid[at] {
+            return Err(LinkError::NotJumpDestination(it.label));
+        }
+    }
+    Ok(())
+}

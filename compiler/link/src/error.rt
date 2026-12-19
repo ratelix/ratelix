@@ -1,0 +1,19 @@
+// SPDX-License-Identifier: Apache-2.0
+
+use isa::Label;
+
+/// Why a contract can't be linked.
+#[derive(Clone, Copy, Debug)]
+pub enum LinkError {
+    /// A function or the entry has no EVM code.
+    Select(select::Refused),
+    Encode(isa::Refused),
+    /// A push names a label that nothing places.
+    Unbound(Label),
+    /// A code label is not a `JUMPDEST` outside push data.
+    NotJumpDestination(Label),
+    /// A push names an image place that the image does not have.
+    UnknownPlace(u32),
+    /// Code, image or memory past its limit: what it came to, and the limit.
+    TooLarge(usize, usize),
+}

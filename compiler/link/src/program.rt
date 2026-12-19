@@ -1,0 +1,277 @@
+// SPDX-License-Identifier: Apache-2.0
+
+//! Runtime code and init code: memory set up, the input copied in, the entry function called,
+//! then every function, the routines they use, and the data after the code.
+
+use isa::{Label, Opcode, Piece};
+use select::{
+    function, push_output, routine, routine_label, routine_owner, Call, Code, Function, Home, Item,
+    Passed, Routine, Step, Word, B, FRAME_BASE_SLOT, HEADER_ROOM, HEAP_SLOT, IMAGE_START,
+    LIMIT_SLOT, ROUTINES, ROUTINE_COUNT, VALUE_BITS, WINDOW_BACK, WORD_BYTES,
+};
+
+use crate::error::LinkError;
+use crate::image::Image;
+use crate::jumps::check_jumps;
+use crate::layout::place_labels;
+use crate::write::write;
+
+/// EIP-170's limit on deployed code, which BSC keeps.
+pub const MAX_RUNTIME_BYTES: usize = 24_576;
+
+/// EIP-3860's limit on init code.
+pub const MAX_INIT_BYTES: usize = 2 * MAX_RUNTIME_BYTES;
+
+const ENTRY_FUNCTION: u32 = 0xffff_fe00;
+const SETUP_OWNER: u32 = 0xffff_fe01;
+
+/// The entry's frame holds only the input slice, a pointer and a length.
+const ENTRY_FRAME_BYTES: u32 = 32;
+const INPUT_DEPTH: u32 = 16;
+
+const IMAGE_DATA: u32 = 0;
+const RUNTIME_DATA: u32 = 1;
+const ARGUMENTS_DATA: u32 = 2;
+
+/// One program ready to link: its functions selected, its image laid out.
+#[derive(Drop)]
+pub struct Program {
+    pub functions: Vec<Code>,
+    /// The function that takes the input as `&[u8]`, runs `main` or `init`, and ends with
+    /// `output` and `exit`.
+    pub entry: u32,
+    pub image: Image,
+    /// Bytes of memory for frames below the entry's: the deepest chain of calls, each frame with
+    /// its header room.
+    pub frame_bytes: u64,
+}
+
+#[derive(Drop)]
+pub struct Contract {
+    pub init: Vec<u8>,
+    pub runtime: Vec<u8>,
+}
+
+pub fn link(runtime: Program, constructor: Program) -> Result<Contract, LinkError> {
+    let runtime_code = link_runtime(runtime)?;
+    let init = link_init(constructor, &runtime_code)?;
+    Ok(Contract { init, runtime: runtime_code })
+}
+
+fn link_runtime(program: Program) -> Result<Vec<u8>, LinkError> {
+    let memory = Memory::for_program(&program)?;
+    let mut setup = Code::new(SETUP_OWNER);
+    memory.set_up(&mut setup, &program.image);
+    calldata_input(&mut setup, &memory);
+    memory.receive_input(&mut setup);
+    let codes = gather(setup, program.entry, program.functions, routine(Routine::Exit))?;
+    let data_sizes = vec![program.image.bytes.len()];
+    let code = assemble(&codes, &data_sizes, &program.image, &Vec::new())?;
+    within(code, MAX_RUNTIME_BYTES)
+}
+
+fn link_init(program: Program, runtime: &Vec<u8>) -> Result<Vec<u8>, LinkError> {
+    let memory = Memory::for_program(&program)?;
+    let mut setup = Code::new(SETUP_OWNER);
+    memory.set_up(&mut setup, &program.image);
+    argument_input(&mut setup, &memory);
+    memory.receive_input(&mut setup);
+    let exit = deploy_exit(runtime.len());
+    let codes = gather(setup, program.entry, program.functions, exit)?;
+    let data_sizes = vec![program.image.bytes.len(), runtime.len(), 0];
+    let code = assemble(&codes, &data_sizes, &program.image, runtime)?;
+    within(code, MAX_INIT_BYTES)
+}
+
+fn within(code: Vec<u8>, limit: usize) -> Result<Vec<u8>, LinkError> {
+    if code.len() > limit {
+        return Err(LinkError::TooLarge(code.len(), limit));
+    }
+    Ok(code)
+}
+
+/// Where the entry's frame, the frame region's end and the heap start, in EVM offsets.
+#[derive(Clone, Copy)]
+struct Memory {
+    entry_base: u64,
+    limit: u64,
+    heap: u64,
+}
+
+impl Memory {
+    /// A spare word after the image takes the input slice's 32-byte store, which reaches 15
+    /// bytes below the entry's frame.
+    fn for_program(program: &Program) -> Result<Memory, LinkError> {
+        let image_end = IMAGE_START + program.image.bytes.len() as u64;
+        let entry_base = round_up(image_end, WORD_BYTES) + WORD_BYTES;
+        let limit = entry_base + ENTRY_FRAME_BYTES as u64 + HEADER_ROOM + program.frame_bytes;
+        let heap = limit + WORD_BYTES;
+        if heap >= B {
+            return Err(LinkError::TooLarge(heap as usize, B as usize));
+        }
+        Ok(Memory { entry_base, limit, heap })
+    }
+
+    fn set_up(&self, code: &mut Code, image: &Image) {
+        store_constant(code, self.entry_base, FRAME_BASE_SLOT);
+        store_constant(code, self.limit, LIMIT_SLOT);
+        store_constant(code, self.heap, HEAP_SLOT);
+        if image.bytes.is_empty() {
+            return;
+        }
+        code.push(image.bytes.len() as u128);
+        code.push_label(Label::Data(IMAGE_DATA));
+        code.push(IMAGE_START as u128);
+        code.op(Opcode::CodeCopy);
+    }
+
+    /// From `[n]`, with the n raw input bytes at H + n: copies them below H into words order, and
+    /// writes the slice (pointer, then length) where the entry function's argument points.
+    fn receive_input(&self, code: &mut Code) {
+        let heap = self.heap as u128;
+        code.op(Opcode::Dup1);
+        code.push(heap);
+        code.op(Opcode::Add);
+        code.push(B as u128 + 1);
+        code.op(Opcode::Sub);
+
+        code.op(Opcode::Dup2);
+        code.push(heap);
+        code.op(Opcode::Add);
+        code.push(HEAP_SLOT as u128);
+        code.op(Opcode::Mstore);
+
+        let back = code.label();
+        code.push_label(back);
+        code.op(Opcode::Dup3);
+        code.push(heap);
+        code.op(Opcode::Add);
+        code.op(Opcode::Dup3);
+        code.op(Opcode::Dup5);
+        code.finish_routine(Routine::ReverseIn, back);
+
+        code.op(Opcode::Swap1);
+        code.push(VALUE_BITS as u128);
+        code.op(Opcode::Shl);
+        code.op(Opcode::Or);
+        code.push((self.entry_base + INPUT_DEPTH as u64 - WINDOW_BACK) as u128);
+        code.op(Opcode::Mstore);
+    }
+}
+
+fn round_up(n: u64, unit: u64) -> u64 {
+    (n + unit - 1) / unit * unit
+}
+
+fn store_constant(code: &mut Code, value: u64, slot: u64) {
+    code.push(value as u128);
+    code.push(slot as u128);
+    code.op(Opcode::Mstore);
+}
+
+/// Leaves `[n]` with the calldata at H + n.
+fn calldata_input(code: &mut Code, memory: &Memory) {
+    code.op(Opcode::CallDataSize);
+    code.op(Opcode::Dup1);
+    code.push(0);
+    code.op(Opcode::Dup3);
+    code.push(memory.heap as u128);
+    code.op(Opcode::Add);
+    code.op(Opcode::CallDataCopy);
+}
+
+/// Leaves `[n]` with the constructor's arguments, the bytes after the init code, at H + n.
+fn argument_input(code: &mut Code, memory: &Memory) {
+    code.push_label(Label::Data(ARGUMENTS_DATA));
+    code.op(Opcode::CodeSize);
+    code.op(Opcode::Sub);
+    code.op(Opcode::Dup1);
+    code.push_label(Label::Data(ARGUMENTS_DATA));
+    code.op(Opcode::Dup3);
+    code.push(memory.heap as u128);
+    code.op(Opcode::Add);
+    code.op(Opcode::CodeCopy);
+}
+
+/// Init code's exit: status 0 returns the runtime code; any other reverts with the output.
+fn deploy_exit(runtime_bytes: usize) -> Code {
+    let mut code = Code::new(routine_owner(Routine::Exit));
+    let failed = code.label();
+    code.mark(routine_label(Routine::Exit));
+    code.op(Opcode::Dup1);
+    code.jump_if(failed);
+    code.push(runtime_bytes as u128);
+    code.push_label(Label::Data(RUNTIME_DATA));
+    code.push(0);
+    code.op(Opcode::CodeCopy);
+    code.push(runtime_bytes as u128);
+    code.push(0);
+    code.op(Opcode::Return);
+    code.mark(failed);
+    push_output(&mut code);
+    code.op(Opcode::Revert);
+    code
+}
+
+/// The entry function calls the program's entry with the input slice; it never returns, and
+/// aborts if it does.
+fn entry_function(entry: u32) -> Function {
+    let call = Call {
+        target: Word::AddressOf(Item::Function(entry)),
+        arguments: vec![Passed::AddressAt(INPUT_DEPTH)],
+        result: Home { depth: 0, size: 0, is_word: true },
+    };
+    Function {
+        index: ENTRY_FUNCTION,
+        frame_size: ENTRY_FRAME_BYTES,
+        parameters: Vec::new(),
+        body: vec![Step::Call(call), Step::Abort],
+    }
+}
+
+/// The setup, the entry function, the program's functions, then each routine any of them uses,
+/// directly or through another routine.
+fn gather(setup: Code, entry: u32, functions: Vec<Code>, exit: Code) -> Result<Vec<Code>, LinkError> {
+    let mut codes = vec![setup, function(&entry_function(entry)).map_err(LinkError::Select)?];
+    codes.extend(functions);
+    let mut added = [false; ROUTINE_COUNT];
+    let mut exit_body = Some(exit);
+    loop {
+        let needed = first_needed(&codes, &added);
+        let index = match needed {
+            Some(index) => index,
+            None => return Ok(codes),
+        };
+        added[index] = true;
+        let body = match ROUTINES[index] {
+            Routine::Exit => exit_body.take().ok_or(LinkError::Unbound(routine_label(Routine::Exit)))?,
+            other => routine(other),
+        };
+        codes.push(body);
+    }
+}
+
+fn first_needed(codes: &Vec<Code>, added: &[bool; ROUTINE_COUNT]) -> Option<usize> {
+    for code in codes.iter() {
+        for index in 0..ROUTINE_COUNT {
+            if code.uses[index] && !added[index] {
+                return Some(index);
+            }
+        }
+    }
+    None
+}
+
+/// Lays out the code, writes it, checks its jumps, then appends the image and any further data.
+fn assemble(codes: &Vec<Code>, data_sizes: &Vec<usize>, image: &Image, after_image: &Vec<u8>) -> Result<Vec<u8>, LinkError> {
+    let mut pieces: Vec<Piece> = Vec::new();
+    for code in codes.iter() {
+        pieces.extend(code.pieces.iter().copied());
+    }
+    let placed = place_labels(&pieces, data_sizes)?;
+    let mut bytes = write(&pieces, &placed, image)?;
+    check_jumps(&bytes, &placed)?;
+    bytes.extend(image.in_code(&placed)?);
+    bytes.extend(after_image.iter().copied());
+    Ok(bytes)
+}

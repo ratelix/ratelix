@@ -1,0 +1,12 @@
+load("@rattle//bazel:rules.bzl", "rattle_library")
+
+rattle_library(
+    name = "link",
+    proves_on_build = False,
+    visibility = ["//compiler:__subpackages__"],
+    deps = [
+        "//compiler/isa",
+        "//compiler/select",
+        "@rattle//library/std",
+    ],
+)

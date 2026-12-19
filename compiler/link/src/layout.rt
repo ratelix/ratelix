@@ -1,0 +1,62 @@
+// SPDX-License-Identifier: Apache-2.0
+
+//! Code offsets for every label, found before any byte is written: each piece's size is fixed, a
+//! label push being always `PUSH2`.
+
+use isa::{Label, Piece, LABEL_PUSH_SIZE, PLACE_PUSH_SIZE};
+
+use crate::error::LinkError;
+
+/// A label and its offset in the code.
+#[derive(Clone, Copy)]
+pub struct Placed {
+    pub label: Label,
+    pub offset: u16,
+}
+
+/// Code offsets fit `PUSH2`.
+pub const MAX_CODE_OFFSET: usize = 0xffff;
+
+fn piece_size(piece: Piece) -> usize {
+    match piece {
+        Piece::Op(_) => 1,
+        Piece::Push(n) => 1 + n.width(),
+        Piece::PushLabel(_) => LABEL_PUSH_SIZE,
+        Piece::PushPlace(_) => PLACE_PUSH_SIZE,
+        Piece::Mark(_) => 1,
+    }
+}
+
+/// Each code label at its `JUMPDEST`, then each run of data after the code, in order.
+pub fn place_labels(pieces: &Vec<Piece>, data_sizes: &Vec<usize>) -> Result<Vec<Placed>, LinkError> {
+    let mut placed = Vec::new();
+    let mut offset = 0usize;
+    for piece in pieces.iter() {
+        if let Piece::Mark(label) = *piece {
+            placed.push(Placed { label, offset: checked_offset(offset)? });
+        }
+        offset += piece_size(*piece);
+    }
+    for index in 0..data_sizes.len() {
+        placed.push(Placed { label: Label::Data(index as u32), offset: checked_offset(offset)? });
+        offset += data_sizes[index];
+    }
+    checked_offset(offset)?;
+    Ok(placed)
+}
+
+pub fn offset_of(placed: &Vec<Placed>, label: Label) -> Result<u16, LinkError> {
+    for it in placed.iter() {
+        if it.label.is(label) {
+            return Ok(it.offset);
+        }
+    }
+    Err(LinkError::Unbound(label))
+}
+
+fn checked_offset(offset: usize) -> Result<u16, LinkError> {
+    if offset > MAX_CODE_OFFSET {
+        return Err(LinkError::TooLarge(offset, MAX_CODE_OFFSET));
+    }
+    Ok(offset as u16)
+}

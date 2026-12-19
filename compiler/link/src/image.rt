@@ -1,0 +1,54 @@
+// SPDX-License-Identifier: Apache-2.0
+
+//! The image: constants, tables, descriptors and statics, copied from code into memory at entry.
+//! Memory is mirrored, so the image is kept reversed in code and lands in words order.
+
+use isa::Label;
+use select::{B, BYTE_BITS, IMAGE_START, VALUE_BYTES};
+
+use crate::error::LinkError;
+use crate::layout::{offset_of, Placed};
+
+/// A word of the image that holds a function's code offset, for calls through a pointer.
+#[derive(Clone, Copy)]
+pub struct Descriptor {
+    pub place: u32,
+    pub function: u32,
+}
+
+#[derive(Drop)]
+pub struct Image {
+    /// In words order: byte i is at the image's first words address plus i.
+    pub bytes: Vec<u8>,
+    /// Each place's offset in `bytes`, by its number.
+    pub places: Vec<u32>,
+    pub descriptors: Vec<Descriptor>,
+}
+
+impl Image {
+    /// The words address of the image's first byte, which sits at the image's last EVM offset.
+    pub fn base(&self) -> u64 {
+        B + 1 - IMAGE_START - self.bytes.len() as u64
+    }
+
+    pub fn address_of(&self, place: u32) -> Result<u32, LinkError> {
+        if (place as usize) >= self.places.len() {
+            return Err(LinkError::UnknownPlace(place));
+        }
+        Ok((self.base() + self.places[place as usize] as u64) as u32)
+    }
+
+    /// The bytes as they sit in code: descriptors filled in, then reversed.
+    pub fn in_code(&self, placed: &Vec<Placed>) -> Result<Vec<u8>, LinkError> {
+        let mut bytes = self.bytes.clone();
+        for descriptor in self.descriptors.iter() {
+            let target = offset_of(placed, Label::Function(descriptor.function))? as u64;
+            let start = self.places[descriptor.place as usize] as usize;
+            for i in 0..VALUE_BYTES as usize {
+                bytes[start + i] = (target >> (BYTE_BITS as usize * i)) as u8;
+            }
+        }
+        bytes.reverse();
+        Ok(bytes)
+    }
+}

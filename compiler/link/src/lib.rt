@@ -1,0 +1,17 @@
+// SPDX-License-Identifier: Apache-2.0
+
+//! Selected code to bytes: labels resolved, jumps checked, the image placed, and init code
+//! wrapped around the runtime code.
+
+#![targets("x86_64-linux")]
+
+mod error;
+mod image;
+mod jumps;
+mod layout;
+mod program;
+mod write;
+
+pub use error::LinkError;
+pub use image::{Descriptor, Image};
+pub use program::{link, Contract, Program, MAX_INIT_BYTES, MAX_RUNTIME_BYTES};

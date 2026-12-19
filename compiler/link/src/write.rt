@@ -1,0 +1,22 @@
+// SPDX-License-Identifier: Apache-2.0
+
+use isa::{jumpdest, opcode, push, push_label, push_place, Piece};
+
+use crate::error::LinkError;
+use crate::image::Image;
+use crate::layout::{offset_of, Placed};
+
+/// The code's bytes, with every label and place resolved.
+pub fn write(pieces: &Vec<Piece>, placed: &Vec<Placed>, image: &Image) -> Result<Vec<u8>, LinkError> {
+    let mut out = Vec::new();
+    for piece in pieces.iter() {
+        match *piece {
+            Piece::Op(op) => opcode(&mut out, op).map_err(LinkError::Encode)?,
+            Piece::Push(n) => push(&mut out, n),
+            Piece::PushLabel(label) => push_label(&mut out, offset_of(placed, label)?),
+            Piece::PushPlace(place) => push_place(&mut out, image.address_of(place.index)?),
+            Piece::Mark(_) => jumpdest(&mut out),
+        }
+    }
+    Ok(out)
+}
