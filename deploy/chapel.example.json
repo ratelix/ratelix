@@ -7,7 +7,7 @@
   },
   "deployer": "<the address that signs the factory's deployment>",
   "gasPriceWei": "<eth_gasPrice, in decimal wei>",
-  "factoryGas": "<eth_estimateGas of the deployment, in decimal, at most 16777216>",
+  "factoryGas": "16777216",
   "launchpad": {
     "feeTo": "<the address every curve's fees are paid to>",
     "wbnb": "0xae13d989dac2f0debff460ac112a837c89baa7cd",
@@ -18,10 +18,6 @@
     "saleTokens": "805000000000000000000000000",
     "thresholdWei": "24000000000000000000"
   },
-  "deployed": {
-    "factory": "<contractAddress of the deployment's receipt>",
-    "startBlock": "<blockNumber of that receipt, in decimal>"
-  },
   "server": {
     "listen": "127.0.0.1:8080"
   },
@@ -30,6 +26,6 @@
     "symbol": "RTEST",
     "salt": "0x0000000000000000000000000000000000000000000000000000000000000001",
     "minTokens": "0",
-    "gas": "<eth_estimateGas of the launch, in decimal>"
+    "gas": "16777216"
   }
 }

@@ -57,14 +57,10 @@ bazel build --override_module=rattle=/rattle/rattle --action_env=RATTLE_ROOT=/ra
 ```
 
 Each `bytecode` target runs Rattle's front end and words step, which takes hours ([commands.md](commands.md)). The
-`ratelixc` step refuses code past BSC's limits. Copy the outputs into `WORK`, with `BUILT` naming that `bazel-bin`.
-`ratelixc` writes hex with no prefix, and `rbsc` reads a code file without `0x` as raw bytes, so the copy adds it:
+`ratelixc` step refuses code past BSC's limits. Name that `bazel-bin`, and `rbsc` in it:
 
 ```sh
 export BUILT=<the bazel-bin folder of that build>
-for program in token curve launchpad; do
-  printf '0x%s' "$(cat "$BUILT/programs/$program/$program.init.hex")" > "$WORK/$program.code"
-done
 rbsc() { "$BUILT/kit/cli/rbsc" "$@"; }
 ```
 
@@ -111,8 +107,8 @@ after deployment: the factory has no owner.
 | `virtualTokens` | 1,073,000,000 tokens | Example, not settled |
 | `saleTokens` | 805,000,000 tokens | Example, not settled |
 | `thresholdWei` | 24 BNB | Example, not settled |
-| `tokenCode` | `$WORK/token.code` | Built in step 3 |
-| `curveCode` | `$WORK/curve.code` | Built in step 3 |
+| `tokenCode` | `token.init.hex` | Built in step 3 |
+| `curveCode` | `curve.init.hex` | Built in step 3 |
 
 The factory does not check the curve terms, but every curve's `init` does, so terms it refuses make every launch
 revert. It wants `virtualWei` and `thresholdWei` above 0, `saleTokens` below `virtualTokens`, and the tokens sold by the
@@ -129,127 +125,122 @@ rbsc abi decode '(string)' "$(rbsc call "$(value_of .launchpad.wbnb)" "$(rbsc ab
 
 The first should print `pairCodeHash`, the second `WBNB`.
 
-## 6. Predict the addresses
+## 6. Plan the deployment
 
-The factory lands at the `CREATE` address of the deployer and its nonce: the last 20 bytes of the Keccak hash of
-`rlp([deployer, nonce])`. For a nonce from 0 to 127 that list is `0xd6 0x94`, the address, and one byte for the nonce:
+`rbsc plan` turns `chapel.json`, the built code and the deployer's next nonce into the whole deployment, written to
+`$WORK/plan`. Nothing is signed or sent, and no key is read.
+
+| File | What it holds |
+|---|---|
+| `transactions.json` | The unsigned transactions in order, one per line: the factory's deployment with its init arguments, then the first launch if `chapel.json` has `firstLaunch`. Each gives what it does, its sender, nonce, gas and data, `unsigned`, the RLP to sign, the contracts it creates with the hash of the code each will hold, and the views that must answer as planned |
+| `addresses.json` | Every address the plan creates: the factory, by `CREATE` from the deployer and the nonce, and the launch's token and curve, by `CREATE2` from the factory, the deployer and the salt |
+| `server.json` | kit/server's config, with the predicted factory and a placeholder for the start block |
+
+Put the gas price, in decimal, in `gasPriceWei`, then plan:
 
 ```sh
+printf '%d\n' "$(rpc eth_gasPrice '[]')"
 DEPLOYER=$(value_of .deployer)
 NONCE=$(printf '%d' "$(rpc eth_getTransactionCount "[\"$DEPLOYER\",\"pending\"]")")
-nonce_byte=$([ "$NONCE" -eq 0 ] && echo 80 || printf '%02x' "$NONCE")
-digest=$(rbsc keccak "0xd694${DEPLOYER#0x}$nonce_byte")
-PREDICTED_FACTORY="0x${digest: -40}"
+plan() { rbsc plan "$WORK/chapel.json" --bytecode "$BUILT/programs" --nonce "$NONCE" --out "$WORK/plan"; }
+plan
 ```
 
-A launch's token and curve follow from the factory, the creator and a salt. This needs no node:
+`--bytecode` takes each contract's `.init.hex` and `.runtime.hex`, either side by side or in a folder of the
+contract's name, as Bazel writes them. The plan refuses deployment data over 49,152 bytes (EIP-3860), gas over
+16,777,216 (EIP-7825, on Chapel and mainnet since Mendel; [bsc-evm.md](bsc-evm.md)), and a name over 32 bytes or a
+symbol over 12, which the factory would revert. `init` stores the two codes at about 22,100 gas per 32 bytes, so
+together they must stay near 20 KB.
+
+`factoryGas` and `firstLaunch.gas` start at that cap. Estimate the deployment, put the estimate in `factoryGas`, in
+decimal, and plan again:
 
 ```sh
-rbsc predict "$PREDICTED_FACTORY" "$DEPLOYER" "$(value_of .firstLaunch.salt)" \
-  --token-code "$WORK/token.code" --curve-code "$WORK/curve.code"
+rpc eth_estimateGas "[$(jq -c '.[0] | {from, to, data}' "$WORK/plan/transactions.json")]"
+plan
 ```
 
-## 7. Write the deployment
+The plan depends only on its inputs, so the same file, code and nonce always give the same transactions. Keep `NONCE`
+as it is until every step is done.
 
-The factory's init code reads its arguments from the bytes after it, ABI-encoded as one tuple:
+## 7. Sign outside
+
+Each step's `unsigned` is an EIP-155 legacy transaction, the RLP list `[nonce, gasPrice, gas, to, value, data, 97, 0,
+0]`, in hex:
 
 ```sh
-arguments=$(rbsc abi encode '(address,address,address,bytes32,uint256,uint256,uint256,uint256,bytes,bytes)' \
-  "$(value_of .launchpad.feeTo)" "$(value_of .launchpad.wbnb)" "$(value_of .launchpad.pancakeFactory)" \
-  "$(value_of .launchpad.pairCodeHash)" "$(value_of .launchpad.virtualWei)" "$(value_of .launchpad.virtualTokens)" \
-  "$(value_of .launchpad.saleTokens)" "$(value_of .launchpad.thresholdWei)" \
-  "$(cat "$WORK/token.code")" "$(cat "$WORK/curve.code")")
-printf '0x%s%s' "$(cat "$BUILT/programs/launchpad/launchpad.init.hex")" "${arguments#0x}" > "$WORK/factory.deploy"
-echo "bytes: $(( ($(wc -c < "$WORK/factory.deploy") - 2) / 2 ))"
-rpc eth_gasPrice '[]'
-rpc eth_estimateGas "[{\"from\":\"$DEPLOYER\",\"data\":\"$(cat "$WORK/factory.deploy")\"}]"
+jq -r '.[0].unsigned' "$WORK/plan/transactions.json" > "$WORK/plan/1.unsigned"
 ```
 
-Two limits apply. The deployment's data may hold at most 49,152 bytes (EIP-3860), and its gas may be at most
-16,777,216 (EIP-7825, on Chapel and mainnet since Mendel; [bsc-evm.md](bsc-evm.md)). `init` stores the two codes at
-about 22,100 gas per 32 bytes, so together they must stay near 20 KB. Put the gas price and the estimate, in decimal,
-into `gasPriceWei` and `factoryGas`, then write the transaction:
+The signer signs the Keccak hash of exactly those bytes with the deployer's key, and returns the list `[nonce, gasPrice,
+gas, to, value, data, v, r, s]` with `v` = 229 or 230, as `0x` and hex. Any wallet or offline tool that signs a raw
+legacy transaction will do; none is part of this repository, and none has been tried with it. Save its output as
+`$WORK/plan/1.signed`. The key stays in the signer: never in this repository, `WORK` or a shell variable.
+
+## 8. Send the factory and check the plan
 
 ```sh
-rbsc tx deploy "$WORK/factory.deploy" --chain 97 --nonce "$NONCE" \
-  --gas-price "$(value_of .gasPriceWei)" --gas "$(value_of .factoryGas)" > "$WORK/factory.unsigned"
-```
-
-## 8. Sign outside
-
-`$WORK/factory.unsigned` holds an EIP-155 legacy transaction, the RLP list `[nonce, gasPrice, gas, to, value, data,
-97, 0, 0]`, in hex. The signer signs the Keccak hash of exactly those bytes with the deployer's key, and returns the
-list `[nonce, gasPrice, gas, to, value, data, v, r, s]` with `v` = 229 or 230, as `0x` and hex. Any wallet or offline
-tool that signs a raw legacy transaction will do; none is part of this repository, and none has been tried with it.
-Save its output as `$WORK/factory.signed`. The key stays in the signer: never in this repository, `WORK` or a shell
-variable.
-
-## 9. Send and confirm
-
-```sh
-HASH=$(rbsc send "$(cat "$WORK/factory.signed")" --rpc "$RPC")
+HASH=$(rbsc send "$(cat "$WORK/plan/1.signed")" --rpc "$RPC")
 rpc eth_getTransactionReceipt "[\"$HASH\"]" | jq '{status, contractAddress, blockNumber}'
+rbsc plan check "$WORK/plan" --rpc "$RPC"
 ```
 
-Chapel makes a block every 450 ms, so the receipt follows within seconds. `status` must be `0x1` and
-`contractAddress` equal to `$PREDICTED_FACTORY`. Put that address in `deployed.factory` and the block, in decimal
-(`printf '%d' <blockNumber>`), in `deployed.startBlock`. Then:
+Chapel makes a block every 450 ms, so the receipt follows within seconds. `status` must be `0x1` and `contractAddress`
+the factory in `addresses.json`. `plan check` reads the code at each planned address and compares its Keccak hash with
+the plan's, calls the factory's `terms()` and, with a first launch, its `predict` for that launch, and compares the
+deployer's nonce with the next step's. It prints a line per finding:
+
+| Line | Meaning |
+|---|---|
+| `done` | Every contract the step creates holds the planned code |
+| `ok` | A view answers as planned, or one contract of a step holds the planned code |
+| `next` | The first step not done: ready to sign, or waiting for the deployer's nonce to reach the step's |
+| `later` | A step after the next one |
+| `mismatch` | Other code at a planned address, a view that answers otherwise, or the next step's nonce spent with nothing created; `plan check` then exits with 1 |
+
+A spent nonce means this plan can no longer come true: plan again from the nonce it names. Once step 1 is done, put
+the receipt's block in the server's config:
 
 ```sh
-FACTORY=$(value_of .deployed.factory)
-rbsc call "$FACTORY" "$(rbsc abi encode 'launchCount()')" --rpc "$RPC"
+block=$(printf '%d' "$(rpc eth_getTransactionReceipt "[\"$HASH\"]" | jq -r .blockNumber)")
+jq --argjson block "$block" '.startBlock = $block' "$WORK/plan/server.json" > "$WORK/server.json"
 ```
 
-prints a word of zeros: no launches yet.
+## 9. A first launch from the command line
 
-## 10. A first launch from the command line
+The launch's gas can be estimated only once the factory exists. Put the estimate in `firstLaunch.gas`, in decimal, and
+plan again with the same `NONCE`: the factory's transaction and every address stay as they were.
 
 ```sh
-SALT=$(value_of .firstLaunch.salt)
-launch=$(rbsc abi encode 'launch(string,string,bytes32,uint256)' \
-  "$(value_of .firstLaunch.name)" "$(value_of .firstLaunch.symbol)" "$SALT" "$(value_of .firstLaunch.minTokens)")
-NONCE=$(printf '%d' "$(rpc eth_getTransactionCount "[\"$DEPLOYER\",\"pending\"]")")
-rpc eth_estimateGas "[{\"from\":\"$DEPLOYER\",\"to\":\"$FACTORY\",\"data\":\"$launch\"}]"
-rbsc tx call "$FACTORY" "$launch" --chain 97 --nonce "$NONCE" \
-  --gas-price "$(value_of .gasPriceWei)" --gas "$(value_of .firstLaunch.gas)" > "$WORK/launch.unsigned"
+rpc eth_estimateGas "[$(jq -c '.[1] | {from, to, data}' "$WORK/plan/transactions.json")]"
+plan
+jq -r '.[1].unsigned' "$WORK/plan/transactions.json" > "$WORK/plan/2.unsigned"
 ```
 
-Put the estimate in `firstLaunch.gas` before the last line. A name may hold 32 bytes and a symbol 12. Sign
-`$WORK/launch.unsigned` as in step 8, into `$WORK/launch.signed`, then:
+Sign it as in step 7, into `$WORK/plan/2.signed`, then:
 
 ```sh
-rbsc send "$(cat "$WORK/launch.signed")" --rpc "$RPC"
-rbsc logs "$FACTORY" --from "$(value_of .deployed.startBlock)" --rpc "$RPC"
-rbsc abi decode '(address,address)' \
-  "$(rbsc call "$FACTORY" "$(rbsc abi encode 'predict(address,bytes32)' "$DEPLOYER" "$SALT")" --rpc "$RPC")"
+rbsc send "$(cat "$WORK/plan/2.signed")" --rpc "$RPC"
+rbsc plan check "$WORK/plan" --rpc "$RPC"
+rbsc logs "$(jq -r .factory "$WORK/plan/addresses.json")" --from "$block" --rpc "$RPC"
 ```
 
-The log is `Launched`; its topics 1 and 2 are the token and the curve, which must match both `rbsc predict`
-in step 6 and the factory's own `predict` on the last line. With `--value` the creator would also make the first buy.
+Every step should be `done`. The log is `Launched`; its topics 1 and 2 are the token and the curve of
+`addresses.json`. A name may hold 32 bytes and a symbol 12. The planned launch sends no BNB, so the creator makes no
+first buy. Without `firstLaunch` in `chapel.json`, the plan holds the factory alone.
 
-## 11. Write the server's config
-
-The keys are those of [kit/server](../kit/server/README.md). The terms must be exactly the ones the factory holds:
-the server prices every curve from them.
-
-```sh
-jq '{listen: .server.listen, rpc: .network.localRpc, chainId: .network.chainId,
-     factory: .deployed.factory, wbnb: .launchpad.wbnb, startBlock: (.deployed.startBlock | tonumber),
-     explorer: .network.explorer,
-     terms: {virtualWei: .launchpad.virtualWei, virtualTokens: .launchpad.virtualTokens,
-             thresholdWei: .launchpad.thresholdWei}}' "$WORK/chapel.json" > "$WORK/server.json"
-```
-
-## 12. Run the server and open the web app
+## 10. Run the server and open the web app
 
 ```sh
 "$BUILT/kit/server/server" "$WORK/server.json"
 ```
 
-Run it from the repository's root, where it finds `web/`, `brand/` and each program's `promises.json`. Open
-`http://127.0.0.1:8080/` in a browser with a wallet. The app asks the wallet to switch to chain 97, and to add it if the
-wallet lacks it. A launch, buy or sale on the page is signed and sent by that wallet. In the container, `rpc` must name
-the proxy as the container sees the host, and `listen` must be reachable through a published port; neither is tried.
+The keys are those of [kit/server](../kit/server/README.md). The server reads the curve terms once at start-up from the
+factory's `terms()`, which `plan check` has compared with `chapel.json`. Run it from the repository's root, where it
+finds `web/`, `brand/` and each program's `promises.json`. Open `http://127.0.0.1:8080/` in a browser with a wallet.
+The app asks the wallet to switch to chain 97, and to add it if the wallet lacks it. A launch, buy or sale on the page
+is signed and sent by that wallet. In the container, `rpc` must name the proxy as the container sees the host, and
+`listen` must be reachable through a published port; neither is tried.
 
 ## Not yet in place
 
