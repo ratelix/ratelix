@@ -31,8 +31,13 @@ pub fn message(text: &str) -> Result<Vec<u8>, CliError> {
     }
 }
 
+/// A whole number in decimal digits only, so `+5` or ` 5` is refused rather than read.
 pub fn number<T: FromStr>(what: &'static str, text: &str) -> Result<T, CliError> {
-    text.parse().map_err(|_| CliError::NotANumber { what, text: text.to_string() })
+    let refused = || CliError::NotANumber { what, text: text.to_string() };
+    if text.is_empty() || !text.bytes().all(|byte| byte.is_ascii_digit()) {
+        return Err(refused());
+    }
+    text.parse().map_err(|_| refused())
 }
 
 fn exact<const N: usize>(what: &'static str, text: &str) -> Result<[u8; N], CliError> {
