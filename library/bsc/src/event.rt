@@ -1,0 +1,41 @@
+// SPDX-License-Identifier: Apache-2.0
+
+//! Events: logs with up to four topics, which indexers and wallets read.
+
+use abi::selectors::{APPROVAL_TOPIC, TRANSFER_TOPIC};
+use abi::{Address, U256, Word};
+use crate::raw;
+
+/// Records a log with `topics` and `data`.
+#[partial]
+#[unconfined]
+pub fn emit(topics: &[Word], data: &[u8])
+    requires { length topics.now ≤ 4 }
+    ensures { specs.Logged topics.now data.now }
+    panics_only_if { ⊥ }
+    spec { λ run. limited_to (λ _ _ _. call_named "log" ∪ call_named "exit") this-clauses run }
+{
+    raw::log(topics, data);
+}
+
+/// Records BEP-20's `Transfer(from, to, amount)`.
+#[partial]
+#[unconfined]
+pub fn transfer(from: Address, to: Address, amount: U256)
+    ensures { specs.Logged (specs.transfer_topics from to) (specs.abi.word_of amount) }
+    panics_only_if { ⊥ }
+    spec { λ run. limited_to (λ _ _ _ _. call_named "log" ∪ call_named "exit") this-clauses run }
+{
+    emit(&[TRANSFER_TOPIC, from.to_word(), to.to_word()], &amount.to_word());
+}
+
+/// Records BEP-20's `Approval(owner, spender, amount)`.
+#[partial]
+#[unconfined]
+pub fn approval(owner: Address, spender: Address, amount: U256)
+    ensures { specs.Logged (specs.approval_topics owner spender) (specs.abi.word_of amount) }
+    panics_only_if { ⊥ }
+    spec { λ run. limited_to (λ _ _ _ _. call_named "log" ∪ call_named "exit") this-clauses run }
+{
+    emit(&[APPROVAL_TOPIC, owner.to_word(), spender.to_word()], &amount.to_word());
+}
