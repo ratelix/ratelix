@@ -13,7 +13,7 @@ at the end of [CONTRIBUTING.md](../CONTRIBUTING.md).
 | RX-03 | A Rust package is refused when it depends on, lists as a workspace member, or patches in a package from a folder its row does not allow. | Structure check |
 | RX-04 | An AnTT file is judged by its project's mounts and a Rattle file by its crate's dependencies; a file whose dependencies cannot be read is refused. | Structure check |
 | RX-05 | A project file may not name a path outside the repository, and a folder may mount the pinned Rattle only where its row names the part of Rattle involved. | Structure check |
-| RX-06 | A script for a browser or a shell is refused outside `web/`, and `web/` may hold one at most. | Structure check |
+| RX-06 | A browser script is refused outside `web/`, and `web/` may hold one at most. A shell script is refused outside `toolchain/` and `compiler/export/`, when a shebang runs anything but Bash, and when it lacks the line `set -euo pipefail`. | Structure check |
 | RX-07 | `docs/records/trace.md` must equal what the trace check builds from the rules, the files of `docs/records/`, the citations in tests and proofs, and commit trailers. | Trace check |
 | RX-08 | A record row in the wrong form, an ID used twice, and a citation of an ID that no record holds are refused. | Trace check |
 | RX-09 | A citation inside a test counts only if that test is built and not skipped. | Trace check |

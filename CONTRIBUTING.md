@@ -37,8 +37,10 @@ those projects' code, never our opcode table, since a judge sharing code with it
 Contracts, `library/`, `kit/` and the compiler are Rattle (`.rt`), every promise stated in `requires`, `ensures` and
 invariants rather than prose, and Rattle's `unsafe` confined to `library/bsc/src/raw`. The BSC model, specifications and
 proofs are AnTT. Rust is only for the judges and checks in `verify/` and `tools/`, with `unsafe` forbidden, warnings and
-`clippy::pedantic` denied, public items documented, and toolchain and lint levels committed (RX-16). The one script is
-the wallet glue in `web/`, kept minimal because nothing proves it (RX-06). Hand-written MIR is allowed only for code
+`clippy::pedantic` denied, public items documented, and toolchain and lint levels committed (RX-16). Scripts are kept
+minimal because nothing proves them: one browser script, the wallet glue in `web/`, and the Bash in `toolchain/` and
+`compiler/export/` that fetches, builds and runs Rattle, which sets `set -euo pipefail` ([decision
+005](docs/decisions/005-rattle-toolchain-and-patched-copy.md), RX-06). Hand-written MIR is allowed only for code
 Rattle's compiler cannot yet build, with the reason beside it. Formatters own layout.
 
 ## Reuse and dependencies

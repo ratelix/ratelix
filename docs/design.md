@@ -99,8 +99,8 @@ Rattle's paths are read at the pinned commit. Some consequences of the table:
 - `verify/`, `tools/` and `web/` use nothing of ours. A judge or a check must not share code with the thing it judges,
   and the web files talk to the server only through the launchpad API.
 
-This is the layer table that the layers check enforces (RX-02 to RX-05); the same check refuses a script anywhere
-outside `web/` (RX-06).
+This is the layer table that the structure check enforces (RX-02 to RX-05). The same check refuses a browser script
+outside `web/` and a shell script outside `toolchain/` and `compiler/export/` (RX-06).
 
 ## Interfaces written first
 
