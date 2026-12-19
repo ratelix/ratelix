@@ -1,0 +1,129 @@
+// SPDX-License-Identifier: Apache-2.0
+
+//! Laying out an ABI tuple: a head of one word per field, then a tail that dynamic fields point into. Return data is
+//! the tuple alone, and a call's input is its selector and then the tuple.
+
+use alloc::vec::Vec;
+use core::marker::Model;
+use crate::selectors::Selector;
+use crate::word::{Address, U256, Word};
+
+/// A tuple being written, field by field in order. A clause sees its head, its tail and how many fields it has.
+#[derive(Drop)]
+pub struct Writer {
+    head: Vec<u8>,
+    tail: Vec<u8>,
+    fields: usize,
+}
+
+impl Model for Writer {
+    ghost Value = { List ℕ × List ℕ × ℕ };
+    ghost Writer = { λ head tail fields. (head, tail, fields) };
+}
+
+impl Writer {
+    /// An empty tuple that will have `fields` fields.
+    pub fn new(fields: usize) -> Writer
+        ensures { result ≡ ([], [], fields) }
+    {
+        Writer { head: Vec::new(), tail: Vec::new(), fields }
+    }
+
+    /// Writes the next field's word as it stands.
+    pub fn word(&mut self, word: &Word)
+        requires { length self.old.0 < 32 * self.old.2 }
+        ensures { self.new ≡ (self.old.0 ++ word.now, self.old.1, self.old.2) }
+    {
+        self.head.extend_from_slice(word);
+    }
+
+    /// Writes the next field as a `bytes32`.
+    pub fn bytes32(&mut self, word: &Word)
+        requires { length self.old.0 < 32 * self.old.2 }
+        ensures { self.new ≡ (self.old.0 ++ word.now, self.old.1, self.old.2) }
+    {
+        self.word(word);
+    }
+
+    /// Writes the next field as an `address`.
+    pub fn address(&mut self, who: Address)
+        requires { length self.old.0 < 32 * self.old.2 }
+        ensures { self.new ≡ (self.old.0 ++ specs.address_word who, self.old.1, self.old.2) }
+    {
+        self.word(&who.to_word());
+    }
+
+    /// Writes the next field as a `uint256`.
+    pub fn uint256(&mut self, number: U256)
+        requires { length self.old.0 < 32 * self.old.2 }
+        ensures { self.new ≡ (self.old.0 ++ specs.word_of number, self.old.1, self.old.2) }
+    {
+        self.word(&number.to_word());
+    }
+
+    /// Writes the next field as a `uint256` that holds a 128-bit amount.
+    pub fn amount(&mut self, amount: u128)
+        requires { length self.old.0 < 32 * self.old.2 }
+        ensures { self.new ≡ (self.old.0 ++ specs.word_of amount, self.old.1, self.old.2) }
+    {
+        self.word(&U256::from_u128(amount).to_word());
+    }
+
+    /// Writes the next field as a `bool`: 1 for true, 0 for false.
+    pub fn boolean(&mut self, value: bool)
+        requires { length self.old.0 < 32 * self.old.2 }
+        ensures { self.new ≡ (self.old.0 ++ specs.word_of (cond value 1 0), self.old.1, self.old.2) }
+    {
+        let mut word = [0u8; 32];
+        if value {
+            word[31] = 1;
+        }
+        self.word(&word);
+    }
+
+    /// Writes the next field as dynamic `bytes`: the head gets their offset from the start of the tuple, and the tail
+    /// gets their length's word, the bytes, and zeros up to a whole word.
+    pub fn bytes(&mut self, data: &[u8])
+        requires head { length self.old.0 < 32 * self.old.2 }
+        requires size { 32 * self.old.2 + length self.old.1 + length data.now + 64 < 2 ^ 32 }
+        ensures {
+            self.new ≡ (
+                self.old.0 ++ specs.word_of (32 * self.old.2 + length self.old.1),
+                self.old.1 ++ specs.bytes_entry data.now,
+                self.old.2
+            )
+        }
+    {
+        let offset = 32 * self.fields + self.tail.len();
+        self.word(&U256::from_u128(offset as u128).to_word());
+        self.tail.extend_from_slice(&U256::from_u128(data.len() as u128).to_word());
+        self.tail.extend_from_slice(data);
+        let padding = (32 - data.len() % 32) % 32;
+        for _ in 0..padding {
+            self.tail.push(0);
+        }
+    }
+
+    /// The tuple: its head, then its tail.
+    pub fn finish(self) -> Vec<u8>
+        requires { length self.0 ≡ 32 * self.2 }
+        ensures { result ≡ self.0 ++ self.1 }
+    {
+        let Writer { mut head, tail, fields: _ } = self;
+        head.extend_from_slice(&tail);
+        head
+    }
+
+    /// A call's input: the selector, then the tuple.
+    pub fn finish_call(self, selector: Selector) -> Vec<u8>
+        requires { length self.0 ≡ 32 * self.2 }
+        ensures { result ≡ selector ++ self.0 ++ self.1 }
+    {
+        let Writer { head, tail, fields: _ } = self;
+        let mut input = Vec::new();
+        input.extend_from_slice(&selector);
+        input.extend_from_slice(&head);
+        input.extend_from_slice(&tail);
+        input
+    }
+}

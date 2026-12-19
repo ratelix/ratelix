@@ -1,0 +1,15 @@
+-- SPDX-License-Identifier: Apache-2.0
+
+-- What a writer puts in the tail for dynamic bytes.
+
+from RattleGenerated.Prelude use List, length, ℕ, ◌%◌, ◌++◌, ◌-◌
+from Rattle.abi.specs.Words use word_of
+from native.List use replicate
+
+-- Zero bytes that bring `size` up to a whole number of words.
+abbrev pub padding : ℕ → ℕ
+padding size = (32 - size % 32) % 32
+
+-- Dynamic bytes in the tail: their length's word, the bytes, then the padding.
+abbrev pub bytes_entry : List ℕ → List ℕ
+bytes_entry data = word_of (length data) ++ data ++ replicate (padding (length data)) 0

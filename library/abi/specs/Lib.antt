@@ -4,8 +4,10 @@
 
 pub mod Reading
 pub mod Words
+pub mod Writing
 
 pub use Rattle.core.specs.Numbers.Bits as bits
 pub use Rattle.core.specs.Numbers.Int as int
 pub from Rattle.abi.specs.Reading use *
 pub from Rattle.abi.specs.Words use *
+pub from Rattle.abi.specs.Writing use *

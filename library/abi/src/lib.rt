@@ -7,10 +7,12 @@
 mod reader;
 pub mod selectors;
 mod word;
+mod writer;
 
 pub use reader::{Reader, selector_of};
 pub use selectors::Selector;
 pub use word::{Address, U256, Word};
+pub use writer::Writer;
 
 /// Why an ABI value was refused where it entered.
 #[derive(Clone, Copy, PartialEq, Eq)]
