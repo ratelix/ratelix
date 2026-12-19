@@ -1,0 +1,96 @@
+// SPDX-License-Identifier: Apache-2.0
+
+//! What the backend writes: opcodes, pushes, and places that the linker resolves.
+
+use crate::opcode::Opcode;
+
+/// A number for a push, as 32 big-endian bytes.
+#[derive(Clone, Copy)]
+pub struct Immediate {
+    pub bytes: [u8; 32],
+}
+
+impl Immediate {
+    pub fn of(n: u128) -> Immediate {
+        let mut bytes = [0u8; 32];
+        let mut rest = n;
+        let mut i = 32;
+        while i > 16 {
+            i -= 1;
+            bytes[i] = (rest & 0xff) as u8;
+            rest >>= 8;
+        }
+        Immediate { bytes }
+    }
+
+    /// 2^256 - 1.
+    pub fn all_ones() -> Immediate {
+        Immediate { bytes: [0xffu8; 32] }
+    }
+
+    /// The same byte, 32 times.
+    pub fn repeated(byte: u8) -> Immediate {
+        Immediate { bytes: [byte; 32] }
+    }
+
+    /// Bytes the shortest push needs; 0 for zero, which is `PUSH0`.
+    pub fn width(&self) -> usize {
+        let mut i = 0;
+        while i < 32 && self.bytes[i] == 0 {
+            i += 1;
+        }
+        32 - i
+    }
+}
+
+/// A position in the code. Code labels are `JUMPDEST`s; data labels mark bytes after the code.
+#[derive(Clone, Copy)]
+pub enum Label {
+    /// A function's entry.
+    Function(u32),
+    /// A shared routine's entry.
+    Routine(u32),
+    /// A place inside one function: the function, then the place's number within it.
+    Local(u32, u32),
+    /// A run of bytes after the code, such as the image or the runtime code inside init code.
+    Data(u32),
+}
+
+impl Label {
+    pub fn is(self, other: Label) -> bool {
+        match (self, other) {
+            (Label::Function(a), Label::Function(b)) => a == b,
+            (Label::Routine(a), Label::Routine(b)) => a == b,
+            (Label::Local(f, a), Label::Local(g, b)) => f == g && a == b,
+            (Label::Data(a), Label::Data(b)) => a == b,
+            _ => false,
+        }
+    }
+}
+
+/// A place in the image, whose words address the linker fixes.
+#[derive(Clone, Copy)]
+pub struct Place {
+    pub index: u32,
+}
+
+/// One step of code before linking.
+#[derive(Clone, Copy)]
+pub enum Piece {
+    /// An opcode without push data.
+    Op(Opcode),
+    /// The shortest push of a number.
+    Push(Immediate),
+    /// `PUSH2` of a label's offset in the code. Code is below 2^16 bytes, so one width serves all.
+    PushLabel(Label),
+    /// `PUSH3` of a place's words address. Every words address is below B = 2^24 - 1.
+    PushPlace(Place),
+    /// A `JUMPDEST`, where a code label is.
+    Mark(Label),
+}
+
+/// `PUSH2` and its two bytes.
+pub const LABEL_PUSH_SIZE: usize = 3;
+
+/// `PUSH3` and its three bytes.
+pub const PLACE_PUSH_SIZE: usize = 4;

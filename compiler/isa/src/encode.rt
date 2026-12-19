@@ -1,0 +1,75 @@
+// SPDX-License-Identifier: Apache-2.0
+
+//! Bytes from the opcode table, which refuse every opcode the table does not allow.
+
+use crate::instruction::{Immediate, LABEL_PUSH_SIZE, PLACE_PUSH_SIZE};
+use crate::opcode::{byte, is_allowed, push_of_width, row, Opcode};
+
+/// Why an opcode can't be written.
+#[derive(Clone, Copy, Debug)]
+pub enum Refused {
+    /// The table marks it unused or forbidden.
+    NotAllowed(Opcode),
+    /// It carries push data, so it goes through `push`.
+    NeedsData(Opcode),
+}
+
+/// Writes an opcode that carries no data.
+pub fn opcode(out: &mut Vec<u8>, op: Opcode) -> Result<(), Refused> {
+    if !is_allowed(op) {
+        return Err(Refused::NotAllowed(op));
+    }
+    if row(op).immediate != 0 {
+        return Err(Refused::NeedsData(op));
+    }
+    out.push(byte(op));
+    Ok(())
+}
+
+/// Writes the shortest push of a number: `PUSH0` for zero.
+pub fn push(out: &mut Vec<u8>, n: Immediate) {
+    let width = n.width();
+    push_bytes(out, width, &n.bytes);
+}
+
+/// Writes `PUSH2` of a code offset.
+pub fn push_label(out: &mut Vec<u8>, offset: u16) {
+    let n = Immediate::of(offset as u128);
+    push_bytes(out, LABEL_PUSH_SIZE - 1, &n.bytes);
+}
+
+/// Writes `PUSH3` of a words address.
+pub fn push_place(out: &mut Vec<u8>, address: u32) {
+    let n = Immediate::of(address as u128);
+    push_bytes(out, PLACE_PUSH_SIZE - 1, &n.bytes);
+}
+
+/// Writes `JUMPDEST`.
+pub fn jumpdest(out: &mut Vec<u8>) {
+    out.push(byte(Opcode::JumpDest));
+}
+
+/// Rewrites the two bytes of a `PUSH2` that starts at `at`.
+pub fn patch_label(code: &mut Vec<u8>, at: usize, offset: u16) {
+    code[at + 1] = (offset >> 8) as u8;
+    code[at + 2] = (offset & 0xff) as u8;
+}
+
+/// Rewrites the three bytes of a `PUSH3` that starts at `at`.
+pub fn patch_place(code: &mut Vec<u8>, at: usize, address: u32) {
+    code[at + 1] = ((address >> 16) & 0xff) as u8;
+    code[at + 2] = ((address >> 8) & 0xff) as u8;
+    code[at + 3] = (address & 0xff) as u8;
+}
+
+fn push_bytes(out: &mut Vec<u8>, width: usize, bytes: &[u8; 32]) {
+    match push_of_width(width) {
+        Some(op) => out.push(byte(op)),
+        None => return,
+    }
+    let mut i = 32 - width;
+    while i < 32 {
+        out.push(bytes[i]);
+        i += 1;
+    }
+}

@@ -1,0 +1,13 @@
+// SPDX-License-Identifier: Apache-2.0
+
+//! EVM instructions as data, and their bytes.
+
+#![targets("x86_64-linux")]
+
+mod encode;
+mod instruction;
+mod opcode;
+
+pub use encode::{jumpdest, opcode, patch_label, patch_place, push, push_label, push_place, Refused};
+pub use instruction::{Immediate, Label, Piece, Place, LABEL_PUSH_SIZE, PLACE_PUSH_SIZE};
+pub use opcode::{byte, data_after, is_allowed, push_of_width, row, Opcode, Row, Usage, JUMPDEST_BYTE};
