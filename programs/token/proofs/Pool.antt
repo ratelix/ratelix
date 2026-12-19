@@ -1,0 +1,32 @@
+-- Copyright 2026 The Ratelix Authors
+-- SPDX-License-Identifier: Apache-2.0
+
+from Prim.Native.Nat use ℕ
+from RattleGenerated.Prelude use None, Some
+from native.Bool use eqb, eqb-eq-true_iff, leb
+from std.Bool use Bool, cond, false, not, true, ◌&&◌, ◌||◌
+from std.Path use ap, refl, ◌∙◌, ◌≡◌
+from Rattle.token.specs.Model use Book, Terms, may_receive, moved, spent, with_allowance
+from Rattle.token.crate.proofs.Goals use pool-shut
+
+-- While the pool is shut, it may receive nothing.
+shut_pool_refuses : (terms : Terms) (book : Book) → book.pool_open ≡ false
+    → may_receive terms book terms.pool ≡ false
+shut_pool_refuses terms book shut =
+    let self : eqb terms.pool terms.pool ≡ true = (eqb-eq-true_iff terms.pool terms.pool).1 refl in
+    ap (λ (is_open : Bool). is_open || not (eqb terms.pool terms.pool)) shut ∙ ap not self
+
+-- Promise, the pool is shut until graduation: while the pool is shut, every transfer to it is refused.
+pub pool_shut : pool-shut
+pool_shut terms book shut sender spender amount =
+    let refused = shut_pool_refuses terms book shut in
+    let sent : Book = record book { balance = moved book.balance sender terms.pool amount } in
+    let sent_for : Book = record book {
+      balance = moved book.balance sender terms.pool amount;
+      allowance = with_allowance book.allowance sender spender (spent (book.allowance sender spender) amount);
+    } in
+    (ap (λ (test : Bool). cond (test && leb amount (book.balance sender)) (Some sent) None) refused,
+      ap (λ (test : Bool).
+          cond (test && leb amount (book.balance sender) && leb amount (book.allowance sender spender))
+            (Some sent_for) None)
+        refused)

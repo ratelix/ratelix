@@ -1,0 +1,14 @@
+The shut pool rule checks the curve's address instead of the pool's, so the pool can be seeded before graduation.
+pool_shut must fail in shut_pool_refuses: nothing says the pool is not the curve.
+
+--- a/programs/token/specs/Model.antt
++++ b/programs/token/specs/Model.antt
+@@ -47,7 +47,7 @@
+ 
+ -- The only rule a plain BEP-20 lacks: before graduation, the pool receives nothing.
+ abbrev pub may_receive : Terms → Book → ℕ → Bool
+-may_receive terms book to = book.pool_open || not (eqb to terms.pool)
++may_receive terms book to = book.pool_open || not (eqb to terms.curve)
+ 
+ pub data Step : Type 0 where
+   transfer : (sender to amount : ℕ) → Step

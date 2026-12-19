@@ -11,3 +11,4 @@ pub ruleset default_tactic = (auto)
 pub mod Goals
 pub mod Supply
 pub mod Honeypot
+pub mod Pool
