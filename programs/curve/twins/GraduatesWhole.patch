@@ -1,0 +1,14 @@
+Graduation sends the LP tokens to the fee address instead of the dead address.
+graduates_whole must fail in bought_whole: lp_to is no longer dead.
+
+--- a/programs/curve/specs/Model.antt
++++ b/programs/curve/specs/Model.antt
+@@ -86,7 +86,7 @@
+   book = record book { raised_wei = 0; closed = true };
+   payments = [ record { to = terms.wbnb; wei = book.raised_wei } ];
+   to_pair_wei = book.raised_wei;
+-  lp_to = dead;
++  lp_to = terms.fee_to;
+   graduated = true;
+ }
+ 

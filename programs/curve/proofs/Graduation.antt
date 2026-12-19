@@ -1,0 +1,53 @@
+-- Copyright 2026 The Ratelix Authors
+-- SPDX-License-Identifier: Apache-2.0
+
+from Prim.Native.Nat use ℕ, ◌+◌, ◌-◌
+from RattleGenerated.Prelude use Some
+from native.Bool use leb, ltb
+from std.Bool use Bool, cond, false, false≢true, true
+from std.List use List, []
+from std.Path use ap, refl, subst, ◌∙◌, ◌≡◌
+from Rattle.curve.specs.Model use
+    Book, Outcome, Terms, after_buy, buy, buy_accepted, claim_fees, dead, fee_of, graduating, sell, sell_accepted,
+    trading
+from Rattle.curve.crate.proofs.Outcomes use accepted_as, bought_outcome, claimed_outcome, sold_outcome
+from Rattle.curve.crate.proofs.Goals use graduates-whole
+
+-- Everything raised goes to the pair, the LP tokens go to the dead address, and the curve closes.
+abbrev Whole : Terms → Book → (paid_wei : ℕ) → Outcome → Type 0
+Whole terms book paid_wei outcome =
+    (outcome.to_pair_wei ≡ book.raised_wei + (paid_wei - fee_of paid_wei))
+    × (outcome.lp_to ≡ dead) × (outcome.book.closed ≡ true) × (outcome.book.raised_wei ≡ 0)
+
+abbrev graduated_of : Outcome → Bool
+graduated_of outcome = outcome.graduated
+
+abbrev bought_with : Terms → Book → (paid_wei : ℕ) → Bool → Outcome
+bought_with terms book paid_wei graduates =
+    cond graduates (graduating terms (after_buy terms book paid_wei)) (trading (after_buy terms book paid_wei) [])
+
+bought_whole : (terms : Terms) (book : Book) (paid_wei : ℕ) (graduates : Bool)
+    → graduated_of (bought_with terms book paid_wei graduates) ≡ true
+    → Whole terms book paid_wei (bought_with terms book paid_wei graduates)
+bought_whole _ _ _ true _ = (refl, refl, refl, refl)
+bought_whole _ _ _ false never = absurd (false≢true never)
+
+-- Promise, graduation can't be captured (2 of 3): the buy that reaches the threshold moves every wei raised to the
+-- pair fixed at `init`, sends the LP tokens to the dead address and closes the curve; the buyer chooses none of it.
+pub graduates_whole : graduates-whole
+graduates_whole terms book _ (buy buyer paid_wei min_tokens) outcome stepped graduated =
+    let (_, is_outcome) =
+      accepted_as (buy_accepted terms book paid_wei min_tokens) (bought_outcome terms book paid_wei) outcome stepped in
+    let graduates = leb terms.threshold_wei (after_buy terms book paid_wei).raised_wei in
+    let was : graduated_of (bought_outcome terms book paid_wei) ≡ true = ap graduated_of is_outcome ∙ graduated in
+    let whole : Whole terms book paid_wei outcome =
+      subst (λ (it : Outcome). Whole terms book paid_wei it) is_outcome
+        (bought_whole terms book paid_wei graduates was) in
+    (buyer, paid_wei, min_tokens, refl, whole.0, whole.1, whole.2, whole.3)
+graduates_whole terms book _ (sell seller tokens min_wei) outcome stepped graduated =
+    let (_, is_outcome) =
+      accepted_as (sell_accepted terms book tokens min_wei) (sold_outcome terms book seller tokens) outcome stepped in
+    absurd (false≢true (ap graduated_of is_outcome ∙ graduated))
+graduates_whole terms book _ claim_fees outcome stepped graduated =
+    let (_, is_outcome) = accepted_as (ltb 0 book.fees_owed_wei) (claimed_outcome terms book) outcome stepped in
+    absurd (false≢true (ap graduated_of is_outcome ∙ graduated))
