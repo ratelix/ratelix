@@ -6,7 +6,8 @@ use crate::contract::{self, CurveEvent, Interface};
 use crate::launch::Launch;
 use crate::store::{Batch, Store};
 use abi::Address;
-use rpc::{Block, Client, Log, RpcError};
+use abi::selectors::TOTAL_SUPPLY;
+use rpc::{Client, Log, RpcError};
 use std::sync::{Arc, Mutex};
 use std::thread;
 use std::time::Duration;
@@ -94,8 +95,7 @@ impl Indexer {
     }
 
     fn supply(&self, token: Address) -> Result<u128, RpcError> {
-        let input = hex::encode(&contract::total_supply_call());
-        let output = self.client.eth_call(&address::show(token), &input, Block::Latest)?;
+        let output = contract::call(&self.client, token, &contract::view_call(TOTAL_SUPPLY))?;
         contract::returned_amount(&output).map_err(|_| RpcError::BadReply("totalSupply is not an amount"))
     }
 }

@@ -2,11 +2,18 @@
 // SPDX-License-Identifier: Apache-2.0
 
 use crate::amount;
-use crate::config::Terms;
 use abi::{Address, Word};
 use std::collections::VecDeque;
 
 const KEPT_TRADES: usize = 100;
+
+/// The curve terms the factory gives every launch: its virtual reserves and the BNB at which a curve graduates.
+#[derive(Clone, Copy)]
+pub struct Terms {
+    pub virtual_wei: u128,
+    pub virtual_tokens: u128,
+    pub threshold_wei: u128,
+}
 
 /// A launch as its `Launched` event announced it.
 pub struct Announced {

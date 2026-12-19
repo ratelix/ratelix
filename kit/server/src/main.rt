@@ -20,14 +20,16 @@ mod routes;
 mod store;
 
 use abi::Address;
+use abi::selectors::TERMS;
 use config::{Config, ConfigError};
 use contract::{Interface, Quote};
 use http::{Response, Status};
 use indexer::Indexer;
 use json::Value;
+use launch::Terms;
 use promises::PromiseError;
 use routes::Route;
-use rpc::{Block, Client, RpcError};
+use rpc::{Client, RpcError};
 use std::io::ErrorKind;
 use std::net::{TcpListener, TcpStream};
 use std::sync::{Arc, Mutex};
@@ -41,6 +43,7 @@ enum StartError {
     Usage,
     Config(ConfigError),
     Rpc(RpcError),
+    Terms,
     Promises(PromiseError),
     Listen(ErrorKind),
 }
@@ -48,6 +51,7 @@ enum StartError {
 /// What the serving thread reads.
 struct App {
     config: Config,
+    terms: Terms,
     client: Client,
     interface: Interface,
     promises: Value,
@@ -73,8 +77,10 @@ fn start() -> Result<(), StartError> {
     let interface = Interface::new();
     let indexer_client = Client::new(&config.rpc_url).map_err(StartError::Rpc)?;
     let indexer = Indexer::new(indexer_client, interface, config.factory, config.start_block, store.clone());
+    let client = Client::new(&config.rpc_url).map_err(StartError::Rpc)?;
     let app = App {
-        client: Client::new(&config.rpc_url).map_err(StartError::Rpc)?,
+        terms: read_terms(&client, config.factory)?,
+        client,
         promises: promises::load().map_err(StartError::Promises)?,
         config,
         interface,
@@ -84,6 +90,12 @@ fn start() -> Result<(), StartError> {
     eprintln!("server: listening on {}", app.config.listen);
     serve(&listener, &app);
     Ok(())
+}
+
+/// Every launch shares the terms fixed at the factory's `init`, so they are read once.
+fn read_terms(client: &Client, factory: Address) -> Result<Terms, StartError> {
+    let output = contract::call(client, factory, &contract::view_call(TERMS)).map_err(StartError::Rpc)?;
+    contract::returned_terms(&output).map_err(|_| StartError::Terms)
 }
 
 fn serve(listener: &TcpListener, app: &App) {
@@ -117,12 +129,12 @@ fn respond(app: &App, method: &str, target: &str) -> Response {
         Route::Config => Response::json(&api::config(&app.config)),
         Route::Launches { offset, limit } => {
             let store = app.store.lock();
-            Response::json(&api::launches(&store, &app.config.terms, offset, limit))
+            Response::json(&api::launches(&store, &app.terms, offset, limit))
         }
         Route::Token(token) => {
             let store = app.store.lock();
             match store.by_token(token) {
-                Some(launch) => Response::json(&api::token(launch, &app.config.terms, &app.promises)),
+                Some(launch) => Response::json(&api::token(launch, &app.terms, &app.promises)),
                 None => Response::error(Status::NotFound, "no launch has this token"),
             }
         }
@@ -144,8 +156,7 @@ fn answer_quote(app: &App, curve: Address, quote: Quote) -> Response {
     if !app.store.lock().has_curve(curve) {
         return Response::error(Status::NotFound, "no launch has this curve");
     }
-    let input = hex::encode(&app.interface.quote_call(quote));
-    let output = match app.client.eth_call(&address::show(curve), &input, Block::Latest) {
+    let output = match contract::call(&app.client, curve, &app.interface.quote_call(quote)) {
         Ok(output) => output,
         Err(RpcError::Node { message, .. }) => return Response::error(Status::BadRequest, &message),
         Err(error) => {

@@ -1,10 +1,14 @@
 // Copyright 2026 The Ratelix Authors
 // SPDX-License-Identifier: Apache-2.0
 
-use crate::launch::{Announced, Side, Trade};
-use abi::selectors::TOTAL_SUPPLY;
+use crate::address;
+use crate::launch::{Announced, Side, Terms, Trade};
 use abi::{Address, DecodeError, Reader, SELECTOR_BYTES, Selector, Word, Writer};
-use rpc::Log;
+use rpc::{Block, Client, Log, RpcError};
+
+const VIRTUAL_WEI_FIELD: usize = 0;
+const VIRTUAL_TOKENS_FIELD: usize = 1;
+const THRESHOLD_WEI_FIELD: usize = 3;
 
 /// What a log from a curve says happened.
 pub enum CurveEvent {
@@ -118,9 +122,24 @@ impl Interface {
     }
 }
 
-/// The input of `totalSupply()`.
-pub fn total_supply_call() -> Vec<u8> {
-    Writer::new(0).finish_call(TOTAL_SUPPLY)
+/// What calling `to` with `input` returns at the latest block.
+pub fn call(client: &Client, to: Address, input: &[u8]) -> Result<Vec<u8>, RpcError> {
+    client.eth_call(&address::show(to), &hex::encode(input), Block::Latest)
+}
+
+/// The input of a view that takes no argument.
+pub fn view_call(selector: Selector) -> Vec<u8> {
+    Writer::new(0).finish_call(selector)
+}
+
+/// The factory's `terms()`: `(virtualWei, virtualTokens, saleTokens, thresholdWei)`, of which pricing needs three.
+pub fn returned_terms(data: &[u8]) -> Result<Terms, DecodeError> {
+    let fields = Reader::of_data(data);
+    Ok(Terms {
+        virtual_wei: fields.amount(VIRTUAL_WEI_FIELD)?,
+        virtual_tokens: fields.amount(VIRTUAL_TOKENS_FIELD)?,
+        threshold_wei: fields.amount(THRESHOLD_WEI_FIELD)?,
+    })
 }
 
 /// The single `uint256` a view returned, below 2^128.

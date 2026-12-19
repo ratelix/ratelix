@@ -5,10 +5,5 @@
   "factory": "0x0000000000000000000000000000000000000000",
   "wbnb": "0xae13d989dac2f0debff460ac112a837c89baa7cd",
   "startBlock": 0,
-  "explorer": "https://testnet.bscscan.com",
-  "terms": {
-    "virtualWei": "8000000000000000000",
-    "virtualTokens": "1073000000000000000000000000",
-    "thresholdWei": "24000000000000000000"
-  }
+  "explorer": "https://testnet.bscscan.com"
 }

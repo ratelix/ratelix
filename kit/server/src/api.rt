@@ -4,9 +4,9 @@
 //! The JSON answers of `/api/`. Amounts are decimal strings, since they pass 2^53; addresses are lowercase hex.
 
 use crate::address;
-use crate::config::{Config, Terms};
+use crate::config::Config;
 use crate::contract::Quote;
-use crate::launch::{Launch, Side, Trade};
+use crate::launch::{Launch, Side, Terms, Trade};
 use crate::store::Store;
 use abi::Address;
 use json::Value;

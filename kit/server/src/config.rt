@@ -17,15 +17,6 @@ pub struct Config {
     pub wbnb: Address,
     pub start_block: u64,
     pub explorer: String,
-    pub terms: Terms,
-}
-
-/// The curve terms the factory gives every launch: its virtual reserves and the BNB at which a curve graduates.
-#[derive(Clone, Copy)]
-pub struct Terms {
-    pub virtual_wei: u128,
-    pub virtual_tokens: u128,
-    pub threshold_wei: u128,
 }
 
 #[derive(Debug)]
@@ -50,7 +41,6 @@ pub fn load(path: &str) -> Result<Config, ConfigError> {
 }
 
 fn from_json(value: &Value) -> Result<Config, ConfigError> {
-    let terms = terms_from_json(field(value, "terms")?)?;
     Ok(Config {
         listen: text(value, "listen")?,
         rpc_url: text(value, "rpc")?,
@@ -59,21 +49,7 @@ fn from_json(value: &Value) -> Result<Config, ConfigError> {
         wbnb: address_field(value, "wbnb")?,
         start_block: number(value, "startBlock")?,
         explorer: text(value, "explorer")?,
-        terms,
     })
-}
-
-/// Terms with a zero in them could never have passed the curve's `init`.
-fn terms_from_json(value: &Value) -> Result<Terms, ConfigError> {
-    let terms = Terms {
-        virtual_wei: amount_field(value, "virtualWei")?,
-        virtual_tokens: amount_field(value, "virtualTokens")?,
-        threshold_wei: amount_field(value, "thresholdWei")?,
-    };
-    if terms.virtual_wei == 0 || terms.virtual_tokens == 0 || terms.threshold_wei == 0 {
-        return Err(ConfigError::Invalid("terms"));
-    }
-    Ok(terms)
 }
 
 fn field<'a>(value: &'a Value, name: &'static str) -> Result<&'a Value, ConfigError> {
@@ -89,11 +65,6 @@ fn number(value: &Value, name: &'static str) -> Result<u64, ConfigError> {
         return Err(ConfigError::Invalid(name));
     };
     amount::parse(digits).and_then(|number| u64::try_from(number).ok()).ok_or(ConfigError::Invalid(name))
-}
-
-/// An amount may exceed 2^53, so it is written as a decimal string.
-fn amount_field(value: &Value, name: &'static str) -> Result<u128, ConfigError> {
-    field(value, name)?.as_text().and_then(amount::parse).ok_or(ConfigError::Invalid(name))
 }
 
 fn address_field(value: &Value, name: &'static str) -> Result<Address, ConfigError> {

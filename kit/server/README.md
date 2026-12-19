@@ -20,7 +20,9 @@ Run it from the repository's root: static files come from `web/` and `brand/`, a
 | `factory`, `wbnb` | the launch factory's and WBNB's addresses |
 | `startBlock` | the block the factory was deployed in |
 | `explorer` | the block explorer's base URL, for the web app's links |
-| `terms` | the curve terms the factory was deployed with: `virtualWei`, `virtualTokens`, `thresholdWei`, as non-zero decimal strings |
+
+The curve terms every launch shares are read once at start-up from the factory's `terms()`, so the node must answer
+before the server starts.
 
 ## API
 
