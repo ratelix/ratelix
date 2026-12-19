@@ -1,0 +1,47 @@
+// SPDX-License-Identifier: Apache-2.0
+
+//! Rattle's item keys to the driver's numbers: each function and each datum by its order in the file.
+
+use std::collections::BTreeMap;
+
+use crate::cursor::Cursor;
+use crate::error::DriverError;
+use crate::parse::{DATUM_RECORD, FUNCTION_RECORD};
+
+const KEY_OF_FUNCTION: usize = 1;
+const KEY_OF_DATUM: usize = 2;
+
+#[derive(Drop)]
+pub struct Keys {
+    functions: BTreeMap<u64, u32>,
+    places: BTreeMap<u64, u32>,
+}
+
+impl Keys {
+    pub fn of(records: &[Cursor]) -> Keys {
+        let mut keys = Keys { functions: BTreeMap::new(), places: BTreeMap::new() };
+        for record in records {
+            match record.peek(0) {
+                Some(FUNCTION_RECORD) => number(&mut keys.functions, record.peek(KEY_OF_FUNCTION)),
+                Some(DATUM_RECORD) => number(&mut keys.places, record.peek(KEY_OF_DATUM)),
+                _ => {}
+            }
+        }
+        keys
+    }
+
+    pub fn function(&self, key: u64) -> Result<u32, DriverError> {
+        self.functions.get(&key).copied().ok_or(DriverError::UnknownFunction(key))
+    }
+
+    pub fn place(&self, key: u64) -> Result<u32, DriverError> {
+        self.places.get(&key).copied().ok_or(DriverError::UnknownPlace(key))
+    }
+}
+
+fn number(numbers: &mut BTreeMap<u64, u32>, key: Option<u64>) {
+    if let Some(key) = key {
+        let next = numbers.len() as u32;
+        numbers.insert(key, next);
+    }
+}

@@ -1,0 +1,39 @@
+// SPDX-License-Identifier: Apache-2.0
+
+use link::LinkError;
+use select::Refused;
+
+/// What is wrong with one record of a words file.
+#[derive(Clone, Copy, Debug)]
+pub enum Malformed {
+    NotANumber,
+    /// The record ends before its value does.
+    Ended,
+    UnknownTag(u64),
+    TooLarge(u64),
+    /// Numbers are left after the record's value.
+    Trailing,
+}
+
+/// Why a words file can't become a contract.
+#[derive(Clone, Copy, Debug)]
+pub enum DriverError {
+    /// The first line isn't the format's name and version.
+    Header,
+    /// The line, and what is wrong with it.
+    Format(usize, Malformed),
+    UnknownFunction(u64),
+    UnknownPlace(u64),
+    /// The file has no entry record, or more than one.
+    Entries(usize),
+    /// An entry that doesn't take one `&[u8]`, by its function.
+    EntryShape(u32),
+    /// A function that may call itself, by one function on the cycle.
+    Recursion(u32),
+    /// A datum that holds a function's code offset anywhere but at its start, by its place.
+    FunctionPointerInside(u32),
+    /// A system call whose name the call table lacks, on this line.
+    UnknownSystemCall(usize),
+    Select(Refused),
+    Link(LinkError),
+}

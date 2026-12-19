@@ -1,0 +1,102 @@
+// SPDX-License-Identifier: Apache-2.0
+
+//! The numbers of one record, read from the front.
+
+use alloc::vec::Vec;
+
+use crate::error::{DriverError, Malformed};
+
+#[derive(Drop)]
+pub struct Cursor {
+    numbers: Vec<u64>,
+    at: usize,
+    line: usize,
+}
+
+impl Cursor {
+    pub fn of_line(text: &str, line: usize) -> Result<Cursor, DriverError> {
+        let mut numbers = Vec::new();
+        for field in text.split_whitespace() {
+            match field.parse::<u64>() {
+                Ok(n) => numbers.push(n),
+                Err(_) => return Err(DriverError::Format(line, Malformed::NotANumber)),
+            }
+        }
+        Ok(Cursor { numbers, at: 0, line })
+    }
+
+    pub fn is_empty(&self) -> bool {
+        self.numbers.is_empty()
+    }
+
+    pub fn line(&self) -> usize {
+        self.line
+    }
+
+    pub fn peek(&self, offset: usize) -> Option<u64> {
+        self.numbers.get(self.at + offset).copied()
+    }
+
+    pub fn next(&mut self) -> Result<u64, DriverError> {
+        match self.numbers.get(self.at) {
+            Some(n) => {
+                self.at += 1;
+                Ok(*n)
+            }
+            None => Err(self.fault(Malformed::Ended)),
+        }
+    }
+
+    pub fn small(&mut self) -> Result<u32, DriverError> {
+        let n = self.next()?;
+        if n > u32::MAX as u64 {
+            return Err(self.fault(Malformed::TooLarge(n)));
+        }
+        Ok(n as u32)
+    }
+
+    pub fn flag(&mut self) -> Result<bool, DriverError> {
+        match self.next()? {
+            0 => Ok(false),
+            1 => Ok(true),
+            other => Err(self.unknown(other)),
+        }
+    }
+
+    /// One of `choices`, by its position.
+    pub fn choice<T: Copy>(&mut self, choices: &[T]) -> Result<T, DriverError> {
+        let tag = self.next()?;
+        match choices.get(tag as usize) {
+            Some(it) => Ok(*it),
+            None => Err(self.unknown(tag)),
+        }
+    }
+
+    pub fn bytes(&mut self) -> Result<Vec<u8>, DriverError> {
+        let count = self.next()?;
+        let mut bytes = Vec::new();
+        for _ in 0..count {
+            let n = self.next()?;
+            if n > u8::MAX as u64 {
+                return Err(self.fault(Malformed::TooLarge(n)));
+            }
+            bytes.push(n as u8);
+        }
+        Ok(bytes)
+    }
+
+    pub fn finish(&self) -> Result<(), DriverError> {
+        if self.at != self.numbers.len() {
+            return Err(self.fault(Malformed::Trailing));
+        }
+        Ok(())
+    }
+
+    pub fn unknown(&self, tag: u64) -> DriverError {
+        self.fault(Malformed::UnknownTag(tag))
+    }
+
+    fn fault(&self, why: Malformed) -> DriverError {
+        DriverError::Format(self.line, why)
+    }
+}

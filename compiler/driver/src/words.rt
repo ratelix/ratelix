@@ -1,0 +1,32 @@
+// SPDX-License-Identifier: Apache-2.0
+
+//! A contract's program as the words file gives it: every function and datum, numbered in the file's order.
+
+use alloc::vec::Vec;
+use select::{Function, Item};
+
+/// Bytes of an image, with the places they point to.
+#[derive(Drop)]
+pub enum Chunk {
+    Literal(Vec<u8>),
+    Zeros(u64),
+    /// 8 bytes: the item's words address plus the addend, or a function's code offset.
+    Pointer(Item, u64),
+}
+
+#[derive(Drop)]
+pub struct Datum {
+    pub align: u64,
+    pub is_writable: bool,
+    pub chunks: Vec<Chunk>,
+}
+
+#[derive(Drop)]
+pub struct Words {
+    /// Function `i` has index `i`.
+    pub functions: Vec<Function>,
+    /// Datum `p` is place `p`.
+    pub data: Vec<Datum>,
+    pub runtime_entry: u32,
+    pub init_entry: u32,
+}

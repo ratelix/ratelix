@@ -1,0 +1,284 @@
+// SPDX-License-Identifier: Apache-2.0
+
+//! The words file, parsed once into the backend's own types.
+
+use alloc::boxed::Box;
+use alloc::vec::Vec;
+use select::{Binary, Call, Command, Function, Half, Home, Item, Passed, Row, Step, Unary, Width, Word};
+
+use crate::cursor::Cursor;
+use crate::error::DriverError;
+use crate::keys::Keys;
+use crate::words::{Chunk, Datum, Words};
+
+pub const HEADER: &str = "ratelix-words 1";
+
+pub const FUNCTION_RECORD: u64 = 0;
+pub const DATUM_RECORD: u64 = 1;
+const ENTRY_RECORD: u64 = 2;
+
+const END_OF_BODY: u64 = 0;
+
+const WIDTHS: [Width; 4] = [Width::Bits8, Width::Bits16, Width::Bits32, Width::Bits64];
+
+const HALVES: [Half; 2] = [Half::Low, Half::High];
+
+const BINARIES: [Binary; 15] = [
+    Binary::Add,
+    Binary::Subtract,
+    Binary::Multiply,
+    Binary::MultiplyHigh,
+    Binary::Divide,
+    Binary::Remainder,
+    Binary::And,
+    Binary::Or,
+    Binary::Xor,
+    Binary::ShiftLeft,
+    Binary::ShiftRight,
+    Binary::ShiftRightSigned,
+    Binary::IsEqual,
+    Binary::IsBelow,
+    Binary::IsLess,
+];
+
+#[derive(Clone, Copy)]
+enum ItemKind {
+    Function,
+    Descriptor,
+    Table,
+    Static,
+    Local,
+}
+
+const ITEM_KINDS: [ItemKind; 5] =
+    [ItemKind::Function, ItemKind::Descriptor, ItemKind::Table, ItemKind::Static, ItemKind::Local];
+
+pub fn parse(text: &str) -> Result<Words, DriverError> {
+    let mut lines = text.lines();
+    if lines.next() != Some(HEADER) {
+        return Err(DriverError::Header);
+    }
+    let records = records(lines)?;
+    let keys = Keys::of(&records);
+    let mut functions = Vec::new();
+    let mut data = Vec::new();
+    let mut entries = Vec::new();
+    for mut c in records {
+        match c.next()? {
+            FUNCTION_RECORD => functions.push(function(&mut c, &keys, functions.len() as u32)?),
+            DATUM_RECORD => data.push(datum(&mut c, &keys)?),
+            ENTRY_RECORD => entries.push(entry(&mut c, &keys)?),
+            other => return Err(c.unknown(other)),
+        }
+        c.finish()?;
+    }
+    if entries.len() != 1 {
+        return Err(DriverError::Entries(entries.len()));
+    }
+    let (runtime_entry, init_entry) = entries[0];
+    Ok(Words { functions, data, runtime_entry, init_entry })
+}
+
+/// Every line after the header that holds numbers, counted from 1.
+fn records(lines: core::str::Lines<'_>) -> Result<Vec<Cursor>, DriverError> {
+    let mut records = Vec::new();
+    let mut line = 1;
+    for text in lines {
+        line += 1;
+        let c = Cursor::of_line(text, line)?;
+        if !c.is_empty() {
+            records.push(c);
+        }
+    }
+    Ok(records)
+}
+
+fn entry(c: &mut Cursor, keys: &Keys) -> Result<(u32, u32), DriverError> {
+    let runtime = keys.function(c.next()?)?;
+    let init = keys.function(c.next()?)?;
+    Ok((runtime, init))
+}
+
+fn function(c: &mut Cursor, keys: &Keys, index: u32) -> Result<Function, DriverError> {
+    c.next()?;
+    let frame_size = c.small()?;
+    let count = c.next()?;
+    let mut parameters = Vec::new();
+    for _ in 0..count {
+        parameters.push(home(c)?);
+    }
+    let body = body(c, keys)?;
+    Ok(Function { index, frame_size, parameters, body })
+}
+
+fn datum(c: &mut Cursor, keys: &Keys) -> Result<Datum, DriverError> {
+    item(c, keys)?;
+    let align = c.next()?;
+    let is_writable = c.flag()?;
+    let count = c.next()?;
+    let mut chunks = Vec::new();
+    for _ in 0..count {
+        chunks.push(chunk(c, keys)?);
+    }
+    Ok(Datum { align, is_writable, chunks })
+}
+
+fn chunk(c: &mut Cursor, keys: &Keys) -> Result<Chunk, DriverError> {
+    let chunk = match c.next()? {
+        0 => Chunk::Literal(c.bytes()?),
+        1 => Chunk::Zeros(c.next()?),
+        2 => Chunk::Pointer(item(c, keys)?, c.next()?),
+        other => return Err(c.unknown(other)),
+    };
+    Ok(chunk)
+}
+
+fn item(c: &mut Cursor, keys: &Keys) -> Result<Item, DriverError> {
+    let kind = c.choice(&ITEM_KINDS)?;
+    let key = c.next()?;
+    let item = match kind {
+        ItemKind::Function => Item::Function(keys.function(key)?),
+        ItemKind::Descriptor => Item::Descriptor(keys.place(key)?),
+        ItemKind::Table => Item::Table(keys.place(key)?),
+        ItemKind::Static => Item::Static(keys.place(key)?),
+        ItemKind::Local => Item::Local(keys.place(key)?),
+    };
+    Ok(item)
+}
+
+fn unary(c: &mut Cursor) -> Result<Unary, DriverError> {
+    let op = match c.next()? {
+        0 => Unary::ZeroExtend(c.choice(&WIDTHS)?),
+        1 => Unary::SignExtendFrom(c.choice(&WIDTHS)?),
+        2 => Unary::LeadingZeros,
+        3 => Unary::TrailingZeros,
+        4 => Unary::CountOnes,
+        other => return Err(c.unknown(other)),
+    };
+    Ok(op)
+}
+
+fn word(c: &mut Cursor, keys: &Keys) -> Result<Word, DriverError> {
+    let word = match c.next()? {
+        0 => Word::Number(c.next()?),
+        1 => Word::Below(c.small()?),
+        2 => Word::Above(c.small()?),
+        3 => Word::AddressOf(item(c, keys)?),
+        4 => Word::ThreadPointer,
+        5 => Word::Load(c.choice(&WIDTHS)?, boxed(c, keys)?),
+        6 => Word::Unary(unary(c)?, boxed(c, keys)?),
+        7 => Word::Binary(c.choice(&BINARIES)?, boxed(c, keys)?, boxed(c, keys)?),
+        8 => Word::Choose(boxed(c, keys)?, boxed(c, keys)?, boxed(c, keys)?),
+        9 => {
+            let half = c.choice(&HALVES)?;
+            let [a, b, d, e] = four(c, keys)?;
+            Word::LongQuotient(half, a, b, d, e)
+        }
+        10 => {
+            let half = c.choice(&HALVES)?;
+            let [a, b, d, e] = four(c, keys)?;
+            Word::LongRemainder(half, a, b, d, e)
+        }
+        11 => Word::CompareBytes(boxed(c, keys)?, boxed(c, keys)?, boxed(c, keys)?),
+        other => return Err(c.unknown(other)),
+    };
+    Ok(word)
+}
+
+fn boxed(c: &mut Cursor, keys: &Keys) -> Result<Box<Word>, DriverError> {
+    Ok(Box::new(word(c, keys)?))
+}
+
+fn four(c: &mut Cursor, keys: &Keys) -> Result<[Box<Word>; 4], DriverError> {
+    Ok([boxed(c, keys)?, boxed(c, keys)?, boxed(c, keys)?, boxed(c, keys)?])
+}
+
+fn command(c: &mut Cursor, keys: &Keys) -> Result<Command, DriverError> {
+    let command = match c.next()? {
+        0 => Command::Skip,
+        1 => Command::Then(boxed_command(c, keys)?, boxed_command(c, keys)?),
+        2 => Command::Branch(word(c, keys)?, boxed_command(c, keys)?, boxed_command(c, keys)?),
+        3 => Command::Store(c.choice(&WIDTHS)?, word(c, keys)?, word(c, keys)?),
+        4 => Command::StoreLong(word(c, keys)?, word(c, keys)?, word(c, keys)?),
+        5 => Command::Copy(c.next()?, word(c, keys)?, word(c, keys)?),
+        6 => Command::MoveBytes(word(c, keys)?, word(c, keys)?, word(c, keys)?),
+        7 => Command::FillBytes(word(c, keys)?, word(c, keys)?, word(c, keys)?),
+        8 => Command::Spread(word(c, keys)?, c.next()?, c.next()?),
+        other => return Err(c.unknown(other)),
+    };
+    Ok(command)
+}
+
+fn boxed_command(c: &mut Cursor, keys: &Keys) -> Result<Box<Command>, DriverError> {
+    Ok(Box::new(command(c, keys)?))
+}
+
+fn passed(c: &mut Cursor) -> Result<Passed, DriverError> {
+    let passed = match c.next()? {
+        0 => Passed::WordAt(c.small()?),
+        1 => Passed::AddressAt(c.small()?),
+        2 => Passed::Number(c.next()?),
+        other => return Err(c.unknown(other)),
+    };
+    Ok(passed)
+}
+
+fn passed_list(c: &mut Cursor) -> Result<Vec<Passed>, DriverError> {
+    let count = c.next()?;
+    let mut all = Vec::new();
+    for _ in 0..count {
+        all.push(passed(c)?);
+    }
+    Ok(all)
+}
+
+fn home(c: &mut Cursor) -> Result<Home, DriverError> {
+    let depth = c.small()?;
+    let size = c.small()?;
+    let is_word = c.flag()?;
+    Ok(Home { depth, size, is_word })
+}
+
+fn body(c: &mut Cursor, keys: &Keys) -> Result<Vec<Step>, DriverError> {
+    let mut steps = Vec::new();
+    loop {
+        let tag = c.next()?;
+        if tag == END_OF_BODY {
+            return Ok(steps);
+        }
+        steps.push(step(c, keys, tag)?);
+    }
+}
+
+fn step(c: &mut Cursor, keys: &Keys, tag: u64) -> Result<Step, DriverError> {
+    let step = match tag {
+        1 => Step::Run(command(c, keys)?),
+        2 => Step::If(word(c, keys)?, body(c, keys)?, body(c, keys)?),
+        3 => Step::Block(body(c, keys)?),
+        4 => Step::Loop(body(c, keys)?),
+        5 => Step::Exit(c.small()?),
+        6 => Step::Call(Call { target: word(c, keys)?, arguments: passed_list(c)?, result: home(c)? }),
+        7 => Step::System(row(c)?, passed_list(c)?, home(c)?),
+        8 => Step::Grow(passed(c)?, home(c)?),
+        9 => Step::Return(returned(c, keys)?),
+        10 => Step::Abort,
+        other => return Err(c.unknown(other)),
+    };
+    Ok(step)
+}
+
+fn returned(c: &mut Cursor, keys: &Keys) -> Result<Option<Word>, DriverError> {
+    if c.flag()? {
+        return Ok(Some(word(c, keys)?));
+    }
+    Ok(None)
+}
+
+fn row(c: &mut Cursor) -> Result<Row, DriverError> {
+    let name = c.bytes()?;
+    let found = match core::str::from_utf8(&name) {
+        Ok(text) => Row::from_name(text),
+        Err(_) => None,
+    };
+    found.ok_or(DriverError::UnknownSystemCall(c.line()))
+}
