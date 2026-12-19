@@ -6,12 +6,16 @@ from Prim.Native.String use String
 from RattleGenerated.Prelude use Bool, Err, List, Ok, Result, cond, drop, eqb, length, ltb, not, pos, ℕ, ℤ, ◌++◌, ◌∷◌, ◌≡◌
 from Rattle.abi.specs use address_word, number_of, word_of
 from Rattle.abi.types use selectors-APPROVAL_TOPIC as approval_topic, selectors-TRANSFER_TOPIC as transfer_topic
-from RatelixBsc.Calls use Exchange, IsCall, SystemRequest
+from RattleDenotation.Platform use Exchange, SystemRequest
 from std.List use []
 
 -- A request names its call, gives its numbers and sizes, and the bytes each pointer it passes points to.
 abbrev pub request : (name : String) (arguments : List ℕ) (sent : List (List ℕ)) → SystemRequest
 request name arguments sent = record { name = name; arguments = arguments; sent = sent }
+
+-- `call` is the exchange that answered `asked`.
+abbrev pub IsCall : SystemRequest → Exchange → Type 0
+IsCall asked call = call.request ≡ asked
 
 -- The call was made, wrote these bytes into its buffers in order, and gave this result.
 abbrev pub Made : SystemRequest → (received : List (List ℕ)) (result : ℤ) → Type 0
