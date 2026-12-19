@@ -3,20 +3,17 @@
 
 //! A counter: `increment()` adds one to the stored count, and `count()` reads it.
 
-use abi::{Reader, Writer};
+use abi::selectors::{OVERFLOW, UNKNOWN_SELECTOR};
+use abi::{Selector, Writer, selector_of};
+use alloc::vec::Vec;
 use bsc::event;
 use bsc::storage::Slot;
-use bsc::{U256, Word};
+use bsc::Word;
 
 /// `increment()`
-const INCREMENT: u32 = 0xd09de08a;
+const INCREMENT: Selector = [0xd0, 0x9d, 0xe0, 0x8a];
 /// `count()`
-const COUNT: u32 = 0x06661abd;
-
-/// `Overflow()`: the count is already the largest a `u128` holds.
-const OVERFLOW: [u8; 4] = [0x35, 0x27, 0x8d, 0x12];
-/// `UnknownSelector()`
-const UNKNOWN_SELECTOR: [u8; 4] = [0xdc, 0x66, 0xf6, 0x73];
+const COUNT: Selector = [0x06, 0x66, 0x1a, 0xbd];
 
 /// `Incremented(uint256)`
 const INCREMENTED: Word = [
@@ -48,8 +45,7 @@ pub fn init(_input: &[u8]) -> Result<(), Vec<u8>> {
 pub fn main(input: &[u8]) -> Result<Vec<u8>, Vec<u8>>
     always io { specs.Own specs.CountsByOne io.log }
 {
-    let mut reader = Reader::new(input);
-    let selector = match reader.selector() {
+    let selector = match selector_of(input) {
         Ok(selector) => selector,
         Err(_) => return Err(UNKNOWN_SELECTOR.to_vec()),
     };
@@ -65,14 +61,13 @@ pub fn main(input: &[u8]) -> Result<Vec<u8>, Vec<u8>>
 fn increment() -> Result<Vec<u8>, Vec<u8>>
     always io { specs.Own specs.CountsByOne io.log }
 {
-    let slot: Slot<u128> = Slot::at(COUNT_SLOT);
-    let later = match next(slot.get()) {
+    let later = match next(count_slot().get()) {
         Some(later) => later,
         None => return Err(OVERFLOW.to_vec()),
     };
-    slot.set(later);
-    let mut data = Writer::new();
-    data.uint256(U256::from_u128(later));
+    count_slot().set(later);
+    let mut data = Writer::new(1);
+    data.amount(later);
     event::emit(&[INCREMENTED], &data.finish());
     Ok(Vec::new())
 }
@@ -80,8 +75,12 @@ fn increment() -> Result<Vec<u8>, Vec<u8>>
 fn read() -> Vec<u8>
     always io { specs.Own specs.CountsByOne io.log }
 {
-    let slot: Slot<u128> = Slot::at(COUNT_SLOT);
-    let mut out = Writer::new();
-    out.uint256(U256::from_u128(slot.get()));
+    let mut out = Writer::new(1);
+    out.amount(count_slot().get());
     out.finish()
+}
+
+#[total]
+fn count_slot() -> Slot<u128> {
+    Slot::at(COUNT_SLOT)
 }

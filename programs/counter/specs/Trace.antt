@@ -1,67 +1,41 @@
 -- Copyright 2026 The Ratelix Authors
 -- SPDX-License-Identifier: Apache-2.0
 
--- What the counter promises of its system calls. A word is read as the call table gives it: 32 bytes, big-endian.
+-- What the counter promises of its system calls.
 
-from Prim.Native.Nat use suc, zero, ℕ, ◌+◌, ◌*◌
+from Prim.Native.Nat use suc, ℕ
+from RatelixBsc.Trace use is_named, received_word, sent_word
 from RattleDenotation.Platform use Exchange
-from RattleDescriptions.Io.Sessions use Log, OfLastStep, OwnStep
-from RattleGuarantees.Calls use is_named
 from native.Bool use eqb
-from std.Bool use Bool, cond, false, true, ◌&&◌
+from std.Bool use Bool, cond, ◌&&◌
 from std.List use List, [], ◌++◌, ◌∷◌
 from std.Logic use ◌⊎◌
 from std.Path use ◌≡◌
 
--- A claim of `always io`: the function's own calls so far meet it.
-abbrev pub Own {κ} : (Claim : List Exchange → Type κ) → Log → Type κ
-Own Claim = OfLastStep (OwnStep Claim)
-
 -- The largest count, 2^128 - 1. The code's `LARGEST` must equal it.
 abbrev pub largest : ℕ
 largest = 340282366920938463463374607431768211455
-
--- The number that a big-endian byte string stands for.
-abbrev pub word_from : ℕ → List ℕ → ℕ
-word_from sum [] = sum
-word_from sum (byte ∷ rest) = word_from (sum * 256 + byte) rest
-
-abbrev pub word : List ℕ → ℕ
-word bytes = word_from 0 bytes
 
 -- The slot where the count lives.
 abbrev pub count_slot : ℕ
 count_slot = 0
 
 -- An `sstore` sends the key, then the value; an `sload` sends the key and receives the value.
-abbrev pub key_is : ℕ → List (List ℕ) → Bool
-key_is _ [] = false
-key_is slot (key ∷ _) = eqb (word key) slot
-
 abbrev pub is_store_of : ℕ → Exchange → Bool
-is_store_of slot call = is_named "sstore" call.request.name && key_is slot call.request.sent
+is_store_of slot call = is_named "sstore" call && eqb (sent_word call 0) slot
 
 abbrev pub is_load_of : ℕ → Exchange → Bool
-is_load_of slot call = is_named "sload" call.request.name && key_is slot call.request.sent
-
-abbrev pub second_word : List (List ℕ) → ℕ
-second_word (_ ∷ value ∷ _) = word value
-second_word _ = 0
-
-abbrev pub first_word : List (List ℕ) → ℕ
-first_word (value ∷ _) = word value
-first_word [] = 0
+is_load_of slot call = is_named "sload" call && eqb (sent_word call 0) slot
 
 -- The values written to `slot`, in order.
 abbrev pub stores_of : ℕ → List Exchange → List ℕ
 stores_of _ [] = []
-stores_of slot (call ∷ rest) =
-    cond (is_store_of slot call) [ second_word call.request.sent ] [] ++ stores_of slot rest
+stores_of slot (call ∷ rest) = cond (is_store_of slot call) [ sent_word call 1 ] [] ++ stores_of slot rest
 
 -- The values read from `slot`, in order.
 abbrev pub loads_of : ℕ → List Exchange → List ℕ
 loads_of _ [] = []
-loads_of slot (call ∷ rest) = cond (is_load_of slot call) [ first_word call.received ] [] ++ loads_of slot rest
+loads_of slot (call ∷ rest) = cond (is_load_of slot call) [ received_word call 0 ] [] ++ loads_of slot rest
 
 -- Promise: the stored count goes up by exactly one per increment.
 -- In one call to the contract, the count is never written, or it is written once, to one more than the single
