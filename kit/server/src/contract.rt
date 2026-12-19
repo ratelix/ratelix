@@ -134,3 +134,84 @@ fn selector(signature: &[u8]) -> Selector {
     selector.copy_from_slice(&hash[..SELECTOR_BYTES]);
     selector
 }
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn address(last: u8) -> Address {
+        let mut bytes = [0u8; abi::ADDRESS_BYTES];
+        bytes[abi::ADDRESS_BYTES - 1] = last;
+        Address::from_bytes(bytes)
+    }
+
+    fn log(emitter: Address, topics: Vec<Word>, data: Vec<u8>) -> Log {
+        Log { address: emitter, topics, data, block: 9, index: 0, tx: [7; 32], removed: false }
+    }
+
+    #[test]
+    fn hashes_the_signatures_it_reads() {
+        let interface = Interface::new();
+        assert_eq!(interface.quote_buy, [0x4b, 0xeb, 0x39, 0x4c]);
+        assert_eq!(interface.quote_sell, [0xa6, 0x41, 0x90, 0xc4]);
+    }
+
+    #[test]
+    fn reads_a_launch_from_its_indexed_addresses_and_strings() {
+        let interface = Interface::new();
+        let mut data = Writer::new(2);
+        data.bytes(b"Moon Cat");
+        data.bytes(b"MCAT");
+        let topics = vec![interface.launched, address(1).to_word(), address(2).to_word(), address(3).to_word()];
+        let announced = interface.announced(&log(address(9), topics, data.finish())).ok().flatten().unwrap();
+        assert!(announced.token == address(1) && announced.curve == address(2) && announced.creator == address(3));
+        assert_eq!((announced.name.as_str(), announced.symbol.as_str(), announced.block), ("Moon Cat", "MCAT", 9));
+    }
+
+    #[test]
+    fn reads_buys_and_sales_in_their_own_field_orders() {
+        let interface = Interface::new();
+        let fields = |first: u128, second: u128| {
+            let mut data = Writer::new(4);
+            data.address(address(4));
+            data.amount(first);
+            data.amount(second);
+            data.amount(3);
+            data.finish()
+        };
+        let bought = log(address(2), vec![interface.bought], fields(100, 5_000));
+        let sold = log(address(2), vec![interface.sold], fields(5_000, 97));
+        for (event, side) in [(bought, Side::Buy), (sold, Side::Sell)] {
+            let Ok(Some(CurveEvent::Traded { curve, trade })) = interface.curve_event(&event) else {
+                panic!("not a trade");
+            };
+            assert!(curve == address(2) && trade.side == side && trade.trader == address(4));
+            assert_eq!((trade.tokens, trade.fee_wei, trade.tx), (5_000, 3, [7; 32]));
+        }
+    }
+
+    #[test]
+    fn reads_a_graduation_and_ignores_other_events() {
+        let interface = Interface::new();
+        let mut data = Writer::new(4);
+        data.address(address(5));
+        data.amount(1);
+        data.amount(2);
+        data.amount(3);
+        let graduated = log(address(2), vec![interface.graduated], data.finish());
+        let event = interface.curve_event(&graduated);
+        let into_pair = |curve: Address, pair: Address| curve == address(2) && pair == address(5);
+        assert!(matches!(event, Ok(Some(CurveEvent::Graduated { curve, pair })) if into_pair(curve, pair)));
+        let other = log(address(2), vec![[1; 32]], Vec::new());
+        assert!(matches!(interface.curve_event(&other), Ok(None)));
+    }
+
+    #[test]
+    fn refuses_a_trade_with_a_dirty_address_word() {
+        let interface = Interface::new();
+        let mut data = vec![0u8; 4 * abi::WORD_BYTES];
+        data[0] = 1;
+        let bought = log(address(2), vec![interface.bought], data);
+        assert!(interface.curve_event(&bought).is_err());
+    }
+}

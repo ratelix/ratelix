@@ -96,3 +96,33 @@ fn content_type(path: &str) -> &'static str {
         .map(|(_, content_type)| *content_type)
         .unwrap_or(OTHER_CONTENT)
 }
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn maps_paths_under_their_roots() {
+        assert_eq!(path_of("/").as_deref(), Some("web/index.html"));
+        assert_eq!(path_of("/token.html").as_deref(), Some("web/token.html"));
+        assert_eq!(path_of("/brand/").as_deref(), Some("brand/index.html"));
+        assert_eq!(path_of("/brand/png/pfp-dark.png").as_deref(), Some("brand/png/pfp-dark.png"));
+        assert_eq!(path_of("/a//b.css").as_deref(), Some("web/a/b.css"));
+    }
+
+    #[test]
+    fn refuses_every_way_out_of_a_root() {
+        let ways_out =
+            ["/../AGENTS.md", "/brand/../web/app.js", "/.git/config", "/%2e%2e/x", "/a\\b", "brand/x", "/x/.."];
+        for path in ways_out {
+            assert_eq!(path_of(path), None);
+        }
+    }
+
+    #[test]
+    fn names_the_content_type_by_extension() {
+        assert_eq!(content_type("web/app.js"), "text/javascript; charset=utf-8");
+        assert_eq!(content_type("brand/favicon.SVG"), "image/svg+xml");
+        assert_eq!(content_type("web/LICENSE"), OTHER_CONTENT);
+    }
+}

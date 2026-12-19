@@ -28,3 +28,31 @@ pub fn per_whole_token(wei: u128, tokens: u128) -> Option<u128> {
     }
     Some(price)
 }
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn reads_only_plain_decimal_digits_below_2_to_the_128() {
+        assert_eq!(parse("0"), Some(0));
+        assert_eq!(parse("340282366920938463463374607431768211455"), Some(u128::MAX));
+        for refused in ["", "-1", "+1", "1e3", "1.0", " 1", "0x10", "340282366920938463463374607431768211456"] {
+            assert_eq!(parse(refused), None);
+        }
+    }
+
+    #[test]
+    fn prices_a_whole_token_rounding_down() {
+        let virtual_wei = 8_000_000_000_000_000_000;
+        let virtual_tokens = 1_073_000_000_000_000_000_000_000_000;
+        assert_eq!(per_whole_token(virtual_wei, virtual_tokens), Some(7_455_731_593));
+        assert_eq!(per_whole_token(3, 2), Some(1_500_000_000_000_000_000));
+    }
+
+    #[test]
+    fn has_no_price_with_no_tokens_or_past_128_bits() {
+        assert_eq!(per_whole_token(1, 0), None);
+        assert_eq!(per_whole_token(u128::MAX, 1), None);
+    }
+}

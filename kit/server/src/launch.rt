@@ -90,3 +90,70 @@ impl Launch {
         amount::per_whole_token(wei, tokens)
     }
 }
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    const TERMS: Terms = Terms {
+        virtual_wei: 8_000_000_000_000_000_000,
+        virtual_tokens: 1_073_000_000_000_000_000_000_000_000,
+        threshold_wei: 24_000_000_000_000_000_000,
+    };
+    const ONE_BNB: u128 = 1_000_000_000_000_000_000;
+    const ONE_TOKEN: u128 = 1_000_000_000_000_000_000;
+
+    fn launch() -> Launch {
+        let announced = Announced {
+            token: Address::zero(),
+            curve: Address::zero(),
+            creator: Address::zero(),
+            name: String::new(),
+            symbol: String::new(),
+            block: 1,
+        };
+        Launch::new(announced, 1_000_000_000 * ONE_TOKEN)
+    }
+
+    fn trade(side: Side, wei: u128, tokens: u128, fee_wei: u128) -> Trade {
+        Trade { side, trader: Address::zero(), wei, tokens, fee_wei, block: 2, tx: [0; 32] }
+    }
+
+    #[test]
+    fn books_trades_as_the_curve_does() {
+        let mut launch = launch();
+        launch.record(trade(Side::Buy, ONE_BNB, 100 * ONE_TOKEN, ONE_BNB / 100));
+        assert_eq!((launch.raised_wei, launch.sold_tokens), (ONE_BNB * 99 / 100, 100 * ONE_TOKEN));
+        assert_eq!(launch.reserves(&TERMS), (8_990_000_000_000_000_000, 1_072_999_900 * ONE_TOKEN));
+        assert_eq!(launch.price(&TERMS), Some(8_378_379_159));
+        launch.record(trade(Side::Sell, ONE_BNB * 49 / 100, 50 * ONE_TOKEN, ONE_BNB / 200));
+        assert_eq!((launch.raised_wei, launch.sold_tokens), (ONE_BNB * 495 / 1000, 50 * ONE_TOKEN));
+        assert!(launch.trades[0].side == Side::Sell);
+    }
+
+    #[test]
+    fn never_underflows_on_an_event_it_cannot_account_for() {
+        let mut launch = launch();
+        launch.record(trade(Side::Sell, 1, 1, 1));
+        assert_eq!((launch.raised_wei, launch.sold_tokens), (0, 0));
+    }
+
+    #[test]
+    fn keeps_the_newest_100_trades() {
+        let mut launch = launch();
+        for tokens in 0..150 {
+            launch.record(trade(Side::Buy, 0, tokens, 0));
+        }
+        assert_eq!(launch.trades.len(), 100);
+        assert_eq!(launch.trades[0].tokens, 149);
+        assert_eq!(launch.trades[99].tokens, 50);
+    }
+
+    #[test]
+    fn graduates_into_its_pair() {
+        let mut launch = launch();
+        assert!(!launch.is_graduated());
+        launch.graduate(Address::zero());
+        assert!(launch.is_graduated());
+    }
+}

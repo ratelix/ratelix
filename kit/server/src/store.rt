@@ -85,3 +85,53 @@ impl Store {
         self.launches.get_mut(index)
     }
 }
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::launch::{Announced, Side, Trade};
+
+    fn address(last: u8) -> Address {
+        let mut bytes = [0u8; ADDRESS_BYTES];
+        bytes[ADDRESS_BYTES - 1] = last;
+        Address::from_bytes(bytes)
+    }
+
+    fn launch(token: u8, curve: u8) -> Launch {
+        let announced = Announced {
+            token: address(token),
+            curve: address(curve),
+            creator: address(0),
+            name: format!("T{}", token),
+            symbol: String::new(),
+            block: u64::from(token),
+        };
+        Launch::new(announced, 1_000)
+    }
+
+    fn buy(curve: u8, tokens: u128) -> CurveEvent {
+        let trade = Trade { side: Side::Buy, trader: address(0), wei: 10, tokens, fee_wei: 0, block: 3, tx: [0; 32] };
+        CurveEvent::Traded { curve: address(curve), trade }
+    }
+
+    #[test]
+    fn applies_launches_before_the_buys_in_their_range() {
+        let mut store = Store::new();
+        store.apply(Batch { launches: vec![launch(1, 11)], events: vec![buy(11, 5), buy(99, 7)] });
+        let found = store.by_token(address(1)).unwrap();
+        assert_eq!((found.sold_tokens, found.trades.len()), (5, 1));
+        assert!(store.has_curve(address(11)) && !store.has_curve(address(99)));
+    }
+
+    #[test]
+    fn lists_newest_first_and_keeps_the_first_of_a_repeated_launch() {
+        let mut store = Store::new();
+        let launches = vec![launch(1, 11), launch(2, 12), launch(3, 13), launch(4, 12)];
+        store.apply(Batch { launches, events: vec![CurveEvent::Graduated { curve: address(12), pair: address(7) }] });
+        assert_eq!(store.total(), 3);
+        let names: Vec<&str> = store.newest(1, 5).map(|launch| launch.announced.name.as_str()).collect();
+        assert_eq!(names, ["T2", "T1"]);
+        assert!(store.by_token(address(2)).unwrap().is_graduated());
+        assert!(store.by_token(address(4)).is_none());
+    }
+}

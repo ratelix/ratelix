@@ -1,7 +1,7 @@
 # Copyright 2026 The Ratelix Authors
 # SPDX-License-Identifier: Apache-2.0
 
-load("@rattle//bazel:rules.bzl", "rattle_binary")
+load("@rattle//bazel:rules.bzl", "rattle_binary", "rattle_test")
 
 rattle_binary(
     name = "server",
@@ -13,4 +13,10 @@ rattle_binary(
         "//library/abi",
         "@rattle//library/std",
     ],
+)
+
+rattle_test(
+    name = "server_test",
+    size = "small",
+    crate = ":server",
 )
