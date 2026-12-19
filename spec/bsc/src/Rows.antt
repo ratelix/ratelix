@@ -1,0 +1,194 @@
+from Prim.Native.Nat use ℕ
+from Prim.Native.String use String
+from RatelixBsc.Arithmetic use gives, u256_answer
+from RatelixBsc.Chain use is_bsc_chain_id
+from RatelixBsc.Footprints use
+    calling, computing, copying_return_data, creating, exiting, filling, hashing, logging, no_operands,
+    outputting, reading_balance, reading_slot, static_calling, writing_slot
+from RatelixBsc.Trace use
+    argument_at, call_failed, call_succeeded, done_result, failure, fills_nothing, first_received,
+    first_result, is_failure, known_slot, received_at, repeats, repeats_bytes, replies, sent_at
+from RatelixEvm.Addresses use bytes_per_address, create2_address
+from RatelixEvm.Bytes use equal_bytes
+from RatelixEvm.Keccak use Keccak256
+from RatelixEvm.Words use bytes_per_word, word_of_bytes, word_to_bytes
+from RattleDenotation.Platform use Exchange, Footprint, SystemCall
+from RattleIntegers.Integer use negsuc, pos
+from RattleLanguage.Options use bind
+from RattleLanguage.Value use Value
+from RattleStatements.Linking.Bare {0} use no_buffer
+from native.Bool use eqb
+from native.List use length
+from std.Bool use Bool, false, true, ◌&&◌, ◌||◌
+from std.List use List
+from std.Option use Option, none, some
+from std.Path use refl
+
+-- A call that halts the EVM, such as SSTORE in a static context, ends the run with no effect, as
+-- running out of gas does, so no row shows it.
+abbrev pub infallible : (List Value → Option Footprint) → SystemCall
+infallible shape = record {
+  header = λ _. no_buffer;
+  list = λ _ _. no_buffer;
+  footprint = λ _ _. shape;
+  accepts = λ _. true;
+  exits = false;
+  allows = λ _ call. elim call.result [ pos n ↦ eqb n done_result | negsuc _ ↦ false ];
+  can_answer = λ _ _. (pos done_result, refl, refl);
+}
+
+abbrev pub counting : (List Value → Option Footprint) → SystemCall
+counting shape = record (infallible shape) {
+  allows = λ _ call. elim call.result [ pos _ ↦ true | negsuc _ ↦ false ];
+  can_answer = λ _ _. (pos done_result, refl, refl);
+}
+
+-- Rattle needs every row to allow a reply that fills nothing. Where BSC has none, the row allows
+-- `failure`, which BSC never gives.
+abbrev pub fallible :
+    (List Value → Option Footprint) → (List Exchange → Exchange → (result : ℕ) → Bool) → SystemCall
+fallible shape succeeds = record (infallible shape) {
+  allows = λ trace call. elim call.result [
+    | pos n ↦ succeeds (replies trace) call n
+    | negsuc _ ↦ is_failure call.result && fills_nothing call
+  ];
+  can_answer = λ _ _. (failure, refl, refl);
+}
+
+-- The callee chose whatever bytes it wrote back, and may have re-entered this contract first.
+abbrev pub contract_call : (List Value → Option Footprint) → SystemCall
+contract_call shape = record (infallible shape) {
+  allows = λ _ call. elim call.result [
+    | pos n ↦ eqb n call_failed || eqb n call_succeeded
+    | negsuc _ ↦ false
+  ];
+  can_answer = λ _ _. (pos call_failed, refl, refl);
+}
+
+abbrev pub fills : (size : ℕ) → Exchange → Bool
+fills size call = eqb (length (received_at call 0)) size
+
+abbrev pub fills_exactly : (size : ℕ) → Exchange → (result : ℕ) → Bool
+fills_exactly size call n = eqb n done_result && fills size call
+
+abbrev pub reads_slot : (write read : String) → List Exchange → Exchange → ℕ → Bool
+reads_slot write read earlier call n =
+    let known = known_slot write read (sent_at call 0) none earlier in
+    fills_exactly bytes_per_word call n && repeats_bytes known (received_at call 0)
+
+abbrev pub repeats_result : (name : String) → List Exchange → Exchange → ℕ → Bool
+repeats_result name earlier _ n = repeats (first_result name earlier) n
+
+abbrev pub repeats_filled : (name : String) (size : ℕ) → List Exchange → Exchange → ℕ → Bool
+repeats_filled name size earlier call n =
+    fills_exactly size call n && repeats_bytes (first_received name earlier) (received_at call 0)
+
+abbrev pub fills_word : List Exchange → Exchange → ℕ → Bool
+fills_word _ call n = fills_exactly bytes_per_word call n
+
+-- The run cannot see the return data itself.
+abbrev pub copies : List Exchange → Exchange → ℕ → Bool
+copies _ call n = fills_exactly (argument_at call 1) call n
+
+abbrev pub computes : List Exchange → Exchange → ℕ → Bool
+computes _ call flag =
+    let operand = λ (index : ℕ). word_of_bytes (sent_at call index) in
+    let answer = u256_answer (argument_at call 0) (operand 0) (operand 1) (operand 2) in
+    gives answer flag (received_at call 0)
+
+abbrev pub on_bsc_chain : List Exchange → Exchange → ℕ → Bool
+on_bsc_chain earlier call n = is_bsc_chain_id n && repeats_result "chainid" earlier call n
+
+abbrev pub sload_row : SystemCall
+sload_row = fallible reading_slot (reads_slot "sstore" "sload")
+
+abbrev pub sstore_row : SystemCall
+sstore_row = infallible writing_slot
+
+abbrev pub tload_row : SystemCall
+tload_row = fallible reading_slot (reads_slot "tstore" "tload")
+
+abbrev pub tstore_row : SystemCall
+tstore_row = infallible writing_slot
+
+abbrev pub log_row : SystemCall
+log_row = infallible logging
+
+abbrev pub call_row : SystemCall
+call_row = contract_call calling
+
+abbrev pub staticcall_row : SystemCall
+staticcall_row = contract_call static_calling
+
+abbrev pub returndatasize_row : SystemCall
+returndatasize_row = counting no_operands
+
+abbrev pub returndatacopy_row : SystemCall
+returndatacopy_row = fallible copying_return_data copies
+
+abbrev pub balance_row : SystemCall
+balance_row = fallible reading_balance fills_word
+
+abbrev pub selfbalance_row : SystemCall
+selfbalance_row = fallible (filling bytes_per_word) fills_word
+
+abbrev pub caller_row : SystemCall
+caller_row = fallible (filling bytes_per_address) (repeats_filled "caller" bytes_per_address)
+
+abbrev pub address_row : SystemCall
+address_row = fallible (filling bytes_per_address) (repeats_filled "address" bytes_per_address)
+
+abbrev pub callvalue_row : SystemCall
+callvalue_row = fallible (filling bytes_per_word) (repeats_filled "callvalue" bytes_per_word)
+
+abbrev pub timestamp_row : SystemCall
+timestamp_row = fallible no_operands (repeats_result "timestamp")
+
+abbrev pub number_row : SystemCall
+number_row = fallible no_operands (repeats_result "number")
+
+abbrev pub chainid_row : SystemCall
+chainid_row = fallible no_operands on_bsc_chain
+
+abbrev pub gas_row : SystemCall
+gas_row = counting no_operands
+
+abbrev pub u256_row : SystemCall
+u256_row = fallible computing computes
+
+abbrev pub output_row : SystemCall
+output_row = infallible outputting
+
+abbrev pub exit_row : SystemCall
+exit_row = record (infallible exiting) {
+  exits = true;
+  allows = λ _ _. true;
+  can_answer = λ _ _. (pos done_result, refl, refl);
+}
+
+mod _ (keccak_256 : Keccak256) where
+  abbrev pub hashes : List Exchange → Exchange → ℕ → Bool
+  hashes _ call n =
+      eqb n done_result
+      && equal_bytes (received_at call 0) (word_to_bytes (keccak_256 (sent_at call 0)))
+
+  abbrev pub keccak_row : SystemCall
+  keccak_row = fallible hashing hashes
+
+  abbrev pub created_at : Exchange → (own : List ℕ) → List ℕ
+  created_at call own = create2_address keccak_256 own (sent_at call 1) (sent_at call 2)
+
+  -- The new address is fixed by EIP-1014 once the run knows its own.
+  abbrev pub creates : List Exchange → Exchange → Bool
+  creates earlier call =
+      let expected = bind (first_received "address" earlier) λ own. some (created_at call own) in
+      fills bytes_per_address call && repeats_bytes expected (received_at call 0)
+
+  abbrev pub create2_row : SystemCall
+  create2_row = record (infallible creating) {
+    allows = λ trace call. elim call.result [
+      | pos n ↦ eqb n call_failed || (eqb n call_succeeded && creates (replies trace) call)
+      | negsuc _ ↦ false
+    ];
+    can_answer = λ _ _. (pos call_failed, refl, refl);
+  }

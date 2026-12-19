@@ -6,3 +6,4 @@ pub mod Arithmetic
 pub mod Trace
 pub mod Footprints
 pub mod Rows
+pub mod Table
