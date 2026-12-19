@@ -47,10 +47,9 @@ mod _ (source : Source) (ids : List StaticId) where
     some (plan.size ∷ (length f.parameters ∷ (homes ++ body)))
 
   pub function_record : Callee → List ℕ
-  function_record callee = 0 ∷ (hash (function_item callee) ∷ elim (frame_and_body callee) [
-    | some it ↦ it
-    | none ↦ stub
-  ])
+  function_record callee =
+      let rest : List ℕ = elim (frame_and_body callee) [ some it ↦ it | none ↦ stub ] in
+      0 ∷ (hash (function_item callee) ∷ rest)
 
   pub static_record : StaticId → Option (List ℕ)
   static_record id = do
