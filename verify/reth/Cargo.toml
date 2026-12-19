@@ -1,0 +1,15 @@
+[package]
+name = "reth-judge"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+publish.workspace = true
+
+[dependencies]
+runner.workspace = true
+reth_bsc.workspace = true
+revm.workspace = true
+alloy-evm.workspace = true
+
+[lints]
+workspace = true
