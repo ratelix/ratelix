@@ -1,0 +1,127 @@
+name: checks
+
+on:
+  push:
+    branches: [master]
+  pull_request:
+    branches: [master]
+
+permissions:
+  contents: read
+
+concurrency:
+  group: checks-${{ github.event.pull_request.number || github.ref }}
+  cancel-in-progress: true
+
+env:
+  CARGO_TERM_COLOR: always
+  CARGO_INCREMENTAL: "0"
+  CARGO_PROFILE_DEV_DEBUG: "0"
+
+jobs:
+  check-all:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    steps:
+      # The commits check refuses merge commits, so a pull request is checked at its head, not GitHub's merge.
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          ref: ${{ github.event.pull_request.head.sha || github.sha }}
+          fetch-depth: 0
+          persist-credentials: false
+      - name: Install the pinned toolchain
+        working-directory: tools
+        run: rustup toolchain install
+      - name: Write the private list
+        env:
+          PRIVATE_WORDS: ${{ secrets.PRIVATE_WORDS }}
+        run: |
+          if [ -z "$PRIVATE_WORDS" ]; then
+            echo "::warning title=Private check skipped::The PRIVATE_WORDS secret is not available to this run, so check-all skips the private check and this run is not a full pass."
+            exit 0
+          fi
+          list="$RUNNER_TEMP/private-words"
+          printf '%s\n' "$PRIVATE_WORDS" > "$list"
+          echo "RATELIX_PRIVATE_WORDS=$list" >> "$GITHUB_ENV"
+      - name: Run check-all
+        working-directory: tools
+        run: |
+          report="$RUNNER_TEMP/check-all.txt"
+          status=0
+          cargo run --locked --release -p check-all -- "$GITHUB_WORKSPACE" | tee "$report" || status=$?
+          if [ -n "${RATELIX_PRIVATE_WORDS:-}" ] || [ "$status" -eq 0 ]; then
+            exit "$status"
+          fi
+          grep -q '^skipped  private ' "$report" || exit "$status"
+          if grep -E '^(failed|skipped) ' "$report" | grep -qv '^skipped  private '; then
+            exit "$status"
+          fi
+          echo "::warning title=Private check skipped::Every check but the private one ran and passed."
+
+  tools:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    defaults:
+      run:
+        working-directory: tools
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - name: Install the pinned toolchain
+        run: rustup toolchain install
+      - name: Format
+        run: cargo fmt --all --check
+      - name: Lint
+        run: cargo clippy --locked --all-targets -- -D warnings
+      - name: Test
+        run: cargo test --locked
+
+  verify:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 90
+    defaults:
+      run:
+        working-directory: verify
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      # Until a lock is committed, dependencies resolve afresh on every run, so this job only advises.
+      - name: Find the lock file
+        id: lock
+        run: |
+          if [ -f Cargo.lock ]; then
+            echo "locked=--locked" >> "$GITHUB_OUTPUT"
+          else
+            echo "::warning title=verify is not required yet::verify/Cargo.lock is not committed, so this job may fail without failing the run. Committing the lock makes it required."
+            echo "optional=true" >> "$GITHUB_OUTPUT"
+          fi
+      - name: Make room for reth-bsc's build
+        run: sudo rm -rf /usr/share/dotnet /usr/local/lib/android /opt/ghc /opt/hostedtoolcache/CodeQL
+      - name: Restore the dependency cache
+        if: steps.lock.outputs.optional != 'true'
+        uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: |
+            ~/.cargo/registry/index/
+            ~/.cargo/registry/cache/
+            ~/.cargo/git/db/
+            verify/target/
+          key: verify-${{ runner.os }}-${{ hashFiles('verify/Cargo.lock') }}
+          restore-keys: verify-${{ runner.os }}-
+      - name: Install the toolchain's lint and format components
+        run: rustup component add clippy rustfmt
+      - name: Format
+        continue-on-error: ${{ steps.lock.outputs.optional == 'true' }}
+        run: cargo fmt --all --check
+      - name: Lint
+        continue-on-error: ${{ steps.lock.outputs.optional == 'true' }}
+        env:
+          LOCKED: ${{ steps.lock.outputs.locked }}
+        run: cargo clippy $LOCKED --all-targets -- -D warnings
+      - name: Test
+        continue-on-error: ${{ steps.lock.outputs.optional == 'true' }}
+        env:
+          LOCKED: ${{ steps.lock.outputs.locked }}
+        run: cargo test $LOCKED
