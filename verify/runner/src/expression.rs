@@ -123,10 +123,11 @@ fn parse_fields(value: &Value) -> Result<Vec<Field>, CaseError> {
 }
 
 fn parse_field(value: &Value) -> Result<Field, CaseError> {
-    match value.as_object().and_then(|object| object.get(BYTES_FIELD)) {
-        Some(inner) => Expression::parse(inner, BYTES_FIELD).map(Field::Bytes),
-        None => parse_part(value, "abi").map(Field::Head),
+    if value.get(BYTES_FIELD).is_none() {
+        return parse_part(value, "abi").map(Field::Head);
     }
+    let object = members(value, "a bytes field", &[BYTES_FIELD], &[])?;
+    Expression::parse(&object[BYTES_FIELD], BYTES_FIELD).map(Field::Bytes)
 }
 
 fn encode_tuple(fields: &[Field], scope: &Scope) -> Result<Vec<u8>, Problem> {
