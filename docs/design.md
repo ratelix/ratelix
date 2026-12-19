@@ -71,6 +71,7 @@ browser.
 - `brand/`: the mark, the wordmark, lockups, social images and the brand guide.
 - `.github/`: the workflow that runs the checks on GitHub for every push and pull request, and Dependabot's
   settings.
+- `deploy/`: the values a deployment to one network takes, as data.
 
 ## Who may use what
 
@@ -90,6 +91,8 @@ table.
 | `kit/` | `library/abi/` | `rattle/library/core/`, `rattle/library/std/` |
 | `toolchain/` | nothing | `antt/lib/` |
 | `web/`, `verify/`, `tools/`, `docs/`, `brand/`, `.github/` | nothing | nothing |
+| `web/`, `verify/`, `tools/`, `docs/`, `brand/` | nothing | nothing |
+| `deploy/` | nothing | nothing |
 
 Rattle's paths are read at the pinned commit. Some consequences of the table:
 
