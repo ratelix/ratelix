@@ -1,0 +1,25 @@
+#!/usr/bin/env bash
+# Copyright 2026 The Ratelix Authors
+# SPDX-License-Identifier: Apache-2.0
+
+set -euo pipefail
+source "$(dirname "$0")/lib.sh"
+
+[ $# -eq 2 ] || fail "usage: build-antt RATTLE_CHECKOUT OUTPUT"
+rattle=$(absolute "$1")
+output=$(absolute "$2")
+require_outside "$output"
+require_pinned_checkout "$rattle"
+
+wanted=$(awk -F '"' '/^channel/ { print $2 }' "$rattle/antt/rust-toolchain.toml")
+grep -q "^ARG RUST_TOOLCHAIN=$wanted\$" "$toolchain_dir/Dockerfile" ||
+  fail "antt asks for Rust $wanted, which the container does not install"
+
+image=$(toolchain_image)
+in_container --volume "$rattle:/rattle:ro" --volume "$output:/out" --workdir /rattle/antt "$image" \
+  bash -euo pipefail -c '
+    CARGO_TARGET_DIR=/out/target cargo build --release --locked -p antt -p antt-core
+    install -D -m 755 /out/target/release/antt /out/bin/antt
+    install -D -m 755 /out/target/release/antt-core /out/bin/antt-core
+    sha256sum /out/bin/antt /out/bin/antt-core'
+echo "AnTT is in $output/bin."

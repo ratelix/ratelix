@@ -1,0 +1,25 @@
+#!/usr/bin/env bash
+# Copyright 2026 The Ratelix Authors
+# SPDX-License-Identifier: Apache-2.0
+
+set -euo pipefail
+source "$(dirname "$0")/lib.sh"
+
+[ $# -eq 2 ] || fail "usage: build-rattle RATTLE_CHECKOUT OUTPUT"
+rattle=$(absolute "$1")
+output=$(absolute "$2")
+require_outside "$output"
+require_pinned_checkout "$rattle"
+
+# The bootstrap writes into its own tree, so it runs on a copy and the pinned checkout stays as fetched.
+copy=$output/rattle
+if [ ! -d "$copy/.git" ]; then
+  shielded_git clone --quiet --local --no-checkout "$rattle" "$copy"
+fi
+shielded_git -C "$copy" checkout --quiet --detach "$(pin commit)"
+require_pinned_checkout "$copy"
+
+image=$(toolchain_image)
+in_container --volume "$output:/out" --workdir /out/rattle/rattle "$image" \
+  bash -euo pipefail -c 'mkdir -p /out/home && ./bootstrap.sh'
+echo "The Rattle compiler is $copy/rattle/build/rattle; pass $copy to build-contract."
