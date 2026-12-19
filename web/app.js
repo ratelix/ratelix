@@ -764,8 +764,15 @@ async function refreshToken() {
   if (changedSinceLastRender("token", raw)) {
     state.token = token;
     renderToken(token);
+    refreshQuotes();
   }
   await refreshHoldings();
+}
+
+function refreshQuotes() {
+  for (const kind of TRADE_KINDS) {
+    if (amountText(kind)) previewQuote(kind);
+  }
 }
 
 async function fetchTokenDetail(address) {
@@ -1062,6 +1069,7 @@ async function ensureAllowance(token, tokens) {
 
 async function finishTrade(kind, message, receipt) {
   tradeForm(kind).reset();
+  state.quoteRequests[kind] += 1;
   state.quotes[kind] = null;
   renderQuote(kind);
   showNotice(message, { link: transactionLink(receipt.transactionHash) });
