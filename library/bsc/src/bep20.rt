@@ -1,0 +1,207 @@
+// SPDX-License-Identifier: Apache-2.0
+
+//! A fixed-supply BEP-20 token, behaving as EIP-20 says. `init` mints the whole supply once; afterwards nothing can
+//! mint, burn, pause or block, and there is no owner. An allowance of 2^256 - 1 is unlimited and never spent down.
+
+use abi::{Address, U256};
+use alloc::vec::Vec;
+use crate::event;
+use crate::storage::{Map, PairMap, Slot};
+use crate::u256::{checked_add, checked_sub};
+
+const SUPPLY_SLOT: u64 = 0;
+const BALANCES_SLOT: u64 = 1;
+const ALLOWANCES_SLOT: u64 = 2;
+
+/// Why a token operation was refused. A contract's entry reverts on it, which undoes whatever the call did before.
+#[derive(Clone, Copy, PartialEq, Eq)]
+pub enum TokenError {
+    /// The supply was minted already.
+    AlreadyMinted,
+    /// The supply to mint was 0.
+    ZeroSupply,
+    /// Tokens would leave the zero address.
+    ZeroSender,
+    /// Tokens would go to the zero address.
+    ZeroReceiver,
+    /// The zero address would grant an allowance.
+    ZeroOwner,
+    /// An allowance would go to the zero address.
+    ZeroSpender,
+    /// The sender holds less than the amount.
+    InsufficientBalance,
+    /// The spender may move less than the amount.
+    InsufficientAllowance,
+    /// The receiver's balance would reach 2^256, which a fixed supply below that rules out.
+    BalanceOverflow,
+}
+
+impl TokenError {
+    /// The revert data that says why.
+    pub fn revert_data(self) -> Vec<u8> {
+        abi::error_message(self.message())
+    }
+
+    #[total]
+    fn message(self) -> &'static [u8] {
+        match self {
+            TokenError::AlreadyMinted => b"supply already minted",
+            TokenError::ZeroSupply => b"zero supply",
+            TokenError::ZeroSender => b"transfer from the zero address",
+            TokenError::ZeroReceiver => b"transfer to the zero address",
+            TokenError::ZeroOwner => b"approve from the zero address",
+            TokenError::ZeroSpender => b"approve to the zero address",
+            TokenError::InsufficientBalance => b"transfer amount exceeds balance",
+            TokenError::InsufficientAllowance => b"insufficient allowance",
+            TokenError::BalanceOverflow => b"balance overflow",
+        }
+    }
+}
+
+/// Mints `supply` to `holder` and logs it as a transfer from the zero address. Refused if a supply was minted already,
+/// so it can succeed once in a token's life.
+#[partial]
+#[unconfined]
+pub fn init(holder: Address, supply: U256) -> Result<(), TokenError>
+    ensures zero_supply { supply ≡ 0 → result ≡ Err types.ZeroSupply }
+    ensures zero_holder { 0 < supply → holder ≡ replicate 20 0 → result ≡ Err types.ZeroReceiver }
+    panics_only_if { ⊥ }
+{
+    if supply.is_zero() {
+        return Err(TokenError::ZeroSupply);
+    }
+    if holder == Address::zero() {
+        return Err(TokenError::ZeroReceiver);
+    }
+    if !total_supply().is_zero() {
+        return Err(TokenError::AlreadyMinted);
+    }
+    supply_slot().set(supply);
+    balances().set(holder, supply);
+    event::transfer(Address::zero(), holder, supply);
+    Ok(())
+}
+
+/// All the tokens there are: what `init` minted, or 0 before it.
+#[partial]
+#[unconfined]
+pub fn total_supply() -> U256
+    ensures { specs.Loaded (specs.abi.word_of 0) specs.abi.number_of result }
+    panics_only_if { ⊥ }
+{
+    supply_slot().get()
+}
+
+/// The tokens `who` holds.
+#[partial]
+#[unconfined]
+pub fn balance_of(who: Address) -> U256
+    ensures { (place : List ℕ) × specs.Hashed (specs.abi.address_word who ++ specs.abi.word_of 1) place × specs.Loaded place specs.abi.number_of result }
+    panics_only_if { ⊥ }
+{
+    balances().get(who)
+}
+
+/// The tokens `spender` may still move from `owner`'s balance.
+#[partial]
+#[unconfined]
+pub fn allowance(owner: Address, spender: Address) -> U256
+    ensures {
+        (place : List ℕ) × specs.PairPlace (specs.abi.word_of 2) (specs.abi.address_word owner) (specs.abi.address_word spender) place
+        × specs.Loaded place specs.abi.number_of result
+    }
+    panics_only_if { ⊥ }
+{
+    allowances().get(owner, spender)
+}
+
+/// Moves `amount` from `from` to `to` and logs it. On success `from` holds `amount` less and `to` `amount` more, and
+/// the supply is unchanged; a transfer to oneself changes no balance.
+#[partial]
+#[unconfined]
+pub fn transfer(from: Address, to: Address, amount: U256) -> Result<(), TokenError>
+    ensures zero_sender { from ≡ replicate 20 0 → result ≡ Err types.ZeroSender }
+    ensures zero_receiver { ¬ (from ≡ replicate 20 0) → to ≡ replicate 20 0 → result ≡ Err types.ZeroReceiver }
+    panics_only_if { ⊥ }
+{
+    if from == Address::zero() {
+        return Err(TokenError::ZeroSender);
+    }
+    if to == Address::zero() {
+        return Err(TokenError::ZeroReceiver);
+    }
+    let sender_balance = balance_of(from);
+    let Some(sender_left) = checked_sub(sender_balance, amount) else {
+        return Err(TokenError::InsufficientBalance);
+    };
+    if from != to {
+        let Some(receiver_total) = checked_add(balance_of(to), amount) else {
+            return Err(TokenError::BalanceOverflow);
+        };
+        balances().set(from, sender_left);
+        balances().set(to, receiver_total);
+    }
+    event::transfer(from, to, amount);
+    Ok(())
+}
+
+/// Lets `spender` move up to `amount` of `owner`'s tokens, replacing any earlier allowance, and logs it.
+#[partial]
+#[unconfined]
+pub fn approve(owner: Address, spender: Address, amount: U256) -> Result<(), TokenError>
+    ensures zero_owner { owner ≡ replicate 20 0 → result ≡ Err types.ZeroOwner }
+    ensures zero_spender { ¬ (owner ≡ replicate 20 0) → spender ≡ replicate 20 0 → result ≡ Err types.ZeroSpender }
+    panics_only_if { ⊥ }
+{
+    if owner == Address::zero() {
+        return Err(TokenError::ZeroOwner);
+    }
+    if spender == Address::zero() {
+        return Err(TokenError::ZeroSpender);
+    }
+    allowances().set(owner, spender, amount);
+    event::approval(owner, spender, amount);
+    Ok(())
+}
+
+/// `spender` moves `amount` from `from` to `to`: its allowance falls by `amount` unless it is unlimited, then the
+/// transfer runs as `transfer` does. A refused transfer reverts the whole call, the allowance included.
+#[partial]
+#[unconfined]
+pub fn transfer_from(spender: Address, from: Address, to: Address, amount: U256) -> Result<(), TokenError>
+    panics_only_if { ⊥ }
+{
+    spend_allowance(from, spender, amount)?;
+    transfer(from, to, amount)
+}
+
+#[partial]
+#[unconfined]
+fn spend_allowance(owner: Address, spender: Address, amount: U256) -> Result<(), TokenError>
+    panics_only_if { ⊥ }
+{
+    let current = allowance(owner, spender);
+    if current.is_max() {
+        return Ok(());
+    }
+    let Some(left) = checked_sub(current, amount) else {
+        return Err(TokenError::InsufficientAllowance);
+    };
+    allowances().set(owner, spender, left);
+    Ok(())
+}
+
+#[total]
+fn supply_slot() -> Slot<U256> {
+    Slot::at(SUPPLY_SLOT)
+}
+
+#[total]
+fn balances() -> Map<Address, U256> {
+    Map::at(BALANCES_SLOT)
+}
+
+#[total]
+fn allowances() -> PairMap<Address, Address, U256> {
+    PairMap::at(ALLOWANCES_SLOT)
+}
