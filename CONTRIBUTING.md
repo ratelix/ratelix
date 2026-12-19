@@ -164,7 +164,9 @@ output, lock files or a long proof. Moves, renames, reformatting and regeneratio
 behaviour. Work goes in the order decision, rule, interface or statement, code with tests, proof, documents; a bug fix
 carries its failing test and quotes the failure. History is linear: rebase and fast-forward, no merges, nothing
 rewritten after landing, review fixes folded in first, and no `wip:`, `fixup!` or `squash!` commit ever lands. From the
-commit that adds `README.md` on, the commits check enforces this shape and warns above 200 lines (RX-10):
+commit after the one that adds the commits check on, that check enforces this shape and warns above 200 lines (RX-10).
+Published history is never rewritten, so the two later commits whose subjects run long are listed in the check by ID.
+A message looks like this:
 
     fix(abi): refuse calldata shorter than a selector
 
