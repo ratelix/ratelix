@@ -1,0 +1,235 @@
+-- Copyright 2026 The Ratelix Authors
+-- SPDX-License-Identifier: Apache-2.0
+
+from Prim.Native.Nat use ℕ, ◌+◌, ◌-◌, ◌≤◌
+from RattleGenerated.Prelude use None, Some
+from native.Bool use eqb, eqb-eq-false_iff, eqb-eq-true_iff, leb, leb-eq-true_iff
+from std.Bool use Bool, and-eq-true_iff, cond, false, false≢true, true, true≢false, ◌&&◌, ◌||◌
+from std.List use List, [], ◌∷◌
+from std.Logic use ◌≢◌
+from std.Path use ap, refl, subst, sym, ◌∙◌, ◌≡◌
+from Rattle.token.specs.Model use
+    Book, Covers, Distinct, Reachable, Step, Terms, after, approve, at_init, is_in, may_receive, minted, moved,
+    open_pool, step, sum_over, supply, transfer, transfer_from, with_value
+from Rattle.token.crate.proofs.Goals use fixed-supply
+
+-- Every list of distinct addresses that covers `balance` sums it to the supply.
+abbrev Keeps : (ℕ → ℕ) → Type 0
+Keeps balance =
+    (holders : List ℕ) → Distinct holders → Covers holders balance → sum_over holders balance ≡ supply
+
+or_is_false : (a b : Bool) → (a || b) ≡ false → (a ≡ false) × (b ≡ false)
+or_is_false false false _ = (refl, refl)
+or_is_false false true wrong = absurd (true≢false wrong)
+or_is_false true _ wrong = absurd (true≢false wrong)
+
+pub or_of_right : (a b : Bool) → b ≡ true → (a || b) ≡ true
+or_of_right true _ _ = refl
+or_of_right false _ yes = yes
+
+false_of_not_true : (b : Bool) → (b ≡ true → ⊥) → b ≡ false
+false_of_not_true true never = absurd (never refl)
+false_of_not_true false _ = refl
+
+-- A `cond` that gave `Some` took its first branch.
+took : {A : Type 0} (test : Bool) (taken result : A) → cond test (Some taken) None ≡ Some result
+    → (test ≡ true) × (taken ≡ result)
+took true _ _ same = (refl, cc only same)
+took false _ _ same = absurd (cc only same)
+
+some_same : {A : Type 0} (a b : A) → Some a ≡ Some b → a ≡ b
+some_same _ _ same = cc only same
+
+outside_of : (wider holders : List ℕ)
+    → ((other : ℕ) → is_in other holders ≡ true → is_in other wider ≡ true)
+    → (who : ℕ) → is_in who wider ≡ false → is_in who holders ≡ false
+outside_of _ holders keeps who outside =
+    false_of_not_true (is_in who holders) λ inside. true≢false (sym (keeps who inside) ∙ outside)
+
+not_member : (holders : List ℕ) (who member : ℕ)
+    → is_in member holders ≡ true → is_in who holders ≡ false → who ≢ member
+not_member holders who member inside outside =
+    λ same. true≢false (sym (subst (λ it. is_in it holders ≡ true) (sym same) inside) ∙ outside)
+
+-- Summed over any list, nothing is nothing.
+sum_of_nothing : (holders : List ℕ) → sum_over holders (λ _. 0) ≡ 0
+sum_of_nothing [] = refl
+sum_of_nothing (_ ∷ rest) = omega (sum_of_nothing rest)
+
+-- Setting the entry of an address left out of the list leaves its sum alone.
+sum_without : (holders : List ℕ) (balance : ℕ → ℕ) (who value : ℕ)
+    → is_in who holders ≡ false → sum_over holders (with_value balance who value) ≡ sum_over holders balance
+sum_without [] _ _ _ _ = refl
+sum_without (other ∷ rest) balance who value outside =
+    let (here, later) = or_is_false (eqb who other) (is_in who rest) outside in
+    let apart : eqb other who ≡ false =
+      (eqb-eq-false_iff other who).1 λ same. (eqb-eq-false_iff who other).0 here (sym same) in
+    let kept : with_value balance who value other ≡ balance other =
+      ap (λ (test : Bool). cond test value (balance other)) apart in
+    omega (kept, sum_without rest balance who value later)
+
+-- Setting the one entry of `who` in a list of distinct addresses moves its sum by the difference.
+sum_with : (holders : List ℕ) (balance : ℕ → ℕ) (who value : ℕ)
+    → Distinct holders → is_in who holders ≡ true
+    → sum_over holders (with_value balance who value) + balance who ≡ sum_over holders balance + value
+sum_with [] _ _ _ _ wrong = absurd (false≢true wrong)
+sum_with (other ∷ rest) balance who value distinct inside =
+    by_test (eqb who other) refl (sum_with rest balance who value distinct.1)
+  where
+    by_test : (test : Bool) → eqb who other ≡ test
+        → (is_in who rest ≡ true
+          → sum_over rest (with_value balance who value) + balance who ≡ sum_over rest balance + value)
+        → sum_over (other ∷ rest) (with_value balance who value) + balance who
+          ≡ sum_over (other ∷ rest) balance + value
+    by_test true same _ =
+        let is : who ≡ other = (eqb-eq-true_iff who other).0 same in
+        let found : eqb other who ≡ true = (eqb-eq-true_iff other who).1 (sym is) in
+        let changed : with_value balance who value other ≡ value =
+          ap (λ (test : Bool). cond test value (balance other)) found in
+        let outside : is_in who rest ≡ false = subst (λ it. is_in it rest ≡ false) (sym is) distinct.0 in
+        let one : balance who ≡ balance other = ap balance is in
+        omega (changed, one, sum_without rest balance who value outside)
+    by_test false apart within_rest =
+        let later : is_in who rest ≡ true =
+          subst (λ (test : Bool). (test || is_in who rest) ≡ true) apart inside in
+        let other_apart : eqb other who ≡ false =
+          (eqb-eq-false_iff other who).1 λ same. (eqb-eq-false_iff who other).0 apart (sym same) in
+        let kept : with_value balance who value other ≡ balance other =
+          ap (λ (test : Bool). cond test value (balance other)) other_apart in
+        omega (kept, within_rest later)
+
+-- A move between two members of a list of distinct addresses keeps its sum.
+sum_moved : (holders : List ℕ) (balance : ℕ → ℕ) (sender receiver amount : ℕ)
+    → Distinct holders → is_in sender holders ≡ true → is_in receiver holders ≡ true
+    → amount ≤ balance sender
+    → sum_over holders (moved balance sender receiver amount) ≡ sum_over holders balance
+sum_moved holders balance sender receiver amount distinct has_sender has_receiver enough =
+    let taken : sum_over holders (with_value balance sender (balance sender - amount)) + balance sender
+        ≡ sum_over holders balance + (balance sender - amount) =
+      sum_with holders balance sender (balance sender - amount) distinct has_sender in
+    let given : sum_over holders (moved balance sender receiver amount)
+          + with_value balance sender (balance sender - amount) receiver
+        ≡ sum_over holders (with_value balance sender (balance sender - amount))
+          + (with_value balance sender (balance sender - amount) receiver + amount) =
+      sum_with holders (with_value balance sender (balance sender - amount)) receiver
+        (with_value balance sender (balance sender - amount) receiver + amount) distinct has_receiver in
+    omega (taken, given, enough)
+
+-- A move leaves every other address's balance alone.
+moved_elsewhere : (balance : ℕ → ℕ) (sender receiver amount who : ℕ) → who ≢ sender → who ≢ receiver
+    → moved balance sender receiver amount who ≡ balance who
+moved_elsewhere balance sender receiver amount who not_sender not_receiver =
+    let taken = with_value balance sender (balance sender - amount) in
+    let off_receiver : eqb who receiver ≡ false = (eqb-eq-false_iff who receiver).1 not_receiver in
+    let off_sender : eqb who sender ≡ false = (eqb-eq-false_iff who sender).1 not_sender in
+    let past_receiver : moved balance sender receiver amount who ≡ taken who =
+      ap (λ (test : Bool). cond test (taken receiver + amount) (taken who)) off_receiver in
+    let past_sender : taken who ≡ balance who =
+      ap (λ (test : Bool). cond test (balance sender - amount) (balance who)) off_sender in
+    past_receiver ∙ past_sender
+
+-- A list of distinct addresses, widened to hold `who`.
+record Widened (holders : List ℕ) (who : ℕ) : Type 0 where
+  wider : List ℕ
+  distinct : Distinct wider
+  has : is_in who wider ≡ true
+  keeps : (other : ℕ) → is_in other holders ≡ true → is_in other wider ≡ true
+  sums : (balance : ℕ → ℕ) → (is_in who holders ≡ false → balance who ≡ 0)
+      → sum_over wider balance ≡ sum_over holders balance
+
+widen : (holders : List ℕ) (who : ℕ) → Distinct holders → Widened holders who
+widen holders who distinct_holders = by_test (is_in who holders) refl
+  where
+    by_test : (test : Bool) → is_in who holders ≡ test → Widened holders who
+    by_test true inside = record {
+      wider = holders;
+      distinct = distinct_holders;
+      has = inside;
+      keeps = λ _ it. it;
+      sums = λ _ _. refl;
+    }
+    by_test false outside = record {
+      wider = who ∷ holders;
+      distinct = (outside, distinct_holders);
+      has = ap (λ (test : Bool). test || is_in who holders) ((eqb-eq-true_iff who who).1 refl);
+      keeps = λ other it. or_of_right (eqb other who) (is_in other holders) it;
+      sums = λ balance empty. omega (empty outside);
+    }
+
+-- Widened to hold both ends of a move, a list that covers the balances after it covers those before.
+covers_before : (balance : ℕ → ℕ) (sender receiver amount : ℕ) (holders : List ℕ)
+    (with_sender : Widened holders sender) (with_both : Widened with_sender.wider receiver)
+    → Covers holders (moved balance sender receiver amount) → Covers with_both.wider balance
+covers_before balance sender receiver amount holders with_sender with_both covers who outside =
+    let has_sender = with_both.keeps sender with_sender.has in
+    let not_widened = outside_of with_both.wider with_sender.wider with_both.keeps who outside in
+    let not_holder = outside_of with_sender.wider holders with_sender.keeps who not_widened in
+    let not_sender = not_member with_both.wider who sender has_sender outside in
+    let not_receiver = not_member with_both.wider who receiver with_both.has outside in
+    sym (moved_elsewhere balance sender receiver amount who not_sender not_receiver) ∙ covers who not_holder
+
+-- Moving at most a balance keeps the supply over every list that covers the result.
+moving : (balance : ℕ → ℕ) (sender receiver amount : ℕ) → amount ≤ balance sender → Keeps balance
+    → Keeps (moved balance sender receiver amount)
+moving balance sender receiver amount enough kept holders distinct covers =
+    let with_sender = widen holders sender distinct in
+    let with_both = widen with_sender.wider receiver with_sender.distinct in
+    let after_move = moved balance sender receiver amount in
+    let same_sum : sum_over with_both.wider after_move ≡ sum_over holders after_move =
+      with_both.sums after_move
+        (λ absent. covers receiver (outside_of with_sender.wider holders with_sender.keeps receiver absent))
+      ∙ with_sender.sums after_move (covers sender) in
+    sym same_sum
+    ∙ sum_moved with_both.wider balance sender receiver amount with_both.distinct
+        (with_both.keeps sender with_sender.has) with_both.has enough
+    ∙ kept with_both.wider with_both.distinct
+        (covers_before balance sender receiver amount holders with_sender with_both covers)
+
+carried : {before later : ℕ → ℕ} → before ≡ later → Keeps before → Keeps later
+carried same kept = subst Keeps same kept
+
+at_minting : (terms : Terms) → Keeps (minted terms).balance
+at_minting terms holders distinct covers = by_test (is_in terms.curve holders) refl
+  where
+    by_test : (test : Bool) → is_in terms.curve holders ≡ test
+        → sum_over holders (minted terms).balance ≡ supply
+    by_test true inside =
+        let whole : sum_over holders (minted terms).balance + 0 ≡ sum_over holders (λ _. 0) + supply =
+          sum_with holders (λ _. 0) terms.curve supply distinct inside in
+        omega (whole, sum_of_nothing holders)
+    by_test false outside =
+        let self : eqb terms.curve terms.curve ≡ true = (eqb-eq-true_iff terms.curve terms.curve).1 refl in
+        let nothing : supply ≡ 0 =
+          subst (λ (test : Bool). cond test supply 0 ≡ 0) self (covers terms.curve outside) in
+        absurd (omega only (nothing))
+
+-- Each accepted call keeps the supply.
+step_keeps : (terms : Terms) (before later : Book) (call : Step) → step terms before call ≡ Some later
+    → Keeps before.balance → Keeps later.balance
+step_keeps terms before later (transfer sender to amount) stepped kept =
+    let (accepted, made) =
+      took (may_receive terms before to && leb amount (before.balance sender)) _ later stepped in
+    let enough = (leb-eq-true_iff amount (before.balance sender)).0 ((and-eq-true_iff _ _).0 accepted).1 in
+    carried (ap (λ (it : Book). it.balance) made) (moving before.balance sender to amount enough kept)
+step_keeps terms before later (transfer_from spender owner to amount) stepped kept =
+    let (accepted, made) =
+      took (may_receive terms before to && leb amount (before.balance owner)
+          && leb amount (before.allowance owner spender)) _ later stepped in
+    let first_two = ((and-eq-true_iff _ _).0 accepted).0 in
+    let enough = (leb-eq-true_iff amount (before.balance owner)).0 ((and-eq-true_iff _ _).0 first_two).1 in
+    carried (ap (λ (it : Book). it.balance) made) (moving before.balance owner to amount enough kept)
+step_keeps terms before later (approve owner spender amount) stepped kept =
+    carried (ap (λ (it : Book). it.balance) (some_same _ later stepped)) kept
+step_keeps terms before later (open_pool sender) stepped kept =
+    let (_, made) = took (eqb sender terms.curve) _ later stepped in
+    carried (ap (λ (it : Book). it.balance) made) kept
+
+supply_kept : (terms : Terms) (book : Book) → Reachable terms book → Keeps book.balance
+supply_kept terms _ at_init = at_minting terms
+supply_kept terms _ (after before later call earlier stepped) =
+    step_keeps terms before later call stepped (supply_kept terms before earlier)
+
+-- Promise, fixed supply: after any calls, the balances add up to exactly 10^9 tokens, summed over any list of
+-- distinct addresses that includes every holder.
+pub fixed_supply : fixed-supply
+fixed_supply terms book reachable = supply_kept terms book reachable

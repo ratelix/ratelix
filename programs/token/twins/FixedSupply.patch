@@ -1,0 +1,14 @@
+A transfer credits the receiver one unit more than it debits the sender, so every transfer mints.
+fixed_supply must fail in sum_moved: the sum over the holders grows by one.
+
+--- a/programs/token/specs/Model.antt
++++ b/programs/token/specs/Model.antt
+@@ -36,7 +36,7 @@
+ abbrev pub moved : (ℕ → ℕ) → (from to amount : ℕ) → ℕ → ℕ
+ moved balance from to amount =
+     with_value (with_value balance from (balance from - amount)) to
+-        (with_value balance from (balance from - amount) to + amount)
++        (with_value balance from (balance from - amount) to + (amount + 1))
+ 
+ abbrev pub with_allowance : (ℕ → ℕ → ℕ) → (owner spender value : ℕ) → ℕ → ℕ → ℕ
+ with_allowance allowance owner spender value o s =
