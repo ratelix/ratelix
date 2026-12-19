@@ -74,13 +74,15 @@ fn read_reply(stream: &mut TcpStream, started: Instant) -> Result<(Head, Vec<u8>
     let mut head = None;
     let mut buffer = [0u8; READ_BYTES];
     loop {
-        if head.is_none() {
-            head = read_head(&received)?;
-        }
-        if let Some(found) = &head {
-            if let Some(body) = complete_body(found, &received[found.size..])? {
-                return Ok((head.unwrap(), body));
+        let found = match head.take() {
+            Some(found) => Some(found),
+            None => read_head(&received)?,
+        };
+        if let Some(found) = found {
+            if let Some(body) = complete_body(&found, &received[found.size..])? {
+                return Ok((found, body));
             }
+            head = Some(found);
         }
         if started.elapsed() > DEADLINE {
             return Err(RpcError::Timeout);

@@ -30,7 +30,7 @@ impl Value {
     /// The first member named `key`, if this is an object that has one.
     pub fn get(&self, key: &str) -> Option<&Value> {
         match self {
-            Value::Object(members) => members.iter().find(|(name, _)| name == key).map(|(_, value)| value),
+            Value::Object(members) => members.iter().find(|(name, _)| name.as_str() == key).map(|(_, value)| value),
             _ => None,
         }
     }

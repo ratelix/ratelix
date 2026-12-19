@@ -84,7 +84,7 @@ fn result_of(reply: Value) -> Result<Value, RpcError> {
     };
     members
         .into_iter()
-        .find(|(name, _)| name == "result")
+        .find(|(name, _)| name.as_str() == "result")
         .map(|(_, result)| result)
         .ok_or(RpcError::BadReply("reply has neither result nor error"))
 }
