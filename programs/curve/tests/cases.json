@@ -1,261 +1,323 @@
 {
- "contract": "curve",
- "format": "Each case deploys the token (programs/token, with `curve` as its curve) and then the curve, each at its address, and runs the calls in order. `value` is wei attached. `balances` are BNB balance changes in wei caused by the call, `reads` are calls made after it with their expected return. Gas is not checked; a sender's gas cost is left out of its balance change.",
- "environment": "PancakeSwap V2's factory and WBNB at their BSC mainnet addresses, as in a fork of BSC mainnet.",
- "addresses": {
-  "curve": "0x00000000000000000000000000000000000c0c0e",
-  "token": "0x0000000000000000000000000000000000007070",
-  "fee_to": "0x000000000000000000000000000000000000fee0",
-  "alice": "0x00000000000000000000000000000000000a11ce",
-  "factory": "0xcA143Ce32Fe78f1f7019d7d551a6402fC5350c73",
-  "wbnb": "0xbb4CdB9CBd36B01bD1cBaEBF2De08d9173bc095c",
-  "pair": "0x174B5D6c5F890898849eE2bCdB23A087A78A9Bcd",
-  "dead": "0x000000000000000000000000000000000000dEaD"
- },
- "init": {
-  "about": "virtual reserves 8 BNB and 1,073,000,000 tokens, 810,000,000 tokens for sale, threshold 24 BNB",
-  "input": "0x0000000000000000000000000000000000000000000000000000000000007070000000000000000000000000000000000000000000000000000000000000fee0000000000000000000000000ca143ce32fe78f1f7019d7d551a6402fc5350c73000000000000000000000000bb4cdb9cbd36b01bd1cbaebf2de08d9173bc095c00fb7f630766e6a796048ea87d01acd3068e8ff67d078148a3fa3f4a84f69bd50000000000000000000000000000000000000000000000006f05b59d3b2000000000000000000000000000000000000000000000037790968dc8efffd10000000000000000000000000000000000000000000000029e042bfc5467df6a0000000000000000000000000000000000000000000000000000014d1120d7b1600000"
- },
- "cases": [
-  {
-   "name": "refuses_terms_that_cannot_reach_the_threshold",
-   "about": "800,000,000 tokens for sale, while reaching 24 BNB sells 804,750,000",
-   "init_instead": "0x0000000000000000000000000000000000000000000000000000000000007070000000000000000000000000000000000000000000000000000000000000fee0000000000000000000000000ca143ce32fe78f1f7019d7d551a6402fc5350c73000000000000000000000000bb4cdb9cbd36b01bd1cbaebf2de08d9173bc095c00fb7f630766e6a796048ea87d01acd3068e8ff67d078148a3fa3f4a84f69bd50000000000000000000000000000000000000000000000006f05b59d3b2000000000000000000000000000000000000000000000037790968dc8efffd100000000000000000000000000000000000000000000000295be96e6406697200000000000000000000000000000000000000000000000000000014d1120d7b1600000",
-   "expect_init": {
-    "status": "revert",
-    "return": "0x2bb9acf7"
-   }
+  "version": "1",
+  "program": "curve",
+  "about": "The token is deployed first, with `curve` as its curve. PancakeSwap V2's factory and WBNB sit at their BSC mainnet addresses; a case that reaches them lists them under `mainnet`.",
+  "accounts": {
+    "curve": "0x00000000000000000000000000000000000c0c0e",
+    "token": "0x0000000000000000000000000000000000007070",
+    "fee_to": "0x000000000000000000000000000000000000fee0",
+    "alice": "0x00000000000000000000000000000000000a11ce",
+    "factory": "0xca143ce32fe78f1f7019d7d551a6402fc5350c73",
+    "wbnb": "0xbb4cdb9cbd36b01bd1cbaebf2de08d9173bc095c",
+    "pair": "0x174b5d6c5f890898849ee2bcdb23a087a78a9bcd",
+    "dead": "0x000000000000000000000000000000000000dead",
+    "deployer": "0x000000000000000000000000000000000000de01"
   },
-  {
-   "name": "buys_with_a_one_percent_fee",
-   "calls": [
+  "deploy": [
     {
-     "from": "alice",
-     "value": "1000000000000000000",
-     "calldata": "0xd96a094a0000000000000000000000000000000000000000000000000000000000000000",
-     "expect": {
-      "status": "return",
-      "return": "0x00000000000000000000000000000000000000000061bda06231bfe016294a52",
-      "balances": {
-       "curve": "+1000000000000000000",
-       "alice": "-1000000000000000000"
-      },
-      "reads": [
-       {
-        "calldata": "0x326e7a85",
-        "return": "0x000000000000000000000000000000000000000000000000002386f26fc10000"
-       },
-       {
-        "calldata": "0x75172a8b",
-        "return": "0x0000000000000000000000000000000000000000000000007cc2e55e72c3000000000000000000000000000000000000000000000315d2f62b97301fbad6b5ae"
-       }
+      "program": "token",
+      "at": "token",
+      "from": "deployer",
+      "input": "0x00000000000000000000000000000000000000000000000000000000000c0c0e000000000000000000000000ca143ce32fe78f1f7019d7d551a6402fc5350c73000000000000000000000000bb4cdb9cbd36b01bd1cbaebf2de08d9173bc095c00fb7f630766e6a796048ea87d01acd3068e8ff67d078148a3fa3f4a84f69bd544656d6f0000000000000000000000000000000000000000000000000000000044454d4f00000000000000000000000000000000000000000000000000000000"
+    },
+    {
+      "program": "curve",
+      "at": "curve",
+      "from": "deployer",
+      "input": "0x0000000000000000000000000000000000000000000000000000000000007070000000000000000000000000000000000000000000000000000000000000fee0000000000000000000000000ca143ce32fe78f1f7019d7d551a6402fc5350c73000000000000000000000000bb4cdb9cbd36b01bd1cbaebf2de08d9173bc095c00fb7f630766e6a796048ea87d01acd3068e8ff67d078148a3fa3f4a84f69bd50000000000000000000000000000000000000000000000006f05b59d3b2000000000000000000000000000000000000000000000037790968dc8efffd10000000000000000000000000000000000000000000000029e042bfc5467df6a0000000000000000000000000000000000000000000000000000014d1120d7b1600000",
+      "about": "virtual reserves 8 BNB and 1,073,000,000 tokens, 810,000,000 tokens for sale, threshold 24 BNB"
+    }
+  ],
+  "cases": [
+    {
+      "name": "refuses_terms_that_cannot_reach_the_threshold",
+      "about": "800,000,000 tokens for sale, while reaching 24 BNB sells 804,750,000",
+      "deploy": [
+        {
+          "program": "token",
+          "at": "token",
+          "from": "deployer",
+          "input": "0x00000000000000000000000000000000000000000000000000000000000c0c0e000000000000000000000000ca143ce32fe78f1f7019d7d551a6402fc5350c73000000000000000000000000bb4cdb9cbd36b01bd1cbaebf2de08d9173bc095c00fb7f630766e6a796048ea87d01acd3068e8ff67d078148a3fa3f4a84f69bd544656d6f0000000000000000000000000000000000000000000000000000000044454d4f00000000000000000000000000000000000000000000000000000000"
+        },
+        {
+          "program": "curve",
+          "at": "curve",
+          "from": "deployer",
+          "input": "0x0000000000000000000000000000000000000000000000000000000000007070000000000000000000000000000000000000000000000000000000000000fee0000000000000000000000000ca143ce32fe78f1f7019d7d551a6402fc5350c73000000000000000000000000bb4cdb9cbd36b01bd1cbaebf2de08d9173bc095c00fb7f630766e6a796048ea87d01acd3068e8ff67d078148a3fa3f4a84f69bd50000000000000000000000000000000000000000000000006f05b59d3b2000000000000000000000000000000000000000000000037790968dc8efffd100000000000000000000000000000000000000000000000295be96e6406697200000000000000000000000000000000000000000000000000000014d1120d7b1600000",
+          "expect": {
+            "outcome": "reverted",
+            "output": "0x2bb9acf7"
+          }
+        }
+      ],
+      "calls": []
+    },
+    {
+      "name": "buys_with_a_one_percent_fee",
+      "calls": [
+        {
+          "from": "alice",
+          "wei": "1000000000000000000",
+          "input": "0xd96a094a0000000000000000000000000000000000000000000000000000000000000000",
+          "expect": {
+            "outcome": "returned",
+            "output": "0x00000000000000000000000000000000000000000061bda06231bfe016294a52",
+            "balances": {
+              "curve": "+1000000000000000000",
+              "alice": "-1000000000000000000"
+            }
+          }
+        },
+        {
+          "from": "alice",
+          "input": "0x326e7a85",
+          "expect": {
+            "outcome": "returned",
+            "output": "0x000000000000000000000000000000000000000000000000002386f26fc10000"
+          }
+        },
+        {
+          "from": "alice",
+          "input": "0x75172a8b",
+          "expect": {
+            "outcome": "returned",
+            "output": "0x0000000000000000000000000000000000000000000000007cc2e55e72c3000000000000000000000000000000000000000000000315d2f62b97301fbad6b5ae"
+          }
+        }
       ]
-     }
-    }
-   ]
-  },
-  {
-   "name": "refuses_a_buy_below_the_minimum",
-   "calls": [
-    {
-     "from": "alice",
-     "value": "1000000000000000000",
-     "calldata": "0xd96a094a00000000000000000000000000000000000000000061bda06231bfe016294a53",
-     "expect": {
-      "status": "revert",
-      "return": "0x860b82a9",
-      "balances": {}
-     }
-    }
-   ]
-  },
-  {
-   "name": "refuses_a_buy_past_the_tokens_for_sale",
-   "calls": [
-    {
-     "from": "alice",
-     "value": "30000000000000000000",
-     "calldata": "0xd96a094a0000000000000000000000000000000000000000000000000000000000000000",
-     "expect": {
-      "status": "revert",
-      "return": "0x52df9fe5",
-      "balances": {}
-     }
-    }
-   ]
-  },
-  {
-   "name": "sells_back_and_stays_solvent",
-   "calls": [
-    {
-     "from": "alice",
-     "value": "1000000000000000000",
-     "calldata": "0xd96a094a0000000000000000000000000000000000000000000000000000000000000000",
-     "expect": {
-      "status": "return"
-     }
     },
     {
-     "to": "token",
-     "from": "alice",
-     "calldata": "0x095ea7b300000000000000000000000000000000000000000000000000000000000c0c0e00000000000000000000000000000000000000000030ded03118dff00b14a529",
-     "expect": {
-      "status": "return"
-     }
-    },
-    {
-     "from": "alice",
-     "calldata": "0xd79875eb00000000000000000000000000000000000000000030ded03118dff00b14a5290000000000000000000000000000000000000000000000000000000000000000",
-     "expect": {
-      "status": "return",
-      "return": "0x00000000000000000000000000000000000000000000000007327480a32704c9",
-      "balances": {
-       "curve": "-518605002942907593",
-       "alice": "+518605002942907593"
-      },
-      "reads": [
-       {
-        "calldata": "0x326e7a85",
-        "return": "0x000000000000000000000000000000000000000000000000003623467bbeceea"
-       },
-       {
-        "calldata": "0xa64190c400000000000000000000000000000000000000000030ded03118dff00b14a529",
-        "return": "0x00000000000000000000000000000000000000000000000006678f4135353b37"
-       }
+      "name": "refuses_a_buy_below_the_minimum",
+      "calls": [
+        {
+          "from": "alice",
+          "wei": "1000000000000000000",
+          "input": "0xd96a094a00000000000000000000000000000000000000000061bda06231bfe016294a53",
+          "expect": {
+            "outcome": "reverted",
+            "output": "0x860b82a9",
+            "balances": {}
+          }
+        }
       ]
-     }
-    }
-   ]
-  },
-  {
-   "name": "pays_fees_only_to_the_fee_address",
-   "calls": [
-    {
-     "from": "alice",
-     "value": "1000000000000000000",
-     "calldata": "0xd96a094a0000000000000000000000000000000000000000000000000000000000000000",
-     "expect": {
-      "status": "return"
-     }
     },
     {
-     "from": "alice",
-     "calldata": "0xd294f093",
-     "expect": {
-      "status": "return",
-      "return": "0x000000000000000000000000000000000000000000000000002386f26fc10000",
-      "balances": {
-       "curve": "-10000000000000000",
-       "fee_to": "+10000000000000000"
-      },
-      "reads": [
-       {
-        "calldata": "0x326e7a85",
-        "return": "0x0000000000000000000000000000000000000000000000000000000000000000"
-       }
+      "name": "refuses_a_buy_past_the_tokens_for_sale",
+      "calls": [
+        {
+          "from": "alice",
+          "wei": "30000000000000000000",
+          "input": "0xd96a094a0000000000000000000000000000000000000000000000000000000000000000",
+          "expect": {
+            "outcome": "reverted",
+            "output": "0x52df9fe5",
+            "balances": {}
+          }
+        }
       ]
-     }
     },
     {
-     "from": "alice",
-     "calldata": "0xd294f093",
-     "expect": {
-      "status": "revert",
-      "return": "0x7f7d9be0"
-     }
-    }
-   ]
-  },
-  {
-   "name": "refuses_bnb_sent_to_a_sale",
-   "calls": [
-    {
-     "from": "alice",
-     "value": "1",
-     "calldata": "0xd294f093",
-     "expect": {
-      "status": "revert",
-      "return": "0x0d7b65ad"
-     }
-    }
-   ]
-  },
-  {
-   "name": "graduates_in_the_buy_that_reaches_the_threshold",
-   "calls": [
-    {
-     "from": "alice",
-     "value": "1000000000000000000",
-     "calldata": "0xd96a094a0000000000000000000000000000000000000000000000000000000000000000",
-     "expect": {
-      "status": "return"
-     }
-    },
-    {
-     "to": "token",
-     "from": "alice",
-     "calldata": "0x095ea7b300000000000000000000000000000000000000000000000000000000000c0c0e00000000000000000000000000000000000000000030ded03118dff00b14a529",
-     "expect": {
-      "status": "return"
-     }
-    },
-    {
-     "from": "alice",
-     "calldata": "0xd79875eb00000000000000000000000000000000000000000030ded03118dff00b14a5290000000000000000000000000000000000000000000000000000000000000000",
-     "expect": {
-      "status": "return"
-     }
-    },
-    {
-     "from": "alice",
-     "value": "24000000000000000000",
-     "calldata": "0xd96a094a0000000000000000000000000000000000000000000000000000000000000000",
-     "expect": {
-      "status": "return",
-      "return": "0x0000000000000000000000000000000000000000026a5c44874db92899dfc9b9",
-      "balances": {
-       "alice": "-24000000000000000000",
-       "curve": "-226156562683931725",
-       "wbnb": "+24226156562683931725"
-      },
-      "about": "the pair receives 193,367,476.472195475483365662 tokens and 24.226156562683931725 WBNB; LP tokens go to dead",
-      "reads": [
-       {
-        "calldata": "0xe7c2b772",
-        "return": "0x0000000000000000000000000000000000000000000000000000000000000001"
-       },
-       {
-        "to": "token",
-        "calldata": "0x6c1fc9c5",
-        "return": "0x0000000000000000000000000000000000000000000000000000000000000001"
-       },
-       {
-        "to": "token",
-        "calldata": "0x70a08231000000000000000000000000174b5d6c5f890898849ee2bcdb23a087a78a9bcd",
-        "return": "0x0000000000000000000000000000000000000000009ff327e769e724430b911e"
-       },
-       {
-        "to": "wbnb",
-        "calldata": "0x70a08231000000000000000000000000174b5d6c5f890898849ee2bcdb23a087a78a9bcd",
-        "return": "0x00000000000000000000000000000000000000000000000150349909bfc62c4d"
-       },
-       {
-        "calldata": "0x326e7a85",
-        "return": "0x000000000000000000000000000000000000000000000000038aca00f5d6ceea"
-       }
+      "name": "sells_back_and_stays_solvent",
+      "calls": [
+        {
+          "from": "alice",
+          "wei": "1000000000000000000",
+          "input": "0xd96a094a0000000000000000000000000000000000000000000000000000000000000000",
+          "expect": {
+            "outcome": "returned"
+          }
+        },
+        {
+          "from": "alice",
+          "to": "token",
+          "input": "0x095ea7b300000000000000000000000000000000000000000000000000000000000c0c0e00000000000000000000000000000000000000000030ded03118dff00b14a529",
+          "expect": {
+            "outcome": "returned"
+          }
+        },
+        {
+          "from": "alice",
+          "input": "0xd79875eb00000000000000000000000000000000000000000030ded03118dff00b14a5290000000000000000000000000000000000000000000000000000000000000000",
+          "expect": {
+            "outcome": "returned",
+            "output": "0x00000000000000000000000000000000000000000000000007327480a32704c9",
+            "balances": {
+              "curve": "-518605002942907593",
+              "alice": "+518605002942907593"
+            }
+          }
+        },
+        {
+          "from": "alice",
+          "input": "0x326e7a85",
+          "expect": {
+            "outcome": "returned",
+            "output": "0x000000000000000000000000000000000000000000000000003623467bbeceea"
+          }
+        },
+        {
+          "from": "alice",
+          "input": "0xa64190c400000000000000000000000000000000000000000030ded03118dff00b14a529",
+          "expect": {
+            "outcome": "returned",
+            "output": "0x00000000000000000000000000000000000000000000000006678f4135353b37"
+          }
+        }
       ]
-     }
     },
     {
-     "from": "alice",
-     "value": "1000000000000000000",
-     "calldata": "0xd96a094a0000000000000000000000000000000000000000000000000000000000000000",
-     "expect": {
-      "status": "revert",
-      "return": "0x210b9e2d"
-     }
+      "name": "pays_fees_only_to_the_fee_address",
+      "calls": [
+        {
+          "from": "alice",
+          "wei": "1000000000000000000",
+          "input": "0xd96a094a0000000000000000000000000000000000000000000000000000000000000000",
+          "expect": {
+            "outcome": "returned"
+          }
+        },
+        {
+          "from": "alice",
+          "input": "0xd294f093",
+          "expect": {
+            "outcome": "returned",
+            "output": "0x000000000000000000000000000000000000000000000000002386f26fc10000",
+            "balances": {
+              "curve": "-10000000000000000",
+              "fee_to": "+10000000000000000"
+            }
+          }
+        },
+        {
+          "from": "alice",
+          "input": "0x326e7a85",
+          "expect": {
+            "outcome": "returned",
+            "output": "0x0000000000000000000000000000000000000000000000000000000000000000"
+          }
+        },
+        {
+          "from": "alice",
+          "input": "0xd294f093",
+          "expect": {
+            "outcome": "reverted",
+            "output": "0x7f7d9be0"
+          }
+        }
+      ]
+    },
+    {
+      "name": "refuses_bnb_sent_to_a_sale",
+      "calls": [
+        {
+          "from": "alice",
+          "wei": "1",
+          "input": "0xd294f093",
+          "expect": {
+            "outcome": "reverted",
+            "output": "0x0d7b65ad"
+          }
+        }
+      ]
+    },
+    {
+      "name": "graduates_in_the_buy_that_reaches_the_threshold",
+      "mainnet": [
+        "factory",
+        "wbnb"
+      ],
+      "calls": [
+        {
+          "from": "alice",
+          "wei": "1000000000000000000",
+          "input": "0xd96a094a0000000000000000000000000000000000000000000000000000000000000000",
+          "expect": {
+            "outcome": "returned"
+          }
+        },
+        {
+          "from": "alice",
+          "to": "token",
+          "input": "0x095ea7b300000000000000000000000000000000000000000000000000000000000c0c0e00000000000000000000000000000000000000000030ded03118dff00b14a529",
+          "expect": {
+            "outcome": "returned"
+          }
+        },
+        {
+          "from": "alice",
+          "input": "0xd79875eb00000000000000000000000000000000000000000030ded03118dff00b14a5290000000000000000000000000000000000000000000000000000000000000000",
+          "expect": {
+            "outcome": "returned"
+          }
+        },
+        {
+          "from": "alice",
+          "wei": "24000000000000000000",
+          "input": "0xd96a094a0000000000000000000000000000000000000000000000000000000000000000",
+          "expect": {
+            "outcome": "returned",
+            "output": "0x0000000000000000000000000000000000000000026a5c44874db92899dfc9b9",
+            "balances": {
+              "alice": "-24000000000000000000",
+              "curve": "-226156562683931725",
+              "wbnb": "+24226156562683931725"
+            },
+            "about": "the pair receives 193,367,476.472195475483365662 tokens and 24.226156562683931725 WBNB; LP tokens go to dead"
+          }
+        },
+        {
+          "from": "alice",
+          "input": "0xe7c2b772",
+          "expect": {
+            "outcome": "returned",
+            "output": "0x0000000000000000000000000000000000000000000000000000000000000001"
+          }
+        },
+        {
+          "from": "alice",
+          "to": "token",
+          "input": "0x6c1fc9c5",
+          "expect": {
+            "outcome": "returned",
+            "output": "0x0000000000000000000000000000000000000000000000000000000000000001"
+          }
+        },
+        {
+          "from": "alice",
+          "to": "token",
+          "input": "0x70a08231000000000000000000000000174b5d6c5f890898849ee2bcdb23a087a78a9bcd",
+          "expect": {
+            "outcome": "returned",
+            "output": "0x0000000000000000000000000000000000000000009ff327e769e724430b911e"
+          }
+        },
+        {
+          "from": "alice",
+          "to": "wbnb",
+          "input": "0x70a08231000000000000000000000000174b5d6c5f890898849ee2bcdb23a087a78a9bcd",
+          "expect": {
+            "outcome": "returned",
+            "output": "0x00000000000000000000000000000000000000000000000150349909bfc62c4d"
+          }
+        },
+        {
+          "from": "alice",
+          "input": "0x326e7a85",
+          "expect": {
+            "outcome": "returned",
+            "output": "0x000000000000000000000000000000000000000000000000038aca00f5d6ceea"
+          }
+        },
+        {
+          "from": "alice",
+          "wei": "1000000000000000000",
+          "input": "0xd96a094a0000000000000000000000000000000000000000000000000000000000000000",
+          "expect": {
+            "outcome": "reverted",
+            "output": "0x210b9e2d"
+          }
+        }
+      ]
     }
-   ]
-  }
- ]
+  ]
 }

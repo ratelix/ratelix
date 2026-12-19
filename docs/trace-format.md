@@ -113,6 +113,91 @@ This case calls a counter twice; its code adds one to slot 0:
 }
 ```
 
+## Program cases
+
+A contract's own test cases are a file `programs/<name>/tests/cases.json`, which `judge program` reads. Each case
+deploys the contract fresh and sends its calls in order; the judges turn every deployment and call into one run, and
+the case passes when both judges' traces match each other and every call does what its `expect` says. Gas is never
+checked: every run gets 16,777,216 gas, on `hooke` at chain 56, so BSC mainnet's addresses keep their meaning.
+
+The file is one object with `version` (`"1"`), `program` (the contract's name), `accounts`, `deploy` and `cases`, and
+may have `about`, free text that every object here may carry and that nothing reads.
+
+- `accounts` names addresses: `{"alice": "0x…"}`. Everything else refers to an account by its name. Every sender
+  starts with 2^96 wei.
+- `deploy` lists the contracts to put in place, in order. Each has `program`, whose built `<program>.init.hex` is the
+  init code, `at`, the name of the account it lands at, `from`, and optionally `input`, appended to the init code,
+  and `expect`. A creation cannot choose its address, so the init code and input run as the code of `at`, called by
+  `from`, and the code it returns replaces them; when it does not return, the account is removed. Calls without `to`
+  go to the last contract deployed.
+- Each case has `name` and `calls`, and may have `deploy`, which replaces the file's list for this case; `storage`,
+  slots set after deployment, as `{"<account>": {"<key>": "<word>"}}`; and `mainnet`, the names of accounts whose
+  BSC mainnet code the case needs. A case whose `mainnet` accounts have no code in the accounts given to `judge
+  program --state` is skipped.
+- A call has `from` and `input`, and may have `to`, `wei` (decimal), `names` and `expect`. `names` names accounts by
+  the words the call returns, in order, the low 20 bytes of each: a call to `predict` can name the contracts a launch
+  is about to create.
+
+Bytes (`input`, `output`, a log's `data` and each of its topics) are hex, or a list of parts joined in order. A part
+is hex, `{"word": "<account>"}` (its address as a word), `{"uint": "<decimal>"}` (a word), `{"init": "<program>"}`
+(its built init code) or `{"abi": [...]}`, an ABI tuple whose fields are parts of 32 bytes, or `{"bytes": <bytes>}`
+for a dynamic `bytes`. Storage keys and words may be shorter than 32 bytes; they widen at the low end.
+
+`expect` has `outcome`, `"returned"`, `"reverted"` or `"halted"`, and may have:
+
+- `output`: the return or revert data;
+- `logs`: every log of the called account that took effect, in order, each with `topics` and `data`;
+- `storage`: every slot of the called account that changed, with its new word, zero when cleared;
+- `balances`: every account whose wei changed, as `"+<decimal>"` or `"-<decimal>"`.
+
+A member left out is not checked; a step with no `expect` must return. A member the lists above do not name, or a
+required one missing, makes the file invalid. This file deploys the counter, and checks that it counts from 5 to 6:
+
+```json
+{
+  "version": "1",
+  "program": "counter",
+  "accounts": {
+    "counter": "0x000000000000000000000000000000000000c0de",
+    "alice": "0x00000000000000000000000000000000000a11ce",
+    "deployer": "0x000000000000000000000000000000000000de01"
+  },
+  "deploy": [{ "program": "counter", "at": "counter", "from": "deployer" }],
+  "cases": [
+    {
+      "name": "starts_at_zero",
+      "calls": [
+        {
+          "from": "alice",
+          "input": "0x06661abd",
+          "expect": { "outcome": "returned", "output": { "uint": "0" } }
+        }
+      ]
+    },
+    {
+      "name": "counts_on_from_its_storage",
+      "storage": { "counter": { "0x00": "0x05" } },
+      "calls": [
+        {
+          "from": "alice",
+          "input": "0xd09de08a",
+          "expect": {
+            "outcome": "returned",
+            "logs": [
+              {
+                "topics": ["0x20d8a6f5a693f9d1d627a598e8820f7a55ee74c183aa8f1a30e8d4e8dd9a8d84"],
+                "data": [{ "uint": "6" }]
+              }
+            ],
+            "storage": { "0x00": "0x06" }
+          }
+        }
+      ]
+    }
+  ]
+}
+```
+
 ## Line kinds
 
 Each line of a trace holds one event, and the lines come in the order of this table.
