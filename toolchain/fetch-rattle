@@ -1,0 +1,25 @@
+#!/usr/bin/env bash
+# Copyright 2026 The Ratelix Authors
+# SPDX-License-Identifier: Apache-2.0
+
+set -euo pipefail
+source "$(dirname "$0")/lib.sh"
+
+[ $# -eq 1 ] || fail "usage: fetch-rattle DESTINATION"
+destination=$1
+require_outside "$(absolute "$(dirname "$destination")")/$(basename "$destination")"
+
+if [ ! -d "$destination/.git" ]; then
+  shielded_git clone --no-checkout --filter=blob:none "$(pin url)" "$destination"
+fi
+shielded_git -C "$destination" fetch --quiet origin "$(pin commit)"
+shielded_git -C "$destination" checkout --quiet --detach "$(pin commit)"
+require_pinned_checkout "$destination"
+
+computed=$(tree_sha256 "$destination")
+recorded=$(pin tree-sha256)
+case "$recorded" in
+  "$computed") echo "Rattle is at $(pin commit) in $destination, tree SHA-256 $computed." ;;
+  pending) fail "the tree's SHA-256 is $computed; record it as tree-sha256 in toolchain/rattle.rev, then run again" ;;
+  *) fail "the tree's SHA-256 is $computed, but toolchain/rattle.rev records $recorded" ;;
+esac
