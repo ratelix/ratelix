@@ -1,0 +1,11 @@
+[package]
+name = "check-all"
+version = "0.1.0"
+description = "Runs every check of the repository and reports each one as passed, failed or skipped."
+edition.workspace = true
+license.workspace = true
+publish.workspace = true
+rust-version.workspace = true
+
+[lints]
+workspace = true

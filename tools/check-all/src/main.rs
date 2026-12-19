@@ -1,0 +1,42 @@
+//! Runs every check of the repository and reports each one as passed, failed or skipped.
+
+mod git;
+mod history;
+mod outcome;
+mod private;
+mod repository;
+
+use std::env;
+use std::path::PathBuf;
+use std::process::ExitCode;
+
+use outcome::Outcome;
+use repository::Repository;
+
+struct Check {
+    name: &'static str,
+    rules: &'static str,
+    run: fn(&Repository) -> Outcome,
+}
+
+const CHECKS: &[Check] = &[
+    Check { name: "private", rules: "RX-12, RX-13, RX-15", run: private::run },
+];
+
+fn main() -> ExitCode {
+    let root = env::args_os().nth(1).map_or_else(|| PathBuf::from("."), PathBuf::from);
+    let repository = match Repository::open(&root) {
+        Ok(repository) => repository,
+        Err(error) => {
+            eprintln!("check-all: {error}");
+            return ExitCode::FAILURE;
+        }
+    };
+    let mut every_check_passed = true;
+    for check in CHECKS {
+        let outcome = (check.run)(&repository);
+        every_check_passed &= outcome.is_pass();
+        print!("{}", outcome.report(check.name, check.rules));
+    }
+    if every_check_passed { ExitCode::SUCCESS } else { ExitCode::FAILURE }
+}
