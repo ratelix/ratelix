@@ -99,3 +99,75 @@ fn number(value: u64) -> Value {
 fn address_value(value: Address) -> Value {
     Value::Text(address::show(value))
 }
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::launch::Announced;
+    use crate::store::Batch;
+    use abi::ADDRESS_BYTES;
+
+    const TERMS: Terms = Terms { virtual_wei: 8, virtual_tokens: 4, threshold_wei: 24 };
+
+    fn address(last: u8) -> Address {
+        let mut bytes = [0u8; ADDRESS_BYTES];
+        bytes[ADDRESS_BYTES - 1] = last;
+        Address::from_bytes(bytes)
+    }
+
+    fn written(value: &Value) -> String {
+        let mut out = String::new();
+        value.write(&mut out);
+        out
+    }
+
+    fn store() -> Store {
+        let announced = Announced {
+            token: address(1),
+            curve: address(2),
+            creator: address(3),
+            name: "Moon \"Cat\"".to_string(),
+            symbol: "MC".to_string(),
+            block: 77,
+        };
+        let mut launch = Launch::new(announced, 1_000);
+        let sale =
+            Trade { side: Side::Sell, trader: address(4), wei: 0, tokens: 0, fee_wei: 0, block: 78, tx: [0xab; 32] };
+        launch.record(sale);
+        let mut store = Store::new();
+        store.apply(Batch { launches: vec![launch], events: Vec::new() });
+        store
+    }
+
+    #[test]
+    fn lists_launches_as_the_web_app_reads_them() {
+        let expected = concat!(
+            r#"{"total":1,"items":[{"token":"0x0000000000000000000000000000000000000001","#,
+            r#""curve":"0x0000000000000000000000000000000000000002","#,
+            r#""creator":"0x0000000000000000000000000000000000000003","name":"Moon \"Cat\"","symbol":"MC","#,
+            r#""raisedWei":"0","thresholdWei":"24","graduated":false,"priceWeiPerToken":"2000000000000000000","#,
+            r#""launchedBlock":77}]}"#,
+        );
+        assert_eq!(written(&launches(&store(), &TERMS, 0, 50)), expected);
+        assert_eq!(written(&launches(&store(), &TERMS, 1, 50)), r#"{"total":1,"items":[]}"#);
+    }
+
+    #[test]
+    fn details_a_token_with_its_trades_and_promises() {
+        let store = store();
+        let promises = Value::List(Vec::new());
+        let detail = written(&token(store.by_token(address(1)).unwrap(), &TERMS, &promises));
+        let tail = concat!(
+            r#""supply":"1000","reservesWei":"8","reservesTokens":"4","pair":null,"trades":[{"kind":"sell","#,
+            r#""trader":"0x0000000000000000000000000000000000000004","wei":"0","tokens":"0","block":78,"#,
+            r#""tx":"0xabababababababababababababababababababababababababababababababab"}],"promises":[]}"#,
+        );
+        assert!(detail.ends_with(tail));
+    }
+
+    #[test]
+    fn names_a_quote_by_what_it_gives() {
+        assert_eq!(written(&quote(Quote::BuyWei(5), 9)), r#"{"tokens":"9"}"#);
+        assert_eq!(written(&quote(Quote::SellTokens(5), 9)), r#"{"wei":"9"}"#);
+    }
+}
