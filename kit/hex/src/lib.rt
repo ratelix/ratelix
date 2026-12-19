@@ -1,0 +1,98 @@
+// Copyright 2026 The Ratelix Authors
+// SPDX-License-Identifier: Apache-2.0
+
+//! Bytes and numbers as `0x` and hex digits, as JSON-RPC and the ABI's tools write them.
+
+#![total]
+
+const PREFIX: &str = "0x";
+const DIGITS: [u8; 16] = *b"0123456789abcdef";
+const NIBBLE_BASE: u8 = 16;
+const NIBBLE_BITS: u32 = 4;
+const DECIMAL_DIGITS: u8 = 10;
+const QUANTITY_NIBBLES: u32 = u128::BITS / NIBBLE_BITS;
+
+/// Why text was refused as hex.
+#[derive(Clone, Copy, PartialEq, Eq)]
+pub enum HexError {
+    /// The text did not start with `0x`.
+    MissingPrefix,
+    /// The digits after `0x` were odd in number.
+    OddLength,
+    /// The byte at this position of the text was not a hex digit.
+    NotADigit(usize),
+}
+
+/// `0x`, then two lowercase digits per byte.
+pub fn encode(bytes: &[u8]) -> String {
+    let mut text = String::new();
+    text.push_str(PREFIX);
+    for &byte in bytes {
+        text.push(digit(byte / NIBBLE_BASE));
+        text.push(digit(byte % NIBBLE_BASE));
+    }
+    text
+}
+
+/// A JSON-RPC quantity: `0x`, then the number's lowercase digits with no leading zero, so 0 is `0x0`.
+pub fn encode_quantity(value: u128) -> String {
+    let mut text = String::new();
+    text.push_str(PREFIX);
+    let mut leading = true;
+    for index in 0..QUANTITY_NIBBLES {
+        let shift = NIBBLE_BITS * (QUANTITY_NIBBLES - 1 - index);
+        let nibble = ((value >> shift) % NIBBLE_BASE as u128) as u8;
+        leading = leading && nibble == 0 && index + 1 < QUANTITY_NIBBLES;
+        if !leading {
+            text.push(digit(nibble));
+        }
+    }
+    text
+}
+
+/// The bytes that `0x` and an even number of hex digits, in either case, stand for.
+pub fn decode(text: &str) -> Result<Vec<u8>, HexError> {
+    let digits = after_prefix(text.as_bytes())?;
+    if digits.len() % 2 != 0 {
+        return Err(HexError::OddLength);
+    }
+    let mut bytes = Vec::new();
+    for pair in 0..digits.len() / 2 {
+        let high = value_at(digits, 2 * pair)?;
+        let low = value_at(digits, 2 * pair + 1)?;
+        bytes.push(high * NIBBLE_BASE + low);
+    }
+    Ok(bytes)
+}
+
+fn after_prefix(text: &[u8]) -> Result<&[u8], HexError> {
+    let prefix = PREFIX.as_bytes();
+    if text.len() < prefix.len() || &text[..prefix.len()] != prefix {
+        return Err(HexError::MissingPrefix);
+    }
+    Ok(&text[prefix.len()..])
+}
+
+fn value_at(digits: &[u8], index: usize) -> Result<u8, HexError>
+    requires { index < length digits.now }
+{
+    match value_of(digits[index]) {
+        Some(value) => Ok(value),
+        None => Err(HexError::NotADigit(PREFIX.len() + index)),
+    }
+}
+
+fn value_of(character: u8) -> Option<u8> {
+    match character {
+        b'0'..=b'9' => Some(character - b'0'),
+        b'a'..=b'f' => Some(character - b'a' + DECIMAL_DIGITS),
+        b'A'..=b'F' => Some(character - b'A' + DECIMAL_DIGITS),
+        _ => None,
+    }
+}
+
+fn digit(nibble: u8) -> char
+    requires { nibble < types.NIBBLE_BASE }
+{
+    DIGITS[nibble as usize] as char
+}
