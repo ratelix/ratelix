@@ -1,0 +1,13 @@
+increment writes the count twice, so one call writes it more than once.
+The always io goal of increment must fail at the second store, where CountsByOne asks for one write.
+
+--- a/programs/counter/src/lib.rt
++++ b/programs/counter/src/lib.rt
+@@ -78,6 +78,7 @@
+         None => return Err(OVERFLOW.to_vec()),
+     };
+     count_slot().set(later);
++    count_slot().set(later);
+     let mut data = Writer::new(1);
+     data.amount(later);
+     event::emit(&[INCREMENTED], &data.finish());

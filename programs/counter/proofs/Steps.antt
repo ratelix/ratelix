@@ -1,0 +1,77 @@
+-- Copyright 2026 The Ratelix Authors
+-- SPDX-License-Identifier: Apache-2.0
+
+from Prim.Native.Nat use suc, ℕ
+from RatelixBsc.Trace use received_word, sent_word
+from RattleDenotation.Platform use Exchange
+from std.Bool use Bool, cond, false, true
+from std.List use List, [], append-nil, append_assoc, ◌++◌, ◌∷◌
+from std.Logic use inl, inr
+from std.Path use ap, refl, sym, ◌∙◌, ◌≡◌
+from Rattle.counter.specs.Trace use CountsByOne, count_slot, is_load_of, is_store_of, loads_of, stores_of
+
+-- The values written to a slot over two stretches of calls are those of the first, then those of the second.
+pub stores_of-append : (slot : ℕ) (earlier later : List Exchange)
+    → stores_of slot (earlier ++ later) ≡ stores_of slot earlier ++ stores_of slot later
+stores_of-append _ [] _ = refl
+stores_of-append slot (call ∷ rest) later =
+    let written : List ℕ = cond (is_store_of slot call) [ sent_word call 1 ] [] in
+    ap (λ (tail : List ℕ). written ++ tail) (stores_of-append slot rest later)
+    ∙ sym (append_assoc written (stores_of slot rest) (stores_of slot later))
+
+-- The same for the values read.
+pub loads_of-append : (slot : ℕ) (earlier later : List Exchange)
+    → loads_of slot (earlier ++ later) ≡ loads_of slot earlier ++ loads_of slot later
+loads_of-append _ [] _ = refl
+loads_of-append slot (call ∷ rest) later =
+    let read : List ℕ = cond (is_load_of slot call) [ received_word call 0 ] [] in
+    ap (λ (tail : List ℕ). read ++ tail) (loads_of-append slot rest later)
+    ∙ sym (append_assoc read (loads_of slot rest) (loads_of slot later))
+
+-- A call that writes no slot adds nothing to what was written.
+pub stores_past : (slot : ℕ) (calls : List Exchange) (call : Exchange) → is_store_of slot call ≡ false
+    → stores_of slot (calls ++ [ call ]) ≡ stores_of slot calls
+stores_past slot calls call not_store =
+    let nothing : stores_of slot [ call ] ≡ [] =
+      ap (λ (test : Bool). cond test [ sent_word call 1 ] [] ++ []) not_store in
+    stores_of-append slot calls [ call ]
+    ∙ ap (λ (tail : List ℕ). stores_of slot calls ++ tail) nothing
+    ∙ append-nil (stores_of slot calls)
+
+-- A call that reads no slot adds nothing to what was read.
+pub loads_past : (slot : ℕ) (calls : List Exchange) (call : Exchange) → is_load_of slot call ≡ false
+    → loads_of slot (calls ++ [ call ]) ≡ loads_of slot calls
+loads_past slot calls call not_load =
+    let nothing : loads_of slot [ call ] ≡ [] =
+      ap (λ (test : Bool). cond test [ received_word call 0 ] [] ++ []) not_load in
+    loads_of-append slot calls [ call ]
+    ∙ ap (λ (tail : List ℕ). loads_of slot calls ++ tail) nothing
+    ∙ append-nil (loads_of slot calls)
+
+-- While nothing is written, the promise holds.
+pub counts_unwritten : (calls : List Exchange) → stores_of count_slot calls ≡ [] → CountsByOne calls
+counts_unwritten _ unwritten = inl unwritten
+
+-- A call that neither writes nor reads the count keeps the promise.
+pub counts_past_other : (calls : List Exchange) (call : Exchange)
+    → is_store_of count_slot call ≡ false → is_load_of count_slot call ≡ false
+    → CountsByOne calls → CountsByOne (calls ++ [ call ])
+counts_past_other calls call not_store _ (inl unwritten) =
+    inl (stores_past count_slot calls call not_store ∙ unwritten)
+counts_past_other calls call not_store not_load (inr (before, loaded, stored)) =
+    inr (before,
+      loads_past count_slot calls call not_load ∙ loaded,
+      stores_past count_slot calls call not_store ∙ stored)
+
+-- Writing one more than the one value read, where nothing was written yet, keeps the promise.
+pub counts_past_store : (calls : List Exchange) (call : Exchange) (before : ℕ)
+    → loads_of count_slot calls ≡ [ before ] → stores_of count_slot calls ≡ []
+    → is_store_of count_slot call ≡ true → is_load_of count_slot call ≡ false
+    → sent_word call 1 ≡ suc before → CountsByOne (calls ++ [ call ])
+counts_past_store calls call before loaded unwritten is_store not_load written =
+    let stored : stores_of count_slot (calls ++ [ call ]) ≡ [ suc before ] =
+      stores_of-append count_slot calls [ call ]
+      ∙ ap (λ (earlier : List ℕ). earlier ++ stores_of count_slot [ call ]) unwritten
+      ∙ ap (λ (test : Bool). cond test [ sent_word call 1 ] [] ++ []) is_store
+      ∙ ap (λ (value : ℕ). [ value ]) written in
+    inr (before, loads_past count_slot calls call not_load ∙ loaded, stored)
