@@ -11,7 +11,7 @@ mod refusal;
 mod registry;
 mod terms;
 
-use abi::selectors::{CONSTRUCTOR_ARGUMENTS, LAUNCH, LAUNCH_AT, LAUNCH_COUNT, PREDICT};
+use abi::selectors::{CONSTRUCTOR_ARGUMENTS, LAUNCH, LAUNCH_AT, LAUNCH_COUNT, PREDICT, TERMS};
 use abi::{Reader, Selector, Writer, selector_of};
 use alloc::vec::Vec;
 use bsc::transient::{Lock, Reentered};
@@ -20,7 +20,7 @@ use bsc::{U256, env, keccak};
 use held::Held;
 use launch::Request;
 use refusal::Refusal;
-use terms::Terms;
+use terms::{CURVE_TERMS_FIELDS, Terms};
 
 const TOKEN_CODE_FIELD: usize = 8;
 const CURVE_CODE_FIELD: usize = 9;
@@ -113,6 +113,10 @@ fn dispatch(selector: Selector, input: &[u8]) -> Result<Vec<u8>, Refusal>
         let creator = arguments.address(0).map_err(Refusal::of_input)?;
         let salt = arguments.bytes32(1).map_err(Refusal::of_input)?;
         Ok(launch::predict(&terms, creator, &salt).encode())
+    } else if selector == TERMS {
+        let mut out = Writer::new(CURVE_TERMS_FIELDS);
+        terms.write_curve_terms(&mut out);
+        Ok(out.finish())
     } else {
         Err(Refusal::UnknownSelector)
     }

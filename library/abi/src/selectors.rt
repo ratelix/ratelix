@@ -90,6 +90,9 @@ pub const LAUNCH_AT: Selector = [0x7f, 0x57, 0x80, 0xc4];
 /// `predict(address,bytes32)`
 pub const PREDICT: Selector = [0x64, 0xfb, 0x6f, 0x5e];
 
+/// `terms()`, the curve terms a factory gives every launch
+pub const TERMS: Selector = [0xd5, 0x02, 0x56, 0x25];
+
 /// `Error(string)`, the revert data that wallets and explorers show as a message
 pub const ERROR: Selector = [0x08, 0xc3, 0x79, 0xa0];
 

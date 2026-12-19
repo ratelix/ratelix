@@ -10,6 +10,7 @@ no owner and no function that changes anything but the list of launches.
 | `0x27cca59f` | `launchCount()` | how many launches there have been |
 | `0x7f5780c4` | `launchAt(uint256 i)` | `(address token, address curve, address creator)` of launch `i`, from 0; `NoSuchLaunch()` past the end |
 | `0x64fb6f5e` | `predict(address creator, bytes32 salt)` | `(address token, address curve)` that launch would have, whether or not it has happened |
+| `0xd5025625` | `terms()` | `(uint256 virtualWei, uint256 virtualTokens, uint256 saleTokens, uint256 thresholdWei)`, the curve terms fixed at `init` |
 | `0x9af89836` | `constructorArguments()` | answered only to the token and curve a launch is deploying; `NotLaunching()` to anyone else |
 
 Event `Launched(address indexed token, address indexed curve, address indexed creator, string name, string symbol)`,

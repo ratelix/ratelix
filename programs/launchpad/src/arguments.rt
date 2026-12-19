@@ -10,7 +10,7 @@ use bsc::transient::TransientSlot;
 use bsc::{Address, Word};
 
 use crate::refusal::Refusal;
-use crate::terms::Terms;
+use crate::terms::{CURVE_TERMS_FIELDS, Terms};
 
 const TOKEN_SLOT: u64 = 1;
 const CURVE_SLOT: u64 = 2;
@@ -18,7 +18,7 @@ const NAME_SLOT: u64 = 3;
 const SYMBOL_SLOT: u64 = 4;
 
 const TOKEN_FIELDS: usize = 6;
-const CURVE_FIELDS: usize = 9;
+const CURVE_FIELDS: usize = 5 + CURVE_TERMS_FIELDS;
 
 /// Where a launch's token and curve will be, and the token's name and symbol as words.
 #[derive(Clone, Copy)]
@@ -102,9 +102,6 @@ fn curve_arguments(pending: &Pending, terms: &Terms) -> Vec<u8> {
     out.address(terms.pancake.factory);
     out.address(terms.pancake.wbnb);
     out.bytes32(&terms.pancake.init_code_hash);
-    out.amount(terms.virtual_wei);
-    out.amount(terms.virtual_tokens);
-    out.amount(terms.sale_tokens);
-    out.amount(terms.threshold_wei);
+    terms.write_curve_terms(&mut out);
     out.finish()
 }
