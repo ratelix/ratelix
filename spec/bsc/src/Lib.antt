@@ -8,3 +8,4 @@ pub mod Footprints
 pub mod Rows
 pub mod Table
 pub mod Loader
+pub mod Effects

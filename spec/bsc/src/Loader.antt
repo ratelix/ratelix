@@ -1,0 +1,39 @@
+from Prim.Native.Nat use ℕ, ◌^◌
+from RatelixEvm.Bytes use is_byte_list
+from RattleGuarantees.Verified use Loader
+from RattleLanguage.Syntax use Static, StaticId, Ty, scalar_constant, static_constant, u8
+from RattleLinuxInputs.Inputs use read_only_array
+from native.Bool use ltb
+from native.List use length
+from std.Bool use Bool, ◌&&◌
+from std.List use List, map
+
+pub record Calldata : Type 0 where
+  pub bytes : List ℕ
+
+-- EIP-7825's gas cap and memory's quadratic gas keep real calldata far below this.
+abbrev pub max_calldata_bytes : ℕ
+max_calldata_bytes = 2 ^ 32
+
+abbrev pub calldata_bytes_id : StaticId
+calldata_bytes_id = 2000
+
+-- Pointers to the calldata's first byte and just past its last, for `main`'s slice.
+abbrev pub calldata_bounds_id : StaticId
+calldata_bounds_id = 2001
+
+abbrev pub may_be_calldata : Calldata → Bool
+may_be_calldata input = is_byte_list input.bytes && ltb (length input.bytes) max_calldata_bytes
+
+abbrev pub calldata_statics : Calldata → List Static
+calldata_statics input =
+    [ read_only_array calldata_bytes_id (Ty.int u8) (map (scalar_constant (Ty.int u8)) input.bytes),
+      read_only_array calldata_bounds_id Ty.non_null
+        (map (static_constant calldata_bytes_id) [ 0, length input.bytes ]) ]
+
+abbrev pub bsc_loader : Loader Calldata
+bsc_loader = record {
+  may_give = may_be_calldata;
+  statics = calldata_statics;
+  exports = [ calldata_bounds_id ];
+}
