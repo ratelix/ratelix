@@ -1,0 +1,98 @@
+// Copyright 2026 The Ratelix Authors
+// SPDX-License-Identifier: Apache-2.0
+
+//! A deployment file, as `deploy/chapel.example.json` lays it out, read once into checked values.
+
+use abi::{Address, U256, Word};
+
+use crate::document::{Document, Entry};
+use crate::error::CliError;
+use crate::transaction::Chain;
+
+/// Where the deployment goes and who sends it, the factory's init arguments, the server's own settings, and the
+/// launch to make first, if any.
+pub struct Deployment {
+    pub chain: Chain,
+    pub rpc: String,
+    pub explorer: String,
+    pub listen: String,
+    pub deployer: Address,
+    pub gas_price: u128,
+    pub factory_gas: u64,
+    pub launchpad: Launchpad,
+    pub first_launch: Option<FirstLaunch>,
+}
+
+/// The factory's `init` arguments, but for the two codes, which come from the build.
+pub struct Launchpad {
+    pub fee_to: Address,
+    pub wbnb: Address,
+    pub pancake_factory: Address,
+    pub pair_code_hash: Word,
+    pub terms: Terms,
+}
+
+pub struct Terms {
+    pub virtual_wei: U256,
+    pub virtual_tokens: U256,
+    pub sale_tokens: U256,
+    pub threshold_wei: U256,
+}
+
+pub struct FirstLaunch {
+    pub name: String,
+    pub symbol: String,
+    pub salt: Word,
+    pub min_tokens: U256,
+    pub gas: u64,
+}
+
+impl Deployment {
+    pub fn read(path: &str) -> Result<Deployment, CliError> {
+        Deployment::from_document(&Document::read(path)?)
+    }
+
+    pub fn from_document(document: &Document) -> Result<Deployment, CliError> {
+        let root = document.root();
+        Ok(Deployment {
+            chain: Chain::from_id(root.number("network.chainId")?)?,
+            rpc: root.text("network.localRpc")?.to_string(),
+            explorer: root.text("network.explorer")?.to_string(),
+            listen: root.text("server.listen")?.to_string(),
+            deployer: root.address("deployer")?,
+            gas_price: root.number("gasPriceWei")?,
+            factory_gas: root.number("factoryGas")?,
+            launchpad: Launchpad::from_entry(root.get("launchpad")?)?,
+            first_launch: root.find("firstLaunch").map(FirstLaunch::from_entry).transpose()?,
+        })
+    }
+}
+
+impl Launchpad {
+    fn from_entry(entry: Entry<'_>) -> Result<Launchpad, CliError> {
+        Ok(Launchpad {
+            fee_to: entry.address("feeTo")?,
+            wbnb: entry.address("wbnb")?,
+            pancake_factory: entry.address("pancakeFactory")?,
+            pair_code_hash: entry.word("pairCodeHash")?,
+            terms: Terms {
+                virtual_wei: entry.amount("virtualWei")?,
+                virtual_tokens: entry.amount("virtualTokens")?,
+                sale_tokens: entry.amount("saleTokens")?,
+                threshold_wei: entry.amount("thresholdWei")?,
+            },
+        })
+    }
+}
+
+impl FirstLaunch {
+    fn from_entry(entry: Entry<'_>) -> Result<FirstLaunch, CliError> {
+        Ok(FirstLaunch {
+            name: entry.text("name")?.to_string(),
+            symbol: entry.text("symbol")?.to_string(),
+            salt: entry.word("salt")?,
+            min_tokens: entry.amount("minTokens")?,
+            gas: entry.number("gas")?,
+        })
+    }
+}

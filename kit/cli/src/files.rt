@@ -1,7 +1,7 @@
 // Copyright 2026 The Ratelix Authors
 // SPDX-License-Identifier: Apache-2.0
 
-//! The files commands read: contract code, and a program's promises.
+//! The files commands read and write: contract code, a program's promises, a deployment and its plan.
 
 use crate::error::CliError;
 use crate::literal;
@@ -15,8 +15,28 @@ pub fn read_code(path: &str) -> Result<Vec<u8>, CliError> {
     Ok(contents)
 }
 
+/// Code as `ratelixc` writes it: hex digits, here taken with or without `0x`.
+pub fn read_hex(path: &str) -> Result<Vec<u8>, CliError> {
+    let text = read_text(path)?;
+    let digits = text.trim();
+    let digits = digits.strip_prefix(hex::PREFIX).unwrap_or(digits);
+    literal::bytes("a built code file", &format!("{}{digits}", hex::PREFIX))
+}
+
 pub fn read_text(path: &str) -> Result<String, CliError> {
     std::fs::read_to_string(path).map_err(|cause| file_error(path, cause))
+}
+
+pub fn write_text(path: &str, text: &str) -> Result<(), CliError> {
+    std::fs::write(path, text).map_err(|cause| file_error(path, cause))
+}
+
+pub fn create_folder(path: &str) -> Result<(), CliError> {
+    std::fs::create_dir_all(path).map_err(|cause| file_error(path, cause))
+}
+
+pub fn is_file(path: &str) -> bool {
+    std::path::Path::new(path).is_file()
 }
 
 fn hex_text(contents: &[u8]) -> Option<&str> {

@@ -33,6 +33,8 @@ pub enum CliError {
     Promises { path: String, reason: &'static str },
     ProgramName(String),
     Rpc(RpcError),
+    Field { file: String, field: &'static str, expected: &'static str },
+    PastLimit { what: &'static str, found: u64, limit: u64 },
 }
 
 impl From<DecodeError> for CliError {
@@ -76,6 +78,10 @@ impl Display for CliError {
             CliError::Promises { path, reason } => write!(out, "{path}: {reason}"),
             CliError::ProgramName(name) => write!(out, "`{name}` is not a program's folder name"),
             CliError::Rpc(cause) => write!(out, "the node: {}", rpc_reason(cause)),
+            CliError::Field { file, field, expected } => {
+                write!(out, "{file}: `{field}` is missing or is not {expected}")
+            }
+            CliError::PastLimit { what, found, limit } => write!(out, "{what} is {found}, past the limit of {limit}"),
         }
     }
 }

@@ -1,0 +1,129 @@
+// Copyright 2026 The Ratelix Authors
+// SPDX-License-Identifier: Apache-2.0
+
+//! A JSON file read once, whose fields are found by dotted paths and each checked into its type.
+
+use abi::{Address, U256, Word};
+use json::Value;
+use std::str::FromStr;
+use text::decimal;
+
+use crate::error::CliError;
+use crate::files;
+
+const PATH_SEPARATOR: char = '.';
+const PRESENT: &str = "present";
+const LIST: &str = "a list";
+const TEXT: &str = "a string";
+const ADDRESS: &str = "an address, 0x and 40 hex digits";
+const WORD: &str = "a word, 0x and 64 hex digits";
+const BYTES: &str = "0x and hex";
+const AMOUNT: &str = "a decimal string below 2^256";
+const WHOLE_NUMBER: &str = "a whole number in range";
+
+pub struct Document {
+    file: String,
+    root: Value,
+}
+
+/// A value inside a document, which knows the document's name for the errors it reports.
+#[derive(Clone, Copy)]
+pub struct Entry<'a> {
+    file: &'a str,
+    value: &'a Value,
+}
+
+impl Document {
+    pub fn read(path: &str) -> Result<Document, CliError> {
+        Document::parse(path, &files::read_text(path)?)
+    }
+
+    pub fn parse(file: &str, text: &str) -> Result<Document, CliError> {
+        let root = json::parse(text).map_err(|cause| CliError::Json { path: file.to_string(), cause })?;
+        Ok(Document { file: file.to_string(), root })
+    }
+
+    pub fn root(&self) -> Entry<'_> {
+        Entry { file: &self.file, value: &self.root }
+    }
+}
+
+impl<'a> Entry<'a> {
+    pub fn get(self, field: &'static str) -> Result<Entry<'a>, CliError> {
+        self.find(field).ok_or_else(|| self.refused(field, PRESENT))
+    }
+
+    /// The field, or `None` where the document leaves it out.
+    pub fn find(self, field: &'static str) -> Option<Entry<'a>> {
+        let value = field.split(PATH_SEPARATOR).try_fold(self.value, |node, name| node.get(name))?;
+        Some(Entry { file: self.file, value })
+    }
+
+    /// The items of this entry, which has to be a list.
+    pub fn items(self) -> Result<Vec<Entry<'a>>, CliError> {
+        let Value::List(items) = self.value else {
+            return Err(CliError::Field { file: self.file.to_string(), field: "the list", expected: LIST });
+        };
+        Ok(items.iter().map(|value| Entry { file: self.file, value }).collect())
+    }
+
+    pub fn text(self, field: &'static str) -> Result<&'a str, CliError> {
+        self.parsed(field, TEXT, Some)
+    }
+
+    pub fn address(self, field: &'static str) -> Result<Address, CliError> {
+        self.parsed(field, ADDRESS, |written| text::address::parse(written).ok())
+    }
+
+    pub fn word(self, field: &'static str) -> Result<Word, CliError> {
+        self.parsed(field, WORD, |written| hex::decode_array(written).ok())
+    }
+
+    pub fn bytes(self, field: &'static str) -> Result<Vec<u8>, CliError> {
+        self.parsed(field, BYTES, |written| hex::decode(written).ok())
+    }
+
+    pub fn amount(self, field: &'static str) -> Result<U256, CliError> {
+        self.parsed(field, AMOUNT, decimal::parse_u256)
+    }
+
+    /// A whole number, written either as a JSON number or as a string of decimal digits.
+    pub fn number<T: FromStr>(self, field: &'static str) -> Result<T, CliError> {
+        let digits = match self.find(field).map(|entry| entry.value) {
+            Some(Value::Number(digits)) => Some(digits.as_str()),
+            Some(Value::Text(digits)) => Some(digits.as_str()),
+            _ => None,
+        };
+        digits.and_then(decimal::parse::<T>).ok_or_else(|| self.refused(field, WHOLE_NUMBER))
+    }
+
+    fn parsed<T>(
+        self,
+        field: &'static str,
+        expected: &'static str,
+        parse: impl Fn(&'a str) -> Option<T>,
+    ) -> Result<T, CliError> {
+        let written = self.find(field).and_then(|entry| entry.value.as_text());
+        written.and_then(parse).ok_or_else(|| self.refused(field, expected))
+    }
+
+    fn refused(self, field: &'static str, expected: &'static str) -> CliError {
+        CliError::Field { file: self.file.to_string(), field, expected }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn finds_nested_fields_and_names_the_one_refused() {
+        let document = Document::parse("d.json", r#"{"a":{"n":97,"s":"5","t":"x"}}"#).ok().unwrap();
+        let root = document.root();
+        assert_eq!(root.number::<u64>("a.n").ok(), Some(97));
+        assert_eq!(root.number::<u64>("a.s").ok(), Some(5));
+        assert!(root.find("a.missing").is_none());
+        let refused = root.number::<u64>("a.t").err().map(|error| error.to_string());
+        assert_eq!(refused.as_deref(), Some("d.json: `a.t` is missing or is not a whole number in range"));
+    }
+}

@@ -7,10 +7,11 @@ use abi::Address;
 
 use crate::arguments::Arguments;
 use crate::card::{self, Program};
+use crate::plan::{self, Request};
 use crate::error::CliError;
 use crate::predict::{self, Launch};
 use crate::signature::Signature;
-use crate::transaction::{self, Fields, SignedTransaction};
+use crate::transaction::{self, Fields, NONCE, SignedTransaction};
 use crate::values::{self, AbiValue};
 use crate::{literal, node};
 
@@ -26,12 +27,15 @@ pub const USAGE: &str = "usage:
   rbsc send <0x-signed-transaction> --rpc <http://host:port/path>
   rbsc call <to> <0x-data> --rpc <url>
   rbsc logs <address> --from <block> --rpc <url>
-  rbsc card <program>";
+  rbsc card <program>
+  rbsc plan <deploy.json> --bytecode <dir> --nonce <n> --out <dir>";
 
 const RPC: &str = "rpc";
 const FROM: &str = "from";
 const TOKEN_CODE: &str = "token-code";
 const CURVE_CODE: &str = "curve-code";
+const BYTECODE: &str = "bytecode";
+const OUT: &str = "out";
 
 pub enum Command {
     Help,
@@ -46,6 +50,7 @@ pub enum Command {
     Call { to: Address, data: Vec<u8>, url: String },
     Logs { address: Address, from: u64, url: String },
     Card(Program),
+    Plan(Request),
 }
 
 impl Command {
@@ -64,6 +69,7 @@ impl Command {
             ["call", to, data] => parse_call(&arguments, to, data),
             ["logs", address] => parse_logs(&arguments, address),
             ["card", program] => parse_card(&arguments, program),
+            ["plan", deployment] => parse_plan(&arguments, deployment),
             _ => Err(CliError::Usage),
         }
     }
@@ -82,6 +88,7 @@ impl Command {
             Command::Call { to, data, url } => node::call(&url, to, &data),
             Command::Logs { address, from, url } => node::logs(&url, address, from),
             Command::Card(program) => card::card(&program),
+            Command::Plan(request) => plan::plan(&request),
         }
     }
 }
@@ -163,4 +170,14 @@ fn parse_logs(arguments: &Arguments<'_>, address: &str) -> Result<Command, CliEr
 fn parse_card(arguments: &Arguments<'_>, program: &str) -> Result<Command, CliError> {
     arguments.allow_only(&[])?;
     Ok(Command::Card(Program::parse(program)?))
+}
+
+fn parse_plan(arguments: &Arguments<'_>, deployment: &str) -> Result<Command, CliError> {
+    arguments.allow_only(&[BYTECODE, NONCE, OUT])?;
+    Ok(Command::Plan(Request {
+        deployment: deployment.to_string(),
+        bytecode: arguments.required(BYTECODE)?.to_string(),
+        nonce: plan::first_nonce(arguments.required(NONCE)?)?,
+        out: arguments.required(OUT)?.to_string(),
+    }))
 }

@@ -1,0 +1,183 @@
+// Copyright 2026 The Ratelix Authors
+// SPDX-License-Identifier: Apache-2.0
+
+//! A plan's steps as `transactions.json` holds them: each an unsigned transaction, the contracts it creates with the
+//! hash of the code each will hold, and the views that answer as planned once it is done.
+
+use abi::{Address, Word};
+use json::Value;
+use text::address::show as address_text;
+
+use crate::document::{Document, Entry};
+use crate::error::CliError;
+use crate::transaction::{self, Fields};
+
+const STEP: &str = "step";
+const DOES: &str = "does";
+const FROM: &str = "from";
+const NONCE: &str = "nonce";
+const TO: &str = "to";
+const GAS: &str = "gas";
+const GAS_PRICE: &str = "gasPrice";
+const DATA: &str = "data";
+const UNSIGNED: &str = "unsigned";
+const CREATES: &str = "creates";
+const VIEWS: &str = "views";
+const NAME: &str = "name";
+const ADDRESS: &str = "address";
+const CODE_HASH: &str = "codeHash";
+const RETURNS: &str = "returns";
+
+/// One transaction of the plan, as it is built.
+pub struct Step {
+    pub does: String,
+    pub from: Address,
+    pub to: Option<Address>,
+    pub data: Vec<u8>,
+    pub fields: Fields,
+    pub creates: Vec<Created>,
+    pub views: Vec<View>,
+}
+
+/// A contract a step creates, and the hash of the runtime code it will hold.
+pub struct Created {
+    pub name: String,
+    pub address: Address,
+    pub code_hash: Word,
+}
+
+/// A call with no transaction, and what it returns once the step that creates `to` is done.
+pub struct View {
+    pub name: String,
+    pub to: Address,
+    pub data: Vec<u8>,
+    pub returns: Vec<u8>,
+}
+
+/// What checking a step against the chain needs, read back from the file.
+pub struct Planned {
+    pub number: u64,
+    pub does: String,
+    pub from: Address,
+    pub nonce: u64,
+    pub creates: Vec<Created>,
+    pub views: Vec<View>,
+}
+
+/// Every step of the plan in `path`, in order.
+pub fn read(path: &str) -> Result<Vec<Planned>, CliError> {
+    let document = Document::read(path)?;
+    document.root().items()?.into_iter().map(Planned::from_entry).collect()
+}
+
+impl Step {
+    pub fn to_json(&self, number: usize) -> Value {
+        let unsigned = transaction::unsigned(self.to, &self.data, &self.fields);
+        Value::object(vec![
+            (STEP, Value::Number(number.to_string())),
+            (DOES, Value::text(&self.does)),
+            (FROM, address_value(self.from)),
+            (NONCE, Value::Number(self.fields.nonce.to_string())),
+            (TO, self.to.map(address_value).unwrap_or(Value::Null)),
+            (GAS, Value::text(&self.fields.gas.to_string())),
+            (GAS_PRICE, Value::text(&self.fields.gas_price.to_string())),
+            (DATA, Value::text(&hex::encode(&self.data))),
+            (UNSIGNED, Value::text(&hex::encode(&unsigned))),
+            (CREATES, Value::List(self.creates.iter().map(Created::to_json).collect())),
+            (VIEWS, Value::List(self.views.iter().map(View::to_json).collect())),
+        ])
+    }
+}
+
+impl Created {
+    fn to_json(&self) -> Value {
+        Value::object(vec![
+            (NAME, Value::text(&self.name)),
+            (ADDRESS, address_value(self.address)),
+            (CODE_HASH, Value::text(&hex::encode(&self.code_hash))),
+        ])
+    }
+
+    fn from_entry(entry: Entry<'_>) -> Result<Created, CliError> {
+        Ok(Created {
+            name: entry.text(NAME)?.to_string(),
+            address: entry.address(ADDRESS)?,
+            code_hash: entry.word(CODE_HASH)?,
+        })
+    }
+}
+
+impl View {
+    fn to_json(&self) -> Value {
+        Value::object(vec![
+            (NAME, Value::text(&self.name)),
+            (TO, address_value(self.to)),
+            (DATA, Value::text(&hex::encode(&self.data))),
+            (RETURNS, Value::text(&hex::encode(&self.returns))),
+        ])
+    }
+
+    fn from_entry(entry: Entry<'_>) -> Result<View, CliError> {
+        Ok(View {
+            name: entry.text(NAME)?.to_string(),
+            to: entry.address(TO)?,
+            data: entry.bytes(DATA)?,
+            returns: entry.bytes(RETURNS)?,
+        })
+    }
+}
+
+impl Planned {
+    fn from_entry(entry: Entry<'_>) -> Result<Planned, CliError> {
+        Ok(Planned {
+            number: entry.number(STEP)?,
+            does: entry.text(DOES)?.to_string(),
+            from: entry.address(FROM)?,
+            nonce: entry.number(NONCE)?,
+            creates: entry.get(CREATES)?.items()?.into_iter().map(Created::from_entry).collect::<Result<_, _>>()?,
+            views: entry.get(VIEWS)?.items()?.into_iter().map(View::from_entry).collect::<Result<_, _>>()?,
+        })
+    }
+}
+
+fn address_value(address: Address) -> Value {
+    Value::text(&address_text(address))
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::transaction::Chain;
+
+    fn sample() -> Step {
+        let factory = Address::from_bytes([0x11; abi::ADDRESS_BYTES]);
+        Step {
+            does: "deploy".to_string(),
+            from: Address::from_bytes([0x22; abi::ADDRESS_BYTES]),
+            to: None,
+            data: vec![0x60, 0x00],
+            fields: Fields { chain: Chain::Testnet, nonce: 7, gas_price: 1, gas: 2, value: 0 },
+            creates: vec![Created {
+                name: "factory".to_string(),
+                address: factory,
+                code_hash: [0x33; abi::WORD_BYTES],
+            }],
+            views: vec![View { name: "terms()".to_string(), to: factory, data: vec![0xd5], returns: vec![0x01] }],
+        }
+    }
+
+    #[test]
+    fn reads_back_what_it_writes() {
+        let mut text = String::new();
+        Value::List(vec![sample().to_json(1)]).write_lines(&mut text);
+        let document = Document::parse("transactions.json", &text).ok().unwrap();
+        let steps = document.root().items().ok().unwrap();
+        let planned = Planned::from_entry(steps[0]).ok().unwrap();
+        let written = sample();
+        assert_eq!((planned.number, planned.nonce, planned.does.as_str()), (1, 7, "deploy"));
+        assert!(planned.from == written.from);
+        assert!(planned.creates[0].address == written.creates[0].address);
+        assert_eq!(planned.creates[0].code_hash, written.creates[0].code_hash);
+        assert_eq!((planned.views[0].data.clone(), planned.views[0].returns.clone()), (vec![0xd5], vec![0x01]));
+    }
+}

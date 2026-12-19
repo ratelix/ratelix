@@ -1,0 +1,368 @@
+// Copyright 2026 The Ratelix Authors
+// SPDX-License-Identifier: Apache-2.0
+
+//! A whole deployment as one plan: from the deployment file, the built code and the deployer's next nonce, the
+//! unsigned transactions in order, every address they create, and the server's configuration. Nothing is signed or
+//! sent, and no key is read.
+
+use abi::{Address, Writer, selectors};
+use json::Value;
+use text::address::show as address_text;
+
+use crate::built::{CURVE, Built, Contracts, TOKEN};
+use crate::deployment::{Deployment, FirstLaunch, Launchpad, Terms};
+use crate::error::CliError;
+use crate::planned::{Created, Step, View};
+use crate::predict::{self, LaunchAddresses};
+use crate::transaction::{Fields, NONCE};
+use crate::{files, literal};
+
+pub const TRANSACTIONS_FILE: &str = "transactions.json";
+const SERVER_FILE: &str = "server.json";
+const ADDRESSES_FILE: &str = "addresses.json";
+const FACTORY: &str = "factory";
+const START_BLOCK_PLACEHOLDER: &str = "<the block number of the factory's deployment receipt>";
+const TERMS_VIEW: &str = "terms()";
+const PREDICT_VIEW: &str = "predict(address,bytes32)";
+
+const INIT_FIELDS: usize = 10;
+const TERMS_FIELDS: usize = 4;
+const LAUNCH_FIELDS: usize = 4;
+const PREDICT_FIELDS: usize = 2;
+const NO_VALUE: u128 = 0;
+/// EIP-3860's limit on a deployment's init code.
+const MAX_INIT_CODE_BYTES: u64 = 49_152;
+/// EIP-7825's limit on one transaction's gas.
+const MAX_TRANSACTION_GAS: u64 = 16_777_216;
+/// The factory reverts a launch whose name or symbol is longer.
+const MAX_NAME_BYTES: u64 = 32;
+const MAX_SYMBOL_BYTES: u64 = 12;
+/// The plan uses its first nonce and the next, and EIP-2681 keeps every nonce below 2^64 - 1.
+const LAST_FIRST_NONCE: u64 = u64::MAX - 2;
+
+pub struct Request {
+    pub deployment: String,
+    pub bytecode: String,
+    pub nonce: u64,
+    pub out: String,
+}
+
+pub fn first_nonce(written: &str) -> Result<u64, CliError> {
+    let nonce: u64 = literal::number(NONCE, written)?;
+    if nonce > LAST_FIRST_NONCE {
+        return Err(CliError::NotANumber { what: NONCE, text: written.to_string() });
+    }
+    Ok(nonce)
+}
+
+/// Writes the plan's three files into the output folder and gives a summary of its steps.
+pub fn plan(request: &Request) -> Result<String, CliError> {
+    let deployment = Deployment::read(&request.deployment)?;
+    let contracts = Contracts::read(&request.bytecode)?;
+    let factory = predict::create_address(deployment.deployer, request.nonce);
+    let steps = steps(&deployment, &contracts, request.nonce, factory)?;
+    let transactions = steps.iter().enumerate().map(|(index, step)| step.to_json(index + 1)).collect();
+    files::create_folder(&request.out)?;
+    write(&request.out, TRANSACTIONS_FILE, &Value::List(transactions))?;
+    write(&request.out, SERVER_FILE, &server_config(&deployment, factory))?;
+    write(&request.out, ADDRESSES_FILE, &addresses(&steps))?;
+    Ok(summary(&steps, &request.out))
+}
+
+pub fn path_in(folder: &str, file: &str) -> String {
+    format!("{folder}/{file}")
+}
+
+/// The factory's deployment at `nonce`, then the first launch, if the deployment names one, at the next nonce.
+fn steps(
+    deployment: &Deployment,
+    contracts: &Contracts,
+    nonce: u64,
+    factory: Address,
+) -> Result<Vec<Step>, CliError> {
+    let mut deploy = deploy_factory(deployment, contracts, nonce, factory)?;
+    let Some(launch) = &deployment.first_launch else {
+        return Ok(vec![deploy]);
+    };
+    let (token_code, curve_code) = (&contracts.token.init, &contracts.curve.init);
+    let launched = predict::launch_addresses(factory, deployment.deployer, &launch.salt, token_code, curve_code);
+    deploy.views.push(predict_view(factory, deployment.deployer, launch, &launched));
+    let first = first_launch(deployment, launch, contracts, nonce + 1, factory, &launched)?;
+    Ok(vec![deploy, first])
+}
+
+fn deploy_factory(
+    deployment: &Deployment,
+    contracts: &Contracts,
+    nonce: u64,
+    factory: Address,
+) -> Result<Step, CliError> {
+    let mut data = contracts.launchpad.init.clone();
+    data.extend_from_slice(&init_arguments(&deployment.launchpad, contracts));
+    within("the factory's deployment data, in bytes", data.len() as u64, MAX_INIT_CODE_BYTES)?;
+    Ok(Step {
+        does: "deploy the launch factory with its init arguments".to_string(),
+        from: deployment.deployer,
+        to: None,
+        data,
+        fields: fields(deployment, nonce, deployment.factory_gas)?,
+        creates: vec![created(FACTORY, factory, &contracts.launchpad)],
+        views: vec![terms_view(factory, &deployment.launchpad.terms)],
+    })
+}
+
+fn first_launch(
+    deployment: &Deployment,
+    launch: &FirstLaunch,
+    contracts: &Contracts,
+    nonce: u64,
+    factory: Address,
+    launched: &LaunchAddresses,
+) -> Result<Step, CliError> {
+    within("the first launch's name, in bytes", launch.name.len() as u64, MAX_NAME_BYTES)?;
+    within("the first launch's symbol, in bytes", launch.symbol.len() as u64, MAX_SYMBOL_BYTES)?;
+    Ok(Step {
+        does: format!("launch {} ({}) from the deployer, with no first buy", launch.name, launch.symbol),
+        from: deployment.deployer,
+        to: Some(factory),
+        data: launch_call(launch),
+        fields: fields(deployment, nonce, launch.gas)?,
+        creates: vec![
+            created(TOKEN, launched.token, &contracts.token),
+            created(CURVE, launched.curve, &contracts.curve),
+        ],
+        views: Vec::new(),
+    })
+}
+
+/// The factory's `init` arguments as one ABI tuple, the bytes its init code reads after itself.
+fn init_arguments(launchpad: &Launchpad, contracts: &Contracts) -> Vec<u8> {
+    let mut writer = Writer::new(INIT_FIELDS);
+    writer.address(launchpad.fee_to);
+    writer.address(launchpad.wbnb);
+    writer.address(launchpad.pancake_factory);
+    writer.bytes32(&launchpad.pair_code_hash);
+    write_terms(&mut writer, &launchpad.terms);
+    writer.bytes(&contracts.token.init);
+    writer.bytes(&contracts.curve.init);
+    writer.finish()
+}
+
+fn write_terms(writer: &mut Writer, terms: &Terms) {
+    writer.uint256(terms.virtual_wei);
+    writer.uint256(terms.virtual_tokens);
+    writer.uint256(terms.sale_tokens);
+    writer.uint256(terms.threshold_wei);
+}
+
+fn launch_call(launch: &FirstLaunch) -> Vec<u8> {
+    let mut writer = Writer::new(LAUNCH_FIELDS);
+    writer.bytes(launch.name.as_bytes());
+    writer.bytes(launch.symbol.as_bytes());
+    writer.bytes32(&launch.salt);
+    writer.uint256(launch.min_tokens);
+    writer.finish_call(selectors::LAUNCH)
+}
+
+fn terms_view(factory: Address, terms: &Terms) -> View {
+    let mut returns = Writer::new(TERMS_FIELDS);
+    write_terms(&mut returns, terms);
+    View {
+        name: TERMS_VIEW.to_string(),
+        to: factory,
+        data: Writer::new(0).finish_call(selectors::TERMS),
+        returns: returns.finish(),
+    }
+}
+
+fn predict_view(factory: Address, creator: Address, launch: &FirstLaunch, launched: &LaunchAddresses) -> View {
+    let mut call = Writer::new(PREDICT_FIELDS);
+    call.address(creator);
+    call.bytes32(&launch.salt);
+    let mut returns = Writer::new(PREDICT_FIELDS);
+    returns.address(launched.token);
+    returns.address(launched.curve);
+    View {
+        name: PREDICT_VIEW.to_string(),
+        to: factory,
+        data: call.finish_call(selectors::PREDICT),
+        returns: returns.finish(),
+    }
+}
+
+fn created(name: &str, address: Address, built: &Built) -> Created {
+    Created { name: name.to_string(), address, code_hash: keccak::keccak256(&built.runtime) }
+}
+
+fn fields(deployment: &Deployment, nonce: u64, gas: u64) -> Result<Fields, CliError> {
+    within("a transaction's gas", gas, MAX_TRANSACTION_GAS)?;
+    Ok(Fields { chain: deployment.chain, nonce, gas_price: deployment.gas_price, gas, value: NO_VALUE })
+}
+
+fn within(what: &'static str, found: u64, limit: u64) -> Result<(), CliError> {
+    if found > limit {
+        return Err(CliError::PastLimit { what, found, limit });
+    }
+    Ok(())
+}
+
+/// kit/server's configuration. The start block stays a placeholder until the deployment's receipt gives it.
+fn server_config(deployment: &Deployment, factory: Address) -> Value {
+    Value::object(vec![
+        ("listen", Value::text(&deployment.listen)),
+        ("rpc", Value::text(&deployment.rpc)),
+        ("chainId", Value::Number(deployment.chain.id().to_string())),
+        ("factory", Value::text(&address_text(factory))),
+        ("wbnb", Value::text(&address_text(deployment.launchpad.wbnb))),
+        ("startBlock", Value::text(START_BLOCK_PLACEHOLDER)),
+        ("explorer", Value::text(&deployment.explorer)),
+    ])
+}
+
+fn addresses(steps: &[Step]) -> Value {
+    let created = steps.iter().flat_map(|step| &step.creates);
+    Value::Object(created.map(|each| (each.name.clone(), Value::text(&address_text(each.address)))).collect())
+}
+
+fn write(folder: &str, file: &str, value: &Value) -> Result<(), CliError> {
+    let mut text = String::new();
+    value.write_lines(&mut text);
+    text.push('\n');
+    files::write_text(&path_in(folder, file), &text)
+}
+
+fn summary(steps: &[Step], out: &str) -> String {
+    let mut lines: Vec<String> = steps
+        .iter()
+        .enumerate()
+        .map(|(index, step)| format!("step {} at nonce {}: {}", index + 1, step.fields.nonce, step.does))
+        .collect();
+    let created = steps.iter().flat_map(|step| &step.creates);
+    lines.extend(created.map(|each| format!("{} {}", each.name, address_text(each.address))));
+    lines.push(format!("wrote {TRANSACTIONS_FILE}, {SERVER_FILE} and {ADDRESSES_FILE} in {out}"));
+    lines.join("\n")
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::document::Document;
+    use rlp::Item;
+
+    const DEPLOYER: &str = "0x6ac7ea33f8831ea9dcc53393aaa88b25a785dbf0";
+    const DEPLOYMENT_HEAD: &str = r#"{
+        "network": { "chainId": 97, "localRpc": "http://127.0.0.1:8545/", "explorer": "https://testnet.bscscan.com" },
+        "deployer": "0x6ac7ea33f8831ea9dcc53393aaa88b25a785dbf0",
+        "gasPriceWei": "1000000000",
+        "factoryGas": "16000000",
+        "launchpad": {
+            "feeTo": "0x00000000000000000000000000000000000000fe",
+            "wbnb": "0xae13d989dac2f0debff460ac112a837c89baa7cd",
+            "pancakeFactory": "0x6725f303b657a9451d8ba641348b6761a6cc7a17",
+            "pairCodeHash": "0xd0d4c4cd0848c93cb4fd1f498d7013ee6bfb25783ea21593d5834f5d250ece66",
+            "virtualWei": "8000000000000000000",
+            "virtualTokens": "1073000000000000000000000000",
+            "saleTokens": "805000000000000000000000000",
+            "thresholdWei": "24000000000000000000"
+        },
+        "server": { "listen": "127.0.0.1:8080" }"#;
+    const FIRST_LAUNCH: &str = r#""firstLaunch": {
+        "name": "Ratelix Test",
+        "symbol": "RTEST",
+        "salt": "0x0000000000000000000000000000000000000000000000000000000000000001",
+        "minTokens": "0",
+        "gas": "9000000"
+    }"#;
+    const LAUNCHPAD_INIT: [u8; 2] = [0x60, 0x01];
+    const TOKEN_INIT: [u8; 2] = [0x60, 0x02];
+    const CURVE_INIT: [u8; 2] = [0x60, 0x03];
+
+    fn deployment(with_launch: bool) -> Deployment {
+        let text =
+            if with_launch { format!("{DEPLOYMENT_HEAD},{FIRST_LAUNCH}}}") } else { format!("{DEPLOYMENT_HEAD}}}") };
+        Deployment::from_document(&Document::parse("deploy.json", &text).ok().unwrap()).ok().unwrap()
+    }
+
+    fn contracts() -> Contracts {
+        Contracts {
+            launchpad: Built { init: LAUNCHPAD_INIT.to_vec(), runtime: vec![0x01] },
+            token: Built { init: TOKEN_INIT.to_vec(), runtime: vec![0x02] },
+            curve: Built { init: CURVE_INIT.to_vec(), runtime: vec![0x03] },
+        }
+    }
+
+    fn planned(deployment: &Deployment, contracts: &Contracts) -> Result<Vec<Step>, CliError> {
+        steps(deployment, contracts, 0, predict::create_address(deployment.deployer, 0))
+    }
+
+    fn unsigned_items(step: &Step) -> Vec<Vec<u8>> {
+        let encoded = crate::transaction::unsigned(step.to, &step.data, &step.fields);
+        let Ok(Item::List(payload)) = rlp::decode(&encoded) else { panic!("not one RLP list") };
+        let items = rlp::decode_list(payload).ok().unwrap();
+        items.iter().map(item_bytes).collect()
+    }
+
+    fn item_bytes(item: &Item<'_>) -> Vec<u8> {
+        match item {
+            Item::Bytes(bytes) => bytes.to_vec(),
+            Item::List(_) => panic!("a list where a field belongs"),
+        }
+    }
+
+    #[test]
+    fn deploys_the_factory_at_its_create_address_then_launches_from_it() {
+        let deployment = deployment(true);
+        let steps = planned(&deployment, &contracts()).ok().unwrap();
+        let factory = steps[0].creates[0].address;
+        assert_eq!(address_text(factory), "0xcd234a471b72ba2f1ccf0a70fcaba648a5eecd8d");
+        assert_eq!(steps.len(), 2);
+        assert!(steps[0].to.is_none() && steps[0].data.starts_with(&LAUNCHPAD_INIT));
+        let two_short_codes = 2 * 2 * abi::WORD_BYTES;
+        assert_eq!(steps[0].data.len(), LAUNCHPAD_INIT.len() + INIT_FIELDS * abi::WORD_BYTES + two_short_codes);
+        assert!(steps[1].to == Some(factory) && steps[1].data.starts_with(&selectors::LAUNCH));
+        assert_eq!(steps[1].fields.nonce, 1);
+        let salt = deployment.first_launch.as_ref().map(|launch| launch.salt).unwrap();
+        let launched = predict::launch_addresses(factory, deployment.deployer, &salt, &TOKEN_INIT, &CURVE_INIT);
+        assert!(steps[1].creates[0].address == launched.token && steps[1].creates[1].address == launched.curve);
+        assert_eq!(steps[0].views.len(), 2);
+    }
+
+    #[test]
+    fn writes_each_step_as_an_unsigned_eip_155_list() {
+        let steps = planned(&deployment(true), &contracts()).ok().unwrap();
+        let deploy = unsigned_items(&steps[0]);
+        assert_eq!(deploy.len(), 9);
+        assert_eq!((deploy[0].clone(), deploy[3].clone(), deploy[6].clone()), (vec![], vec![], vec![97]));
+        let launch = unsigned_items(&steps[1]);
+        assert_eq!((launch[0].clone(), launch[3].len(), launch[4].clone()), (vec![1], abi::ADDRESS_BYTES, vec![]));
+    }
+
+    #[test]
+    fn plans_the_factory_alone_without_a_first_launch() {
+        let steps = planned(&deployment(false), &contracts()).ok().unwrap();
+        assert_eq!((steps.len(), steps[0].views.len()), (1, 1));
+        assert_eq!(address_text(steps[0].from), DEPLOYER);
+    }
+
+    #[test]
+    fn refuses_what_the_chain_or_the_factory_would_refuse() {
+        let mut long_name = deployment(true);
+        if let Some(launch) = long_name.first_launch.as_mut() {
+            launch.name = "n".repeat(MAX_NAME_BYTES as usize + 1);
+        }
+        assert!(matches!(planned(&long_name, &contracts()), Err(CliError::PastLimit { .. })));
+        let mut too_much_gas = deployment(false);
+        too_much_gas.factory_gas = MAX_TRANSACTION_GAS + 1;
+        assert!(matches!(planned(&too_much_gas, &contracts()), Err(CliError::PastLimit { .. })));
+        let mut large = contracts();
+        large.launchpad.init = vec![0; MAX_INIT_CODE_BYTES as usize];
+        assert!(matches!(planned(&deployment(false), &large), Err(CliError::PastLimit { .. })));
+    }
+
+    #[test]
+    fn leaves_room_for_the_second_nonce() {
+        assert_eq!(first_nonce("5").ok(), Some(5));
+        assert!(first_nonce(&LAST_FIRST_NONCE.to_string()).is_ok());
+        assert!(first_nonce(&(LAST_FIRST_NONCE + 1).to_string()).is_err());
+    }
+}

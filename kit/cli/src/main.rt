@@ -7,14 +7,19 @@
 #![dialect(Rust)]
 
 mod arguments;
+mod built;
 mod card;
 mod command;
+mod deployment;
+mod document;
 mod error;
 mod files;
 #[cfg(test)]
 mod known_answers;
 mod literal;
 mod node;
+mod plan;
+mod planned;
 mod predict;
 mod signature;
 mod transaction;

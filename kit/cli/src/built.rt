@@ -1,0 +1,53 @@
+// Copyright 2026 The Ratelix Authors
+// SPDX-License-Identifier: Apache-2.0
+
+//! The built code of the three contracts a deployment uses, from a folder laid out as Bazel writes it.
+
+use crate::error::CliError;
+use crate::files;
+
+pub const LAUNCHPAD: &str = "launchpad";
+pub const TOKEN: &str = "token";
+pub const CURVE: &str = "curve";
+const INIT_SUFFIX: &str = ".init.hex";
+const RUNTIME_SUFFIX: &str = ".runtime.hex";
+
+/// A contract's init code, and the runtime code that init code returns and the chain keeps.
+pub struct Built {
+    pub init: Vec<u8>,
+    pub runtime: Vec<u8>,
+}
+
+pub struct Contracts {
+    pub launchpad: Built,
+    pub token: Built,
+    pub curve: Built,
+}
+
+impl Contracts {
+    pub fn read(folder: &str) -> Result<Contracts, CliError> {
+        Ok(Contracts {
+            launchpad: Built::read(folder, LAUNCHPAD)?,
+            token: Built::read(folder, TOKEN)?,
+            curve: Built::read(folder, CURVE)?,
+        })
+    }
+}
+
+impl Built {
+    fn read(folder: &str, program: &str) -> Result<Built, CliError> {
+        Ok(Built {
+            init: files::read_hex(&code_path(folder, program, INIT_SUFFIX))?,
+            runtime: files::read_hex(&code_path(folder, program, RUNTIME_SUFFIX))?,
+        })
+    }
+}
+
+/// `<folder>/<program><suffix>`, or `<folder>/<program>/<program><suffix>` as `bazel-bin/programs` holds it.
+fn code_path(folder: &str, program: &str, suffix: &str) -> String {
+    let flat = format!("{folder}/{program}{suffix}");
+    if files::is_file(&flat) {
+        return flat;
+    }
+    format!("{folder}/{program}/{program}{suffix}")
+}

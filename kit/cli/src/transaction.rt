@@ -12,7 +12,7 @@ use crate::error::CliError;
 use crate::{files, literal};
 
 const CHAIN: &str = "chain";
-const NONCE: &str = "nonce";
+pub const NONCE: &str = "nonce";
 const GAS_PRICE: &str = "gas-price";
 const GAS: &str = "gas";
 const VALUE: &str = "value";
@@ -31,7 +31,7 @@ pub enum Chain {
 }
 
 impl Chain {
-    fn from_id(id: u64) -> Result<Chain, CliError> {
+    pub fn from_id(id: u64) -> Result<Chain, CliError> {
         match id {
             MAINNET_ID => Ok(Chain::Mainnet),
             TESTNET_ID => Ok(Chain::Testnet),
@@ -39,7 +39,7 @@ impl Chain {
         }
     }
 
-    fn id(self) -> u64 {
+    pub fn id(self) -> u64 {
         match self {
             Chain::Mainnet => MAINNET_ID,
             Chain::Testnet => TESTNET_ID,
@@ -49,11 +49,11 @@ impl Chain {
 
 /// What a transaction carries besides its recipient and its data. The value is 0 unless `--value` says otherwise.
 pub struct Fields {
-    chain: Chain,
-    nonce: u64,
-    gas_price: u128,
-    gas: u64,
-    value: u128,
+    pub chain: Chain,
+    pub nonce: u64,
+    pub gas_price: u128,
+    pub gas: u64,
+    pub value: u128,
 }
 
 impl Fields {
@@ -86,7 +86,7 @@ pub fn call(to: Address, data: &[u8], fields: &Fields) -> String {
 
 /// The nine items EIP-155 has a signer hash: nonce, gas price, gas, recipient (empty to deploy), value, data, chain
 /// ID, and 0 for each of r and s.
-fn unsigned(to: Option<Address>, data: &[u8], fields: &Fields) -> Vec<u8> {
+pub fn unsigned(to: Option<Address>, data: &[u8], fields: &Fields) -> Vec<u8> {
     let recipient = to.map(|address| address.to_bytes().to_vec()).unwrap_or_default();
     rlp::encode_list(&[
         rlp::encode_integer(u128::from(fields.nonce)),
