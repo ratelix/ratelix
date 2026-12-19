@@ -1,0 +1,118 @@
+{
+  "contract": "token",
+  "format": "Each case deploys the token at `address` with `init`, then runs its calls in order. `curve` is an ordinary account here, so a case can act as the curve. Effects are given as return data, logs and later reads; the storage layout belongs to library/bsc's bep20 and is not fixed here. Gas is not checked.",
+  "address": "0x0000000000000000000000000000000000007070",
+  "accounts": {
+    "curve": "0x00000000000000000000000000000000000c0c0e",
+    "alice": "0x00000000000000000000000000000000000a11ce",
+    "bob": "0x0000000000000000000000000000000000000b0b",
+    "pool": "0x174B5D6c5F890898849eE2bCdB23A087A78A9Bcd"
+  },
+  "init": {
+    "about": "curve, PancakeSwap V2 factory and WBNB on BSC mainnet, the factory's pair code hash, name `Demo`, symbol `DEMO`. The pool above is the CREATE2 pair address for this token and WBNB.",
+    "input": "0x00000000000000000000000000000000000000000000000000000000000c0c0e000000000000000000000000ca143ce32fe78f1f7019d7d551a6402fc5350c73000000000000000000000000bb4cdb9cbd36b01bd1cbaebf2de08d9173bc095c00fb7f630766e6a796048ea87d01acd3068e8ff67d078148a3fa3f4a84f69bd544656d6f0000000000000000000000000000000000000000000000000000000044454d4f00000000000000000000000000000000000000000000000000000000",
+    "expect_logs": [
+      {
+        "topics": [
+          "0xddf252ad1be2c89b69c2b068fc378daa952ba7f163c4a11628f55a4df523b3ef",
+          "0x0000000000000000000000000000000000000000000000000000000000000000",
+          "0x00000000000000000000000000000000000000000000000000000000000c0c0e"
+        ],
+        "data": "0x0000000000000000000000000000000000000000033b2e3c9fd0803ce8000000"
+      }
+    ]
+  },
+  "cases": [
+    {
+      "name": "mints_the_whole_supply_to_the_curve",
+      "calls": [
+        { "from": "alice", "calldata": "0x18160ddd", "expect": { "status": "return", "return": "0x0000000000000000000000000000000000000000033b2e3c9fd0803ce8000000" } },
+        { "from": "alice", "calldata": "0x70a0823100000000000000000000000000000000000000000000000000000000000c0c0e", "expect": { "status": "return", "return": "0x0000000000000000000000000000000000000000033b2e3c9fd0803ce8000000" } },
+        { "from": "alice", "calldata": "0x16f0115b", "expect": { "status": "return", "return": "0x000000000000000000000000174b5d6c5f890898849ee2bcdb23a087a78a9bcd" } },
+        { "from": "alice", "calldata": "0x6c1fc9c5", "expect": { "status": "return", "return": "0x0000000000000000000000000000000000000000000000000000000000000000" } }
+      ]
+    },
+    {
+      "name": "moves_tokens_and_keeps_the_supply",
+      "calls": [
+        {
+          "from": "curve",
+          "calldata": "0xa9059cbb00000000000000000000000000000000000000000000000000000000000a11ce0000000000000000000000000000000000000000000000004563918244f40000",
+          "expect": {
+            "status": "return",
+            "return": "0x0000000000000000000000000000000000000000000000000000000000000001",
+            "logs": [
+              {
+                "topics": [
+                  "0xddf252ad1be2c89b69c2b068fc378daa952ba7f163c4a11628f55a4df523b3ef",
+                  "0x00000000000000000000000000000000000000000000000000000000000c0c0e",
+                  "0x00000000000000000000000000000000000000000000000000000000000a11ce"
+                ],
+                "data": "0x0000000000000000000000000000000000000000000000004563918244f40000"
+              }
+            ]
+          }
+        },
+        { "from": "bob", "calldata": "0x70a0823100000000000000000000000000000000000000000000000000000000000a11ce", "expect": { "status": "return", "return": "0x0000000000000000000000000000000000000000000000004563918244f40000" } },
+        { "from": "bob", "calldata": "0x70a0823100000000000000000000000000000000000000000000000000000000000c0c0e", "expect": { "status": "return", "return": "0x0000000000000000000000000000000000000000033b2e3c5a6ceebaa30c0000" } },
+        { "from": "bob", "calldata": "0x18160ddd", "expect": { "status": "return", "return": "0x0000000000000000000000000000000000000000033b2e3c9fd0803ce8000000" } }
+      ]
+    },
+    {
+      "name": "refuses_the_pool_before_graduation",
+      "calls": [
+        { "from": "curve", "calldata": "0xa9059cbb00000000000000000000000000000000000000000000000000000000000a11ce0000000000000000000000000000000000000000000000004563918244f40000", "expect": { "status": "return" } },
+        { "from": "alice", "calldata": "0xa9059cbb000000000000000000000000174b5d6c5f890898849ee2bcdb23a087a78a9bcd0000000000000000000000000000000000000000000000000000000000000001", "expect": { "status": "revert", "return": "0x14356134", "logs": [] } },
+        { "from": "alice", "calldata": "0x095ea7b30000000000000000000000000000000000000000000000000000000000000b0b0000000000000000000000000000000000000000000000001bc16d674ec80000", "expect": { "status": "return" } },
+        { "from": "bob", "calldata": "0x23b872dd00000000000000000000000000000000000000000000000000000000000a11ce000000000000000000000000174b5d6c5f890898849ee2bcdb23a087a78a9bcd0000000000000000000000000000000000000000000000000000000000000001", "expect": { "status": "revert", "return": "0x14356134", "logs": [] } }
+      ]
+    },
+    {
+      "name": "only_the_curve_opens_the_pool",
+      "calls": [
+        { "from": "alice", "calldata": "0xeb5797a4", "expect": { "status": "revert", "return": "0x061c2b25", "logs": [] } },
+        {
+          "from": "curve",
+          "calldata": "0xeb5797a4",
+          "expect": {
+            "status": "return",
+            "return": "0x",
+            "logs": [
+              {
+                "topics": ["0x80ca19cf9eb848e41c49349e8f94b7a2718cf81384ae9b4c1bb434a19a498484"],
+                "data": "0x000000000000000000000000174b5d6c5f890898849ee2bcdb23a087a78a9bcd"
+              }
+            ]
+          }
+        },
+        { "from": "curve", "calldata": "0xeb5797a4", "expect": { "status": "return", "return": "0x", "logs": [] } },
+        { "from": "alice", "calldata": "0x6c1fc9c5", "expect": { "status": "return", "return": "0x0000000000000000000000000000000000000000000000000000000000000001" } }
+      ]
+    },
+    {
+      "name": "refuses_nothing_after_graduation",
+      "calls": [
+        { "from": "curve", "calldata": "0xa9059cbb00000000000000000000000000000000000000000000000000000000000a11ce0000000000000000000000000000000000000000000000004563918244f40000", "expect": { "status": "return" } },
+        { "from": "curve", "calldata": "0xeb5797a4", "expect": { "status": "return" } },
+        { "from": "alice", "calldata": "0xa9059cbb000000000000000000000000174b5d6c5f890898849ee2bcdb23a087a78a9bcd0000000000000000000000000000000000000000000000000000000000000001", "expect": { "status": "return", "return": "0x0000000000000000000000000000000000000000000000000000000000000001" } }
+      ]
+    },
+    {
+      "name": "spends_an_allowance",
+      "calls": [
+        { "from": "curve", "calldata": "0xa9059cbb00000000000000000000000000000000000000000000000000000000000a11ce0000000000000000000000000000000000000000000000004563918244f40000", "expect": { "status": "return" } },
+        { "from": "alice", "calldata": "0x095ea7b30000000000000000000000000000000000000000000000000000000000000b0b0000000000000000000000000000000000000000000000001bc16d674ec80000", "expect": { "status": "return", "return": "0x0000000000000000000000000000000000000000000000000000000000000001" } },
+        { "from": "bob", "calldata": "0x23b872dd00000000000000000000000000000000000000000000000000000000000a11ce0000000000000000000000000000000000000000000000000000000000000b0b0000000000000000000000000000000000000000000000001bc16d674ec80000", "expect": { "status": "return", "return": "0x0000000000000000000000000000000000000000000000000000000000000001" } },
+        { "from": "bob", "calldata": "0x70a0823100000000000000000000000000000000000000000000000000000000000a11ce", "expect": { "status": "return", "return": "0x00000000000000000000000000000000000000000000000029a2241af62c0000" } },
+        { "from": "bob", "calldata": "0x23b872dd00000000000000000000000000000000000000000000000000000000000a11ce0000000000000000000000000000000000000000000000000000000000000b0b0000000000000000000000000000000000000000000000000000000000000001", "expect": { "status": "revert", "return": "0x13be252b", "logs": [] } }
+      ]
+    },
+    {
+      "name": "refuses_more_than_the_balance",
+      "calls": [
+        { "from": "curve", "calldata": "0xa9059cbb00000000000000000000000000000000000000000000000000000000000a11ce0000000000000000000000000000000000000000000000004563918244f40000", "expect": { "status": "return" } },
+        { "from": "alice", "calldata": "0xa9059cbb0000000000000000000000000000000000000000000000000000000000000b0b0000000000000000000000000000000000000000000000004563918244f40001", "expect": { "status": "revert", "return": "0xf4d678b8", "logs": [] } }
+      ]
+    }
+  ]
+}

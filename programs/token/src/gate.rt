@@ -1,0 +1,22 @@
+// Copyright 2026 The Ratelix Authors
+// SPDX-License-Identifier: Apache-2.0
+
+//! The one rule this token adds to a plain BEP-20: the pool receives nothing until the curve opens it.
+
+use bsc::Address;
+
+#[total]
+pub fn may_receive(pool_is_open: bool, pool: &Address, to: &Address) -> bool
+    ensures open { pool_is_open ≡ true → result ≡ true }
+    ensures others { to.now ≢ pool.now → result ≡ true }
+    ensures pool { pool_is_open ≡ false → to.now ≡ pool.now → result ≡ false }
+{
+    pool_is_open || to != pool
+}
+
+#[total]
+pub fn may_open(curve: &Address, sender: &Address) -> bool
+    ensures { (result ≡ true) ↔ (sender.now ≡ curve.now) }
+{
+    sender == curve
+}
