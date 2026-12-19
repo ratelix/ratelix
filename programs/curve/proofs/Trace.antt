@@ -20,14 +20,14 @@ from Rattle.abi.specs use word_of
 from Rattle.curve.specs.Trace use
     LockedAtCalls, PaysOnly, is_among, is_outgoing, lock_slot, locked_at_calls, pays_only, sets_lock
 
-abbrev pays_request : List (List ℕ) → SystemRequest → Bool
+abbrev pub pays_request : List (List ℕ) → SystemRequest → Bool
 pays_request allowed asked =
     not (request_named "call" asked && not (eqb (request_word asked 1) 0)) || is_among (request_word asked 0) allowed
 
-abbrev outgoing_request : SystemRequest → Bool
+abbrev pub outgoing_request : SystemRequest → Bool
 outgoing_request asked = request_named "call" asked || request_named "staticcall" asked
 
-abbrev lock_request_sets : SystemRequest → Bool → Bool
+abbrev pub lock_request_sets : SystemRequest → Bool → Bool
 lock_request_sets asked held =
     cond (request_named "tstore" asked && eqb (request_word asked 0) lock_slot) (not (eqb (request_word asked 1) 0)) held
 
