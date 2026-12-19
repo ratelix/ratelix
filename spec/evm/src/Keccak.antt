@@ -1,0 +1,7 @@
+from Prim.Native.Nat use ℕ
+from std.List use List
+
+-- Keccak-256 with Keccak's own padding, not SHA3-256's. The model takes it as a parameter, so a
+-- proof holds for every function of this type, the real hash included.
+abbrev pub Keccak256 : Type 0
+Keccak256 = (bytes : List ℕ) → ℕ

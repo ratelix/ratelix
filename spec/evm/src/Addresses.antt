@@ -1,0 +1,20 @@
+from Prim.Native.Nat use ℕ, ◌-◌
+from RatelixEvm.Keccak use Keccak256
+from RatelixEvm.Words use bytes_per_word, word_to_bytes
+from native.List use drop
+from std.List use List, ◌++◌, ◌∷◌
+
+abbrev pub bytes_per_address : ℕ
+bytes_per_address = 20
+
+abbrev pub create2_prefix : ℕ
+create2_prefix = 0xff
+
+abbrev pub address_of_hash : (hash : ℕ) → List ℕ
+address_of_hash hash = drop (bytes_per_word - bytes_per_address) (word_to_bytes hash)
+
+-- EIP-1014.
+abbrev pub create2_address : (keccak_256 : Keccak256) (deployer salt init_code : List ℕ) → List ℕ
+create2_address keccak_256 deployer salt init_code =
+    let code_hash = word_to_bytes (keccak_256 init_code) in
+    address_of_hash (keccak_256 (create2_prefix ∷ (deployer ++ (salt ++ code_hash))))
