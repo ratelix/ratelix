@@ -1,0 +1,38 @@
+-- Copyright 2026 The Ratelix Authors
+-- SPDX-License-Identifier: Apache-2.0
+
+-- A run that meets the promise: the count is read as 41 and written as 42.
+
+from Prim.Native.Nat use suc, ℕ
+from RattleDenotation.Platform use Exchange
+from RattleIntegers.Integer use pos
+from std.List use List, [], ◌∷◌
+from std.Logic use inr
+from std.Path use refl, ◌≡◌
+from Rattle.counter.specs.Trace use CountsByOne
+
+abbrev zero_word : List ℕ
+zero_word = [ 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0 ]
+
+abbrev word_41 : List ℕ
+word_41 = [ 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 41 ]
+
+abbrev word_42 : List ℕ
+word_42 = [ 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 42 ]
+
+abbrev load_41 : Exchange
+load_41 = record {
+  request = record { name = "sload"; arguments = [ 0, 32 ]; sent = [ zero_word ] };
+  received = [ word_41 ];
+  result = pos 0;
+}
+
+abbrev store_42 : Exchange
+store_42 = record {
+  request = record { name = "sstore"; arguments = [ 0, 32 ]; sent = [ zero_word, word_42 ] };
+  received = [];
+  result = pos 0;
+}
+
+pub one_increment : CountsByOne [ load_41, store_42 ]
+one_increment = inr (41, refl, refl)

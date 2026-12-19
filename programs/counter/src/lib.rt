@@ -1,0 +1,87 @@
+// Copyright 2026 The Ratelix Authors
+// SPDX-License-Identifier: Apache-2.0
+
+//! A counter: `increment()` adds one to the stored count, and `count()` reads it.
+
+use abi::{Reader, Writer};
+use bsc::event;
+use bsc::storage::Slot;
+use bsc::{U256, Word};
+
+/// `increment()`
+const INCREMENT: u32 = 0xd09de08a;
+/// `count()`
+const COUNT: u32 = 0x06661abd;
+
+/// `Overflow()`: the count is already the largest a `u128` holds.
+const OVERFLOW: [u8; 4] = [0x35, 0x27, 0x8d, 0x12];
+/// `UnknownSelector()`
+const UNKNOWN_SELECTOR: [u8; 4] = [0xdc, 0x66, 0xf6, 0x73];
+
+/// `Incremented(uint256)`
+const INCREMENTED: Word = [
+    0x20, 0xd8, 0xa6, 0xf5, 0xa6, 0x93, 0xf9, 0xd1, 0xd6, 0x27, 0xa5, 0x98, 0xe8, 0x82, 0x0f, 0x7a,
+    0x55, 0xee, 0x74, 0xc1, 0x83, 0xaa, 0x8f, 0x1a, 0x30, 0xe8, 0xd4, 0xe8, 0xdd, 0x9a, 0x8d, 0x84,
+];
+
+const COUNT_SLOT: u64 = 0;
+
+const LARGEST: u128 = 340282366920938463463374607431768211455;
+
+/// None at the largest count.
+#[total]
+pub fn next(count: u128) -> Option<u128>
+    ensures { elim result [ Some later ↦ later ≡ count + 1 | None ↦ count ≡ types.LARGEST ] }
+{
+    if count == LARGEST {
+        None
+    } else {
+        Some(count + 1)
+    }
+}
+
+/// Storage starts at zero, so there is nothing to write.
+pub fn init(_input: &[u8]) -> Result<(), Vec<u8>> {
+    Ok(())
+}
+
+pub fn main(input: &[u8]) -> Result<Vec<u8>, Vec<u8>>
+    always io { specs.Own specs.CountsByOne io.log }
+{
+    let mut reader = Reader::new(input);
+    let selector = match reader.selector() {
+        Ok(selector) => selector,
+        Err(_) => return Err(UNKNOWN_SELECTOR.to_vec()),
+    };
+    if selector == INCREMENT {
+        increment()
+    } else if selector == COUNT {
+        Ok(read())
+    } else {
+        Err(UNKNOWN_SELECTOR.to_vec())
+    }
+}
+
+fn increment() -> Result<Vec<u8>, Vec<u8>>
+    always io { specs.Own specs.CountsByOne io.log }
+{
+    let slot: Slot<u128> = Slot::at(COUNT_SLOT);
+    let later = match next(slot.get()) {
+        Some(later) => later,
+        None => return Err(OVERFLOW.to_vec()),
+    };
+    slot.set(later);
+    let mut data = Writer::new();
+    data.uint256(U256::from_u128(later));
+    event::emit(&[INCREMENTED], &data.finish());
+    Ok(Vec::new())
+}
+
+fn read() -> Vec<u8>
+    always io { specs.Own specs.CountsByOne io.log }
+{
+    let slot: Slot<u128> = Slot::at(COUNT_SLOT);
+    let mut out = Writer::new();
+    out.uint256(U256::from_u128(slot.get()));
+    out.finish()
+}

@@ -1,0 +1,6 @@
+-- Copyright 2026 The Ratelix Authors
+-- SPDX-License-Identifier: Apache-2.0
+
+pub mod Trace
+pub mod Witness
+pub from Rattle.counter.specs.Trace use CountsByOne, Own, count_slot, largest, loads_of, stores_of, word

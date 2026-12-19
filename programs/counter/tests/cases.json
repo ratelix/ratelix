@@ -1,0 +1,100 @@
+{
+  "contract": "counter",
+  "format": "Each case deploys the contract fresh, then runs its calls in order. Calldata, return data and words are hex. A storage map lists only the slots that change. Gas is not checked.",
+  "accounts": {
+    "alice": "0x00000000000000000000000000000000000a11ce"
+  },
+  "cases": [
+    {
+      "name": "starts_at_zero",
+      "calls": [
+        {
+          "from": "alice",
+          "calldata": "0x06661abd",
+          "expect": {
+            "status": "return",
+            "return": "0x0000000000000000000000000000000000000000000000000000000000000000",
+            "logs": [],
+            "storage": {}
+          }
+        }
+      ]
+    },
+    {
+      "name": "goes_up_by_one_per_increment",
+      "calls": [
+        {
+          "from": "alice",
+          "calldata": "0xd09de08a",
+          "expect": {
+            "status": "return",
+            "return": "0x",
+            "logs": [
+              {
+                "topics": ["0x20d8a6f5a693f9d1d627a598e8820f7a55ee74c183aa8f1a30e8d4e8dd9a8d84"],
+                "data": "0x0000000000000000000000000000000000000000000000000000000000000001"
+              }
+            ],
+            "storage": { "0x00": "0x01" }
+          }
+        },
+        {
+          "from": "alice",
+          "calldata": "0xd09de08a",
+          "expect": {
+            "status": "return",
+            "return": "0x",
+            "logs": [
+              {
+                "topics": ["0x20d8a6f5a693f9d1d627a598e8820f7a55ee74c183aa8f1a30e8d4e8dd9a8d84"],
+                "data": "0x0000000000000000000000000000000000000000000000000000000000000002"
+              }
+            ],
+            "storage": { "0x00": "0x02" }
+          }
+        },
+        {
+          "from": "alice",
+          "calldata": "0x06661abd",
+          "expect": {
+            "status": "return",
+            "return": "0x0000000000000000000000000000000000000000000000000000000000000002",
+            "logs": [],
+            "storage": {}
+          }
+        }
+      ]
+    },
+    {
+      "name": "refuses_an_unknown_selector",
+      "calls": [
+        {
+          "from": "alice",
+          "calldata": "0x12345678",
+          "expect": { "status": "revert", "return": "0xdc66f673", "logs": [], "storage": {} }
+        }
+      ]
+    },
+    {
+      "name": "refuses_calldata_shorter_than_a_selector",
+      "calls": [
+        {
+          "from": "alice",
+          "calldata": "0xd09de0",
+          "expect": { "status": "revert", "return": "0xdc66f673", "logs": [], "storage": {} }
+        }
+      ]
+    },
+    {
+      "name": "refuses_to_pass_the_largest_count",
+      "storage_before": { "0x00": "0xffffffffffffffffffffffffffffffff" },
+      "calls": [
+        {
+          "from": "alice",
+          "calldata": "0xd09de08a",
+          "expect": { "status": "revert", "return": "0x35278d12", "logs": [], "storage": {} }
+        }
+      ]
+    }
+  ]
+}
