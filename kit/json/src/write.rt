@@ -4,6 +4,7 @@
 use crate::Value;
 
 const HEX_DIGITS: &[u8; 16] = b"0123456789abcdef";
+const INDENT: &str = "  ";
 
 pub fn value(value: &Value, out: &mut String) {
     match value {
@@ -15,6 +16,37 @@ pub fn value(value: &Value, out: &mut String) {
         Value::List(items) => list(items, out),
         Value::Object(members) => object(members, out),
     }
+}
+
+pub fn lines(whole: &Value, out: &mut String) {
+    match whole {
+        Value::List(items) if !items.is_empty() => {
+            out.push_str("[\n");
+            for (index, item) in items.iter().enumerate() {
+                next_line(index, out);
+                value(item, out);
+            }
+            out.push_str("\n]");
+        }
+        Value::Object(members) if !members.is_empty() => {
+            out.push_str("{\n");
+            for (index, (name, member)) in members.iter().enumerate() {
+                next_line(index, out);
+                quoted(name, out);
+                out.push_str(": ");
+                value(member, out);
+            }
+            out.push_str("\n}");
+        }
+        other => value(other, out),
+    }
+}
+
+fn next_line(index: usize, out: &mut String) {
+    if index > 0 {
+        out.push_str(",\n");
+    }
+    out.push_str(INDENT);
 }
 
 fn list(items: &[Value], out: &mut String) {

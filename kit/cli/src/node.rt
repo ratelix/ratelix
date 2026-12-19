@@ -33,19 +33,15 @@ pub fn logs(url: &str, address: Address, from: u64) -> Result<String, CliError> 
 
 fn log_line(log: &Log) -> String {
     let topics = log.topics.iter().map(|topic| Value::Text(hex::encode(topic))).collect();
-    let members = vec![
-        member("block", Value::Number(log.block.to_string())),
-        member("index", Value::Number(log.index.to_string())),
-        member("tx", Value::Text(hex::encode(&log.tx))),
-        member("topics", Value::List(topics)),
-        member("data", Value::Text(hex::encode(&log.data))),
-        member("removed", Value::Bool(log.removed)),
-    ];
+    let entry = Value::object(vec![
+        ("block", Value::Number(log.block.to_string())),
+        ("index", Value::Number(log.index.to_string())),
+        ("tx", Value::text(&hex::encode(&log.tx))),
+        ("topics", Value::List(topics)),
+        ("data", Value::text(&hex::encode(&log.data))),
+        ("removed", Value::Bool(log.removed)),
+    ]);
     let mut line = String::new();
-    Value::Object(members).write(&mut line);
+    entry.write(&mut line);
     line
-}
-
-fn member(name: &str, value: Value) -> (String, Value) {
-    (name.to_string(), value)
 }

@@ -24,9 +24,24 @@ pub enum Value {
 }
 
 impl Value {
+    /// An object with these members, in this order.
+    pub fn object(members: Vec<(&str, Value)>) -> Value {
+        Value::Object(members.into_iter().map(|(name, value)| (name.to_string(), value)).collect())
+    }
+
+    /// A string.
+    pub fn text(text: &str) -> Value {
+        Value::Text(text.to_string())
+    }
+
     /// Appends the value as compact JSON. A `Number`'s text is written as it stands.
     pub fn write(&self, out: &mut String) {
         write::value(self, out);
+    }
+
+    /// Appends the value with each item of a top-level list, or member of a top-level object, on its own line.
+    pub fn write_lines(&self, out: &mut String) {
+        write::lines(self, out);
     }
 
     /// The first member named `key`, if this is an object that has one.

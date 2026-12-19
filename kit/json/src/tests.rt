@@ -72,3 +72,14 @@ fn bounds_nesting() {
     let deeper = "[".repeat(65) + &"]".repeat(65);
     assert_eq!(parse(&deeper), Err(ParseError::TooDeep { at: 64 }));
 }
+
+#[test]
+fn writes_each_top_level_member_on_its_own_line() {
+    let value = Value::object(vec![("a", Value::List(vec![Value::Null])), ("b", Value::text("x"))]);
+    let mut out = String::new();
+    value.write_lines(&mut out);
+    assert_eq!(out, "{\n  \"a\": [null],\n  \"b\": \"x\"\n}");
+    let mut empty = String::new();
+    Value::List(Vec::new()).write_lines(&mut empty);
+    assert_eq!(empty, "[]");
+}
