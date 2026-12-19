@@ -10,6 +10,7 @@ mod price;
 mod refusal;
 mod trade;
 
+use abi::selectors::BUY;
 use abi::{Reader, Selector, Writer, selector_of, word_of_bool};
 use alloc::vec::Vec;
 use bsc::pancake::{self, Deployment};
@@ -19,8 +20,6 @@ use bsc::env;
 use book::{Book, Terms};
 use refusal::Refusal;
 
-/// `buy(uint256 minTokens)`, payable.
-const BUY: Selector = [0xd9, 0x6a, 0x09, 0x4a];
 /// `sell(uint256 tokens, uint256 minWei)`
 const SELL: Selector = [0xd7, 0x98, 0x75, 0xeb];
 /// `claimFees()`
