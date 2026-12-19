@@ -1,0 +1,18 @@
+[package]
+name = "judge"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+publish.workspace = true
+
+[[bin]]
+name = "judge"
+path = "src/main.rs"
+
+[dependencies]
+runner.workspace = true
+reth-judge.workspace = true
+geth-judge.workspace = true
+
+[lints]
+workspace = true
