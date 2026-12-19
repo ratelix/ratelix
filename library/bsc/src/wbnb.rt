@@ -26,6 +26,12 @@ pub const CHAPEL: Address = Address::from_bytes([
 #[unconfined]
 pub fn deposit(wbnb: Address, wei: u128) -> Result<(), Vec<u8>>
     panics_only_if { ⊥ }
+    spec {
+        λ run. limited_to
+            (λ _ _ _. call_named "tstore" ∪ call_named "call" ∪ call_named "returndatasize"
+                ∪ call_named "returndatacopy" ∪ call_named "exit")
+            this-clauses run
+    }
 {
     call(wbnb, wei, &Writer::new(0).finish_call(DEPOSIT))?;
     Ok(())
@@ -37,6 +43,12 @@ pub fn deposit(wbnb: Address, wei: u128) -> Result<(), Vec<u8>>
 #[unconfined]
 pub fn withdraw(wbnb: Address, wei: u128) -> Result<(), Vec<u8>>
     panics_only_if { ⊥ }
+    spec {
+        λ run. limited_to
+            (λ _ _ _. call_named "tstore" ∪ call_named "call" ∪ call_named "returndatasize"
+                ∪ call_named "returndatacopy" ∪ call_named "exit")
+            this-clauses run
+    }
 {
     let mut input = Writer::new(1);
     input.amount(wei);

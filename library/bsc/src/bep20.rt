@@ -66,6 +66,12 @@ pub fn init(holder: Address, supply: U256) -> Result<(), TokenError>
     ensures zero_supply { supply ≡ 0 → result ≡ Err types.ZeroSupply }
     ensures zero_holder { 0 < supply → holder ≡ specs.zero_address → result ≡ Err types.ZeroReceiver }
     panics_only_if { ⊥ }
+    spec {
+        λ run. limited_to
+            (λ _ _ _. call_named "keccak" ∪ call_named "sload" ∪ call_named "sstore" ∪ call_named "log"
+                ∪ call_named "exit")
+            this-clauses run
+    }
 {
     if supply.is_zero() {
         return Err(TokenError::ZeroSupply);
@@ -88,6 +94,7 @@ pub fn init(holder: Address, supply: U256) -> Result<(), TokenError>
 pub fn total_supply() -> U256
     ensures { specs.Loaded specs.supply_key specs.abi.number_of result }
     panics_only_if { ⊥ }
+    spec { λ run. limited_to (λ _. call_named "sload" ∪ call_named "exit") this-clauses run }
 {
     supply_slot().get()
 }
@@ -98,6 +105,7 @@ pub fn total_supply() -> U256
 pub fn balance_of(who: Address) -> U256
     ensures { (place : List ℕ) × specs.BalancePlace who place × specs.Loaded place specs.abi.number_of result }
     panics_only_if { ⊥ }
+    spec { λ run. limited_to (λ _ _. call_named "keccak" ∪ call_named "sload" ∪ call_named "exit") this-clauses run }
 {
     balances().get(who)
 }
@@ -110,6 +118,7 @@ pub fn allowance(owner: Address, spender: Address) -> U256
         (place : List ℕ) × specs.AllowancePlace owner spender place × specs.Loaded place specs.abi.number_of result
     }
     panics_only_if { ⊥ }
+    spec { λ run. limited_to (λ _ _ _. call_named "keccak" ∪ call_named "sload" ∪ call_named "exit") this-clauses run }
 {
     allowances().get(owner, spender)
 }
@@ -124,6 +133,12 @@ pub fn transfer(from: Address, to: Address, amount: U256) -> Result<(), TokenErr
         ¬ (from ≡ specs.zero_address) → to ≡ specs.zero_address → result ≡ Err types.ZeroReceiver
     }
     panics_only_if { ⊥ }
+    spec {
+        λ run. limited_to
+            (λ _ _ _ _. call_named "keccak" ∪ call_named "sload" ∪ call_named "sstore" ∪ call_named "log"
+                ∪ call_named "u256" ∪ call_named "exit")
+            this-clauses run
+    }
 {
     if from == Address::zero() {
         return Err(TokenError::ZeroSender);
@@ -155,6 +170,11 @@ pub fn approve(owner: Address, spender: Address, amount: U256) -> Result<(), Tok
         ¬ (owner ≡ specs.zero_address) → spender ≡ specs.zero_address → result ≡ Err types.ZeroSpender
     }
     panics_only_if { ⊥ }
+    spec {
+        λ run. limited_to
+            (λ _ _ _ _. call_named "keccak" ∪ call_named "sstore" ∪ call_named "log" ∪ call_named "exit")
+            this-clauses run
+    }
 {
     if owner == Address::zero() {
         return Err(TokenError::ZeroOwner);
@@ -173,6 +193,12 @@ pub fn approve(owner: Address, spender: Address, amount: U256) -> Result<(), Tok
 #[unconfined]
 pub fn transfer_from(spender: Address, from: Address, to: Address, amount: U256) -> Result<(), TokenError>
     panics_only_if { ⊥ }
+    spec {
+        λ run. limited_to
+            (λ _ _ _ _ _. call_named "keccak" ∪ call_named "sload" ∪ call_named "sstore" ∪ call_named "log"
+                ∪ call_named "u256" ∪ call_named "exit")
+            this-clauses run
+    }
 {
     spend_allowance(from, spender, amount)?;
     transfer(from, to, amount)
@@ -182,6 +208,12 @@ pub fn transfer_from(spender: Address, from: Address, to: Address, amount: U256)
 #[unconfined]
 fn spend_allowance(owner: Address, spender: Address, amount: U256) -> Result<(), TokenError>
     panics_only_if { ⊥ }
+    spec {
+        λ run. limited_to
+            (λ _ _ _ _. call_named "keccak" ∪ call_named "sload" ∪ call_named "sstore" ∪ call_named "u256"
+                ∪ call_named "exit")
+            this-clauses run
+    }
 {
     let current = allowance(owner, spender);
     if current.is_max() {

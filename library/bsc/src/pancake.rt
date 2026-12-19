@@ -130,6 +130,12 @@ pub fn pair_address(deployment: &Deployment, a: Address, b: Address) -> Result<A
 #[unconfined]
 pub fn get_pair(deployment: &Deployment, a: Address, b: Address) -> Result<Address, PancakeError>
     panics_only_if { ⊥ }
+    spec {
+        λ run. limited_to
+            (λ _ _ _ _. call_named "tstore" ∪ call_named "staticcall" ∪ call_named "returndatasize"
+                ∪ call_named "returndatacopy" ∪ call_named "exit")
+            this-clauses run
+    }
 {
     let answer = static_call(deployment.factory, &two_addresses(GET_PAIR, a, b))?;
     Ok(Reader::of_data(&answer).address(0)?)
@@ -140,6 +146,12 @@ pub fn get_pair(deployment: &Deployment, a: Address, b: Address) -> Result<Addre
 #[unconfined]
 pub fn create_pair(deployment: &Deployment, a: Address, b: Address) -> Result<Address, PancakeError>
     panics_only_if { ⊥ }
+    spec {
+        λ run. limited_to
+            (λ _ _ _ _. call_named "tstore" ∪ call_named "call" ∪ call_named "returndatasize"
+                ∪ call_named "returndatacopy" ∪ call_named "exit")
+            this-clauses run
+    }
 {
     let answer = call(deployment.factory, NO_VALUE, &two_addresses(CREATE_PAIR, a, b))?;
     Ok(Reader::of_data(&answer).address(0)?)
@@ -150,6 +162,12 @@ pub fn create_pair(deployment: &Deployment, a: Address, b: Address) -> Result<Ad
 #[unconfined]
 pub fn mint(pair: Address, to: Address) -> Result<U256, PancakeError>
     panics_only_if { ⊥ }
+    spec {
+        λ run. limited_to
+            (λ _ _ _. call_named "tstore" ∪ call_named "call" ∪ call_named "returndatasize"
+                ∪ call_named "returndatacopy" ∪ call_named "exit")
+            this-clauses run
+    }
 {
     let mut input = Writer::new(1);
     input.address(to);
@@ -162,6 +180,12 @@ pub fn mint(pair: Address, to: Address) -> Result<U256, PancakeError>
 #[unconfined]
 pub fn sync(pair: Address) -> Result<(), PancakeError>
     panics_only_if { ⊥ }
+    spec {
+        λ run. limited_to
+            (λ _ _. call_named "tstore" ∪ call_named "call" ∪ call_named "returndatasize"
+                ∪ call_named "returndatacopy" ∪ call_named "exit")
+            this-clauses run
+    }
 {
     call(pair, NO_VALUE, &Writer::new(0).finish_call(SYNC))?;
     Ok(())
@@ -172,6 +196,12 @@ pub fn sync(pair: Address) -> Result<(), PancakeError>
 #[unconfined]
 pub fn get_reserves(pair: Address) -> Result<Reserves, PancakeError>
     panics_only_if { ⊥ }
+    spec {
+        λ run. limited_to
+            (λ _ _. call_named "tstore" ∪ call_named "staticcall" ∪ call_named "returndatasize"
+                ∪ call_named "returndatacopy" ∪ call_named "exit")
+            this-clauses run
+    }
 {
     let answer = static_call(pair, &Writer::new(0).finish_call(GET_RESERVES))?;
     let reader = Reader::of_data(&answer);
