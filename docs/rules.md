@@ -18,7 +18,7 @@ at the end of [CONTRIBUTING.md](../CONTRIBUTING.md).
 | RX-08 | A record row in the wrong form, an ID used twice, and a citation of an ID that no record holds are refused. | Trace check |
 | RX-09 | A citation inside a test counts only if that test is built and not skipped. | Trace check |
 | RX-10 | From the commit that adds `README.md` on, a message outside the form in `CONTRIBUTING.md`, a merge commit, and a `wip:`, `fixup!` or `squash!` commit are refused, and a commit changing more than 200 lines draws a warning. | Commits check |
-| RX-11 | A comment may not hold a marker `CONTRIBUTING.md` bans, a date, a local path, commented-out code, a rule ID outside tests and proofs, or more than three lines; no tracked text file may hold a ticket ID. | Comments check |
+| RX-11 | A comment may not hold a marker `CONTRIBUTING.md` bans, a date, a local path, commented-out code, a rule ID outside tests and proofs, or more than three lines; no tracked text file may hold a ticket ID. | Comments check and tickets check |
 | RX-12 | No entry of the list that `RATELIX_PRIVATE_WORDS` names may appear in a tracked file's path or text, a commit message, or a commit's author or committer, and no file ending `.local.md` is tracked; when the list cannot be read, the check reports itself skipped. | Private check |
 | RX-13 | An entry is found even when other characters or line breaks fall between its letters and digits, and the check never prints the entry it found. | Private check |
 | RX-14 | `tools/check-all` runs every check, reports each one as passed, failed or skipped, and succeeds only when all of them ran and passed. | `tools/check-all` |
