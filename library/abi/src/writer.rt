@@ -5,7 +5,7 @@
 
 use alloc::vec::Vec;
 use core::marker::Model;
-use crate::selectors::Selector;
+use crate::selectors::{ERROR, Selector};
 use crate::word::{Address, U256, Word};
 
 /// A tuple being written, field by field in order. A clause sees its head, its tail and how many fields it has.
@@ -126,4 +126,14 @@ impl Writer {
         input.extend_from_slice(&tail);
         input
     }
+}
+
+/// Revert data that wallets and explorers show as a message: `Error(string)` with `message` as the string.
+pub fn error_message(message: &[u8]) -> Vec<u8>
+    requires { length message.now < 2 ^ 24 }
+    ensures { result ≡ specs.error_message message.now }
+{
+    let mut writer = Writer::new(1);
+    writer.bytes(message);
+    writer.finish_call(ERROR)
 }

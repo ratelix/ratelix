@@ -12,7 +12,7 @@ mod writer;
 pub use reader::{Reader, selector_of};
 pub use selectors::Selector;
 pub use word::{Address, U256, Word};
-pub use writer::Writer;
+pub use writer::{Writer, error_message};
 
 /// Why an ABI value was refused where it entered.
 #[derive(Clone, Copy, PartialEq, Eq)]
