@@ -110,8 +110,8 @@ abbrev pub Stored : (key word : List ℕ) → Type 0
 Stored key word = Answered (store_request key word) []
 
 -- After `before`, the function loaded `key` once, and the word it got decodes to `value`.
-abbrev pub LoadedAfter : {A : Type 0} → (key : List ℕ) → (decode : List ℕ → A) → A → (before after : List Exchange)
-    → Type 0
+abbrev pub LoadedAfter :
+    {A : Type 0} → (key : List ℕ) → (decode : List ℕ → A) → A → (before after : List Exchange) → Type 0
 LoadedAfter key decode value before after =
     (it : Appends (load_request key) before after) × (stored : List ℕ) × (it.call.received ≡ [ stored ])
     × (value ≡ decode stored)

@@ -58,7 +58,8 @@ writes_only-append slot (call ∷ rest) later = grind_qf (writes_only-append slo
 
 -- A call that writes only `slot`, or nothing, keeps every write to `slot`.
 pub writes_only-past : (slot : ℕ) (calls : List Exchange) (call : Exchange)
-    → writes_only slot [ call ] ≡ true → writes_only slot calls ≡ true → writes_only slot (calls ++ [ call ]) ≡ true
+    → writes_only slot [ call ] ≡ true → writes_only slot calls ≡ true
+    → writes_only slot (calls ++ [ call ]) ≡ true
 writes_only-past slot calls call this earlier = writes_only-append slot calls [ call ] ∙ ap₂ ◌&&◌ earlier this
 
 -- A call that is no `sstore` writes no slot.

@@ -44,7 +44,8 @@ spell_after-shift high (byte ∷ rest) =
     let outer = spell_after-shift (high * byte_modulus + byte) rest in
     let inner = spell_after-shift (0 * byte_modulus + byte) rest in
     let up : byte_modulus ^ length (byte ∷ rest) ≡ byte_modulus * p = pow-succ' byte_modulus (length rest) in
-    let spread : (high * byte_modulus + byte) * p ≡ high * byte_modulus * p + byte * p = add-mul (high * byte_modulus) byte p in
+    let spread : (high * byte_modulus + byte) * p ≡ high * byte_modulus * p + byte * p =
+      add-mul (high * byte_modulus) byte p in
     let grouped : high * byte_modulus * p ≡ high * (byte_modulus * p) = mul_assoc high byte_modulus p in
     let start : 0 * byte_modulus + byte ≡ byte = omega only in
     let inner_byte : (0 * byte_modulus + byte) * p ≡ byte * p = ap (λ (x : ℕ). x * p) start in
