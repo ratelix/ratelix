@@ -33,8 +33,8 @@ pub fn call(to: Address, value: u128, input: &[u8]) -> Result<Vec<u8>, Vec<u8>>
     answer(succeeded, raw::return_data())
 }
 
-/// Calls `to` with `input` where nothing may change state. `Ok` holds what it returned, and `Err` what it reverted
-/// with.
+/// Calls `to` with `input` where nothing may change state, holding the re-entry lock throughout, so a callee that
+/// reads this contract mid-change is refused too. `Ok` holds what it returned, and `Err` what it reverted with.
 #[partial]
 #[unconfined]
 pub fn static_call(to: Address, input: &[u8]) -> Result<Vec<u8>, Vec<u8>>
@@ -42,12 +42,14 @@ pub fn static_call(to: Address, input: &[u8]) -> Result<Vec<u8>, Vec<u8>>
     panics_only_if { ⊥ }
     spec {
         λ run. limited_to
-            (λ _ _ _. call_named "staticcall" ∪ call_named "returndatasize" ∪ call_named "returndatacopy"
-                ∪ call_named "exit")
+            (λ _ _ _. call_named "tstore" ∪ call_named "staticcall" ∪ call_named "returndatasize"
+                ∪ call_named "returndatacopy" ∪ call_named "exit")
             this-clauses run
     }
 {
+    Lock::hold();
     let succeeded = raw::static_call(to, input);
+    Lock::release();
     answer(succeeded, raw::return_data())
 }
 

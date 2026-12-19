@@ -77,21 +77,30 @@ transfer_topics from to = [ transfer_topic, address_word from, address_word to ]
 abbrev pub approval_topics : (owner spender : List ℕ) → List (List ℕ)
 approval_topics owner spender = [ approval_topic, address_word owner, address_word spender ]
 
--- The call was made, and `result` is what it gave back: `Ok` on success, `Err` on failure.
+-- The re-entry lock was set to 1 and then cleared to 0.
+abbrev pub HeldAround : Type 0
+HeldAround =
+    Answered (request "tstore" [] [ lock_key, word_of 1 ]) [] × Answered (request "tstore" [] [ lock_key, word_of 0 ]) []
+
+-- The call was made with the lock held, and `result` is what it gave back: `Ok` on success, `Err` on failure.
 abbrev pub Called : (to value input : List ℕ) → Result (List ℕ) (List ℕ) → Type 0
 Called to value input result =
-    (succeeded : Bool) × Made (request "call" [ length input, 0 ] [ to, value, input ]) [ [] ] (flag succeeded)
+    HeldAround
+    × (succeeded : Bool) × Made (request "call" [ length input, 0 ] [ to, value, input ]) [ [] ] (flag succeeded)
     × (data : List ℕ) × ReadBack data × (result ≡ cond succeeded (Ok data) (Err data))
 
 abbrev pub StaticCalled : (to input : List ℕ) → Result (List ℕ) (List ℕ) → Type 0
 StaticCalled to input result =
-    (succeeded : Bool) × Made (request "staticcall" [ length input, 0 ] [ to, input ]) [ [] ] (flag succeeded)
+    HeldAround
+    × (succeeded : Bool) × Made (request "staticcall" [ length input, 0 ] [ to, input ]) [ [] ] (flag succeeded)
     × (data : List ℕ) × ReadBack data × (result ≡ cond succeeded (Ok data) (Err data))
 
--- A contract was deployed by CREATE2: `result` holds its address, or what its constructor reverted with.
+-- A contract was deployed by CREATE2 with the lock held: `result` holds its address, or what its constructor
+-- reverted with.
 abbrev pub Created : (value salt code : List ℕ) → Result (List ℕ) (List ℕ) → Type 0
 Created value salt code result =
-    (created : Bool) × (received : List (List ℕ))
+    HeldAround
+    × (created : Bool) × (received : List (List ℕ))
     × Made (request "create2" [ length code ] [ value, salt, code ]) received (flag created)
     × elim result [
     | Ok address ↦ (created ≡ true) × (received ≡ [ address ])

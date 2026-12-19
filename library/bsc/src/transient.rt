@@ -7,8 +7,8 @@ use alloc::vec::Vec;
 use crate::raw;
 use crate::storage::slot_key;
 
-/// Held by `call::call` for the whole of every outgoing call. A function that changes state checks it first, so a
-/// callee that calls back into this contract is refused.
+/// Held by `call::call`, `call::static_call` and `call::create2` for the whole of every outgoing call and creation. An
+/// entry checks it first, so a callee that calls back into this contract is refused.
 pub struct Lock;
 
 /// The lock was held: this call came back in during a call this contract made.
