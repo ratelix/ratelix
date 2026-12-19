@@ -1,0 +1,19 @@
+# bsc
+
+The crate a BNB Smart Chain contract is written against. Its only `unsafe` code is in `src/raw/`: the call table's
+declarations and one safe wrapper for each call the crate makes. A call that answers -1 and fills nothing is never
+taken for success: the wrapper reverts, and `call` and `static_call` count it as failure.
+
+| Module | What it gives a contract |
+|---|---|
+| `env` | The caller, this contract's address, the call's value, balances, the block's time, number and chain ID |
+| `u256` | 256-bit arithmetic through the EVM's own instructions, each saying when it would overflow |
+| `storage` | `Slot`, `Map` and `PairMap`, laid out as Solidity lays out storage, and `StorageValue` |
+| `transient` | `Lock`, held for every outgoing call, so a callback into a state-changing entry is refused |
+| `event` | `emit`, and BEP-20's `Transfer` and `Approval` |
+| `call` | `call` and `static_call`, which give the callee's return or revert data |
+| `bep20` | A fixed-supply token core: no mint after `init`, no owner, no pause, no blacklist |
+| `pancake` | PancakeSwap V2's factory and pair calls, and a pair's address by CREATE2 |
+
+`abi` is re-exported, with `Address`, `U256` and `Word`. Keccak is a parameter of the model, so a promise that tells
+hashed storage keys apart holds only when no two of them collide.
