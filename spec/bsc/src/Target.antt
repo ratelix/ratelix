@@ -1,0 +1,11 @@
+from RattleLanguage.Target use Target, x86_64
+from std.Bool use false
+
+-- x86_64's layout, which Rattle's step from MIR to words assumes; the backend mirrors EVM memory to
+-- keep it. A contract has one thread and one region of memory.
+abbrev pub bsc : Target
+bsc = record x86_64 {
+  has_mapping = false;
+  has_threads = false;
+  has_thread_locals = false;
+}

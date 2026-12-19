@@ -1,0 +1,30 @@
+from Prim.Native.Nat use ℕ
+from native.Bool use eqb
+from std.Bool use Bool, ◌||◌
+
+abbrev pub mainnet_chain_id : ℕ
+mainnet_chain_id = 56
+
+abbrev pub chapel_chain_id : ℕ
+chapel_chain_id = 97
+
+abbrev pub is_bsc_chain_id : ℕ → Bool
+is_bsc_chain_id id = eqb id mainnet_chain_id || eqb id chapel_chain_id
+
+abbrev pub in_turn_difficulty : ℕ
+in_turn_difficulty = 2
+
+abbrev pub out_of_turn_difficulty : ℕ
+out_of_turn_difficulty = 1
+
+-- Parlia sets DIFFICULTY by the sealer's turn, so it is never randomness.
+abbrev pub may_be_difficulty : ℕ → Bool
+may_be_difficulty n = eqb n in_turn_difficulty || eqb n out_of_turn_difficulty
+
+-- TIMESTAMP counts seconds even though blocks come faster; milliseconds come only from BEP-706's
+-- precompile.
+abbrev pub milliseconds_per_timestamp_unit : ℕ
+milliseconds_per_timestamp_unit = 1000
+
+abbrev pub max_code_bytes : ℕ
+max_code_bytes = 24576

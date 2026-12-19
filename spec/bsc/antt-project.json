@@ -1,0 +1,30 @@
+{
+  "name": "RatelixBsc",
+  "mounts": {
+    "RatelixEvm": "../evm",
+    "RattleAssertions": "../../toolchain/rattle/rattle/logic/assertions",
+    "RattleContracts": "../../toolchain/rattle/rattle/logic/contracts",
+    "RattleDenotation": "../../toolchain/rattle/rattle/logic/semantics/denotation",
+    "RattleDescriptions": "../../toolchain/rattle/rattle/logic/descriptions",
+    "RattleGenerated": "../../toolchain/rattle/rattle/logic/generated",
+    "RattleGuarantees": "../../toolchain/rattle/rattle/logic/guarantees",
+    "RattleIeee": "../../toolchain/rattle/rattle/logic/semantics/ieee",
+    "RattleIntegers": "../../toolchain/rattle/rattle/logic/semantics/integers",
+    "RattleLanguage": "../../toolchain/rattle/rattle/logic/semantics/language",
+    "RattleLinuxInputs": "../../toolchain/rattle/rattle/logic/linux/inputs",
+    "RattleMachine": "../../toolchain/rattle/rattle/logic/semantics/machine",
+    "RattleMemory": "../../toolchain/rattle/rattle/logic/semantics/memory",
+    "RattleOwnership": "../../toolchain/rattle/rattle/logic/ownership",
+    "RattleSep": "../../toolchain/rattle/rattle/logic/sep",
+    "RattleSpecs": "../../toolchain/rattle/rattle/logic/specs",
+    "RattleStatements": "../../toolchain/rattle/rattle/logic/statements",
+    "RattleTrees": "../../toolchain/rattle/rattle/logic/semantics/trees",
+    "RattleTriples": "../../toolchain/rattle/rattle/logic/triples",
+    "RattleTypeCheck": "../../toolchain/rattle/rattle/logic/guarantees/typecheck",
+    "RattleTypes": "../../toolchain/rattle/rattle/logic/types",
+    "native": "../../toolchain/rattle/antt/lib/native",
+    "seplogic": "../../toolchain/rattle/antt/port/seplogic",
+    "std": "../../toolchain/rattle/antt/lib"
+  },
+  "native-extensions": ["nat", "char", "string"]
+}
