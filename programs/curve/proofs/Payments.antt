@@ -1,0 +1,42 @@
+-- Copyright 2026 The Ratelix Authors
+-- SPDX-License-Identifier: Apache-2.0
+
+from Prim.Native.Nat use ℕ
+from RattleGenerated.Prelude use Some
+from native.Bool use leb, ltb
+from std.Bool use Bool, false, true
+from std.Logic use inl, inr
+from std.Path use refl, subst, ◌≡◌
+from Rattle.curve.specs.Model use
+    Book, Every, MayBePaid, Outcome, Step, Terms, after_buy, buy, buy_accepted, claim_fees, sell, sell_accepted
+from Rattle.curve.crate.proofs.Outcomes use accepted_as, bought_outcome, bought_with, claimed_outcome, sold_outcome
+from Rattle.curve.crate.proofs.Goals use pays-only-allowed
+
+abbrev PaysAllowed : Terms → Step → Outcome → Type 0
+PaysAllowed terms call outcome = Every (MayBePaid terms call outcome) outcome.payments
+
+-- A buy pays nothing unless it graduates, and then only WBNB, with exactly what goes to the pair.
+bought_pays : (terms : Terms) (book : Book) (buyer paid_wei min_tokens : ℕ) (graduates : Bool)
+    → PaysAllowed terms (buy buyer paid_wei min_tokens) (bought_with terms book paid_wei graduates)
+bought_pays _ _ _ _ _ true = (inr (inr (refl, refl, refl)), tt)
+bought_pays _ _ _ _ _ false = tt
+
+-- Promise: BNB leaves the curve only to a seller, to the fee address, or at graduation into WBNB that goes straight
+-- to the pair in the same call.
+pub pays_only_allowed : pays-only-allowed
+pays_only_allowed terms book _ (buy buyer paid_wei min_tokens) outcome stepped =
+    let (_, is_outcome) =
+      accepted_as (buy_accepted terms book paid_wei min_tokens) (bought_outcome terms book paid_wei) outcome stepped in
+    let graduates = leb terms.threshold_wei (after_buy terms book paid_wei).raised_wei in
+    subst (λ (it : Outcome). PaysAllowed terms (buy buyer paid_wei min_tokens) it) is_outcome
+      (bought_pays terms book buyer paid_wei min_tokens graduates)
+pays_only_allowed terms book _ (sell seller tokens min_wei) outcome stepped =
+    let (_, is_outcome) =
+      accepted_as (sell_accepted terms book tokens min_wei) (sold_outcome terms book seller tokens) outcome stepped in
+    let to_seller : PaysAllowed terms (sell seller tokens min_wei) (sold_outcome terms book seller tokens) =
+      (inr (inl (seller, tokens, min_wei, refl, refl)), tt) in
+    subst (λ (it : Outcome). PaysAllowed terms (sell seller tokens min_wei) it) is_outcome to_seller
+pays_only_allowed terms book _ claim_fees outcome stepped =
+    let (_, is_outcome) = accepted_as (ltb 0 book.fees_owed_wei) (claimed_outcome terms book) outcome stepped in
+    let to_fee_address : PaysAllowed terms claim_fees (claimed_outcome terms book) = (inl refl, tt) in
+    subst (λ (it : Outcome). PaysAllowed terms claim_fees it) is_outcome to_fee_address

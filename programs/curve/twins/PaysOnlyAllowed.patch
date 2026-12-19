@@ -1,0 +1,14 @@
+Graduation pays what was raised to the pair directly, not into WBNB.
+pays_only_allowed must fail in bought_pays: the payment is not to WBNB.
+
+--- a/programs/curve/specs/Model.antt
++++ b/programs/curve/specs/Model.antt
+@@ -84,7 +84,7 @@
+ abbrev pub graduating : Terms → Book → Outcome
+ graduating terms book = record {
+   book = record book { raised_wei = 0; closed = true };
+-  payments = [ record { to = terms.wbnb; wei = book.raised_wei } ];
++  payments = [ record { to = terms.pair; wei = book.raised_wei } ];
+   to_pair_wei = book.raised_wei;
+   lp_to = dead;
+   graduated = true;
