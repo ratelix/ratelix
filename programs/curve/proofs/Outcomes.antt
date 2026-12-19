@@ -12,12 +12,15 @@ from Rattle.curve.specs.Model use Book, Outcome, Terms, after_buy, after_sell, g
 abbrev pub book_of : Outcome → Book
 book_of outcome = outcome.book
 
+-- What an accepted buy gives, whether it graduates or not.
+abbrev pub bought_with : Terms → Book → (paid_wei : ℕ) → (graduates : Bool) → Outcome
+bought_with terms book paid_wei graduates =
+    cond graduates (graduating terms (after_buy terms book paid_wei)) (trading (after_buy terms book paid_wei) [])
+
 -- What an accepted buy, sale or claim gives.
 abbrev pub bought_outcome : Terms → Book → (paid_wei : ℕ) → Outcome
 bought_outcome terms book paid_wei =
-    cond (leb terms.threshold_wei (after_buy terms book paid_wei).raised_wei)
-        (graduating terms (after_buy terms book paid_wei))
-        (trading (after_buy terms book paid_wei) [])
+    bought_with terms book paid_wei (leb terms.threshold_wei (after_buy terms book paid_wei).raised_wei)
 
 abbrev pub sold_outcome : Terms → Book → (seller tokens : ℕ) → Outcome
 sold_outcome terms book seller tokens =

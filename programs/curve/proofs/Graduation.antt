@@ -10,7 +10,7 @@ from std.Path use ap, refl, subst, ◌∙◌, ◌≡◌
 from Rattle.curve.specs.Model use
     Book, Outcome, Terms, after_buy, buy, buy_accepted, claim_fees, dead, fee_of, graduating, sell, sell_accepted,
     trading
-from Rattle.curve.crate.proofs.Outcomes use accepted_as, bought_outcome, claimed_outcome, sold_outcome
+from Rattle.curve.crate.proofs.Outcomes use accepted_as, bought_outcome, bought_with, claimed_outcome, sold_outcome
 from Rattle.curve.crate.proofs.Goals use graduates-whole
 
 -- Everything raised goes to the pair, the LP tokens go to the dead address, and the curve closes.
@@ -21,10 +21,6 @@ Whole terms book paid_wei outcome =
 
 abbrev graduated_of : Outcome → Bool
 graduated_of outcome = outcome.graduated
-
-abbrev bought_with : Terms → Book → (paid_wei : ℕ) → Bool → Outcome
-bought_with terms book paid_wei graduates =
-    cond graduates (graduating terms (after_buy terms book paid_wei)) (trading (after_buy terms book paid_wei) [])
 
 bought_whole : (terms : Terms) (book : Book) (paid_wei : ℕ) (graduates : Bool)
     → graduated_of (bought_with terms book paid_wei graduates) ≡ true
