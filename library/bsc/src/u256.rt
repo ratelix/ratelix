@@ -1,0 +1,99 @@
+// SPDX-License-Identifier: Apache-2.0
+
+//! 256-bit arithmetic through the `u256` call, one EVM instruction each. An operation that can overflow, underflow or
+//! divide by zero gives `None` then, and never wraps.
+
+use abi::U256;
+use crate::raw;
+
+const ADD: usize = 0;
+const SUB: usize = 1;
+const MUL: usize = 2;
+const DIV: usize = 3;
+const REM: usize = 4;
+const LESS: usize = 5;
+const MUL_DIV: usize = 7;
+
+/// `a + b`, or `None` if that reaches 2^256.
+#[partial]
+#[unconfined]
+pub fn checked_add(a: U256, b: U256) -> Option<U256>
+    ensures { specs.int.SomeIf result (a + b < 2 ^ 256) (a + b) }
+    panics_only_if { ⊥ }
+    spec { λ run. limited_to (λ _ _ _. call_named "u256") this-clauses run }
+{
+    some_if(raw::u256(ADD, &a.to_word(), &b.to_word(), &U256::zero().to_word()))
+}
+
+/// `a - b`, or `None` if `b` is larger.
+#[partial]
+#[unconfined]
+pub fn checked_sub(a: U256, b: U256) -> Option<U256>
+    ensures { specs.int.SomeIf result (b ≤ a) (a - b) }
+    panics_only_if { ⊥ }
+    spec { λ run. limited_to (λ _ _ _. call_named "u256") this-clauses run }
+{
+    some_if(raw::u256(SUB, &a.to_word(), &b.to_word(), &U256::zero().to_word()))
+}
+
+/// `a * b`, or `None` if that reaches 2^256.
+#[partial]
+#[unconfined]
+pub fn checked_mul(a: U256, b: U256) -> Option<U256>
+    ensures { specs.int.SomeIf result (a * b < 2 ^ 256) (a * b) }
+    panics_only_if { ⊥ }
+    spec { λ run. limited_to (λ _ _ _. call_named "u256") this-clauses run }
+{
+    some_if(raw::u256(MUL, &a.to_word(), &b.to_word(), &U256::zero().to_word()))
+}
+
+/// `a / b` rounded down, or `None` if `b` is 0.
+#[partial]
+#[unconfined]
+pub fn checked_div_floor(a: U256, b: U256) -> Option<U256>
+    ensures { specs.int.SomeIf result (0 < b) (a / b) }
+    panics_only_if { ⊥ }
+    spec { λ run. limited_to (λ _ _ _. call_named "u256") this-clauses run }
+{
+    some_if(raw::u256(DIV, &a.to_word(), &b.to_word(), &U256::zero().to_word()))
+}
+
+/// The remainder of `a / b`, or `None` if `b` is 0.
+#[partial]
+#[unconfined]
+pub fn checked_rem(a: U256, b: U256) -> Option<U256>
+    ensures { specs.int.SomeIf result (0 < b) (a % b) }
+    panics_only_if { ⊥ }
+    spec { λ run. limited_to (λ _ _ _. call_named "u256") this-clauses run }
+{
+    some_if(raw::u256(REM, &a.to_word(), &b.to_word(), &U256::zero().to_word()))
+}
+
+/// `a * b / c` rounded down, computed without overflow in between, or `None` if `c` is 0 or the result reaches 2^256.
+#[partial]
+#[unconfined]
+pub fn mul_div_floor(a: U256, b: U256, c: U256) -> Option<U256>
+    ensures { specs.int.SomeIf result ((0 < c) × (a * b / c < 2 ^ 256)) (a * b / c) }
+    panics_only_if { ⊥ }
+    spec { λ run. limited_to (λ _ _ _ _. call_named "u256") this-clauses run }
+{
+    some_if(raw::u256(MUL_DIV, &a.to_word(), &b.to_word(), &c.to_word()))
+}
+
+/// Whether `a` is below `b`.
+#[partial]
+#[unconfined]
+pub fn is_below(a: U256, b: U256) -> bool
+    ensures { result ≡ ltb a b }
+    panics_only_if { ⊥ }
+    spec { λ run. limited_to (λ _ _ _. call_named "u256") this-clauses run }
+{
+    raw::u256(LESS, &a.to_word(), &b.to_word(), &U256::zero().to_word()).1
+}
+
+#[total]
+fn some_if(answer: (abi::Word, bool)) -> Option<U256>
+    ensures { result ≡ cond answer.1 (Some (specs.abi.number_of answer.0)) None }
+{
+    if answer.1 { Some(U256::from_word(answer.0)) } else { None }
+}

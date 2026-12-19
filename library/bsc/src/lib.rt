@@ -2,6 +2,8 @@
 
 //! The crate a BNB Smart Chain contract is written against. Only `raw` holds `unsafe` code.
 
+pub mod env;
 mod raw;
+pub mod u256;
 
 pub use abi::{self, Address, U256, Word};
