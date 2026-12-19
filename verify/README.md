@@ -11,7 +11,7 @@ Nothing here has been built or run yet. The first build, `Cargo.lock` and the fi
 
 | Crate | Folder | What it holds |
 |---|---|---|
-| `runner` | `runner/` | The port: the trace's types, the writer, the case file reader, the `Runner` trait, and the rules that turn what a judge saw into a trace |
+| `runner` | `runner/` | The port: the trace's types, the writer, the case file reader, the `Runner` trait, and the rules that turn what a judge saw into a trace; the reader of a program's cases, and the player that deploys it and checks each call in both judges |
 | `reth-judge` | `reth/` | reth-bsc's `BscEvm`, run as one transaction under an inspector that records frames, logs and the frame's gas |
 | `geth-judge` | `geth/` | BSC Geth's `evm run`, run as a separate program; its step lines, frame exits and state dump are read back |
 | `judge` | `cli/` | The command |
@@ -53,6 +53,21 @@ two traces differ, or `none`. `judge compare <folder>` runs every `*.json` case 
 `differ` or `failed` for each. Both exit with 0 when the judges agree, 1 when they disagree and 2 when a case could
 not run.
 
+A contract's own cases run against its built bytecode:
+
+```
+target/release/judge program ../programs/curve --bytecode ../bazel-bin/programs
+target/release/judge program ../programs/curve --bytecode ../bazel-bin/programs --state mainnet.json
+```
+
+`judge program` reads `tests/cases.json` in the contract's folder, in the format of the trace format's section
+[Program cases](../docs/trace-format.md#program-cases), and each `<name>.init.hex` it deploys from the `--bytecode`
+folder or its `<name>/` subfolder. Each case prints one line: `pass`; `fail`, the step and what differed, then the
+expected value and each judge's, or the two judges' first differing trace lines; `skip`, when the case needs BSC
+mainnet's code at an account that `--state` did not give; or `failed`, when it could not run. `--state` names a list
+of accounts written as a case's `state`, fetched from a BSC node and never committed. It exits with 0 when every
+case that ran passed, 1 on any mismatch and 2 when a case could not run.
+
 ## How each judge is driven
 
 reth-bsc: the run is one transaction with gas price 0, whose gas limit is the run's gas plus revm's intrinsic gas, so
@@ -75,3 +90,5 @@ state comes from `--dump`.
   never reaches the stack; revm names the address it would have had.
 - `0x70` stays untested: `evm run` puts no milliseconds in its block.
 - The judges are not yet run on an ERC-20, on `0x71` and `0x72`, or 100 times for identical bytes.
+- `judge program` has not run: no contract is built yet. A constructor run as the code of its address sees its own
+  code size where a creation sees 0, and pays no code deposit; a constructor that reads either would see a difference.

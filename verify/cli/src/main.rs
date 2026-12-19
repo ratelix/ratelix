@@ -1,5 +1,7 @@
 //! `judge`: runs cases in both of BSC's EVMs and says whether their traces agree.
 
+mod program;
+
 use std::fs;
 use std::path::{Path, PathBuf};
 use std::process::ExitCode;
@@ -8,7 +10,8 @@ use geth_judge::Geth;
 use reth_judge::Reth;
 use runner::{Case, Judge, Runner, first_difference, parse_case, run_case};
 
-const USAGE: &str = "usage: judge run <case.json> | judge compare <folder>";
+const USAGE: &str = "usage: judge run <case.json> | judge compare <folder> \
+                     | judge program <folder> --bytecode <folder> [--state <accounts.json>]";
 const CASE_EXTENSION: &str = "json";
 const DIFFER: u8 = 1;
 const FAILED: u8 = 2;
@@ -34,6 +37,9 @@ fn main() -> ExitCode {
     let result = match arguments.as_slice() {
         [command, case] if command == "run" => run(Path::new(case)),
         [command, folder] if command == "compare" => compare(Path::new(folder)),
+        [command, folder, flags @ ..] if command == "program" => {
+            program::parse_options(folder, flags).and_then(|options| program::program(&options))
+        }
         _ => Err(USAGE.to_owned()),
     };
     match result {
