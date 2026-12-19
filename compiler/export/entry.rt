@@ -3,6 +3,10 @@
 //! The program Rattle's front end compiles for one contract. `main` takes a pointer to each entry, so both are
 //! compiled with everything they call; the backend starts from `run` for the runtime code and `start` for the init code.
 
+/// A call's memory ends with the call, so an allocator that never frees is enough. Its pages are the backend's heap.
+#[global_allocator]
+static HEAP: bump::PerThread = bump::PerThread;
+
 fn main() -> u8 {
     let entries: [fn(&[u8]); 2] = [run, start];
     entries.len() as u8
