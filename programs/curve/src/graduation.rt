@@ -1,0 +1,73 @@
+// Copyright 2026 The Ratelix Authors
+// SPDX-License-Identifier: Apache-2.0
+
+//! Graduation: the curve's tokens and BNB go to the PancakeSwap V2 pair, and the LP tokens to the dead address.
+
+use abi::Writer;
+use bsc::{env, event, pancake, Address, U256, Word};
+
+use crate::book::{Book, Terms};
+use crate::calls;
+use crate::refusal::Refusal;
+
+/// `0x000000000000000000000000000000000000dEaD`, which no key controls.
+const DEAD: Address = [0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0xde, 0xad];
+const NO_ADDRESS: Address = [0; 20];
+
+/// `Graduated(address pair, uint256 tokens, uint256 wei, uint256 liquidity)`
+const GRADUATED: Word = [
+    0xcb, 0x64, 0xf2, 0x43, 0x60, 0x60, 0xc9, 0x57, 0x5d, 0xb2, 0x0c, 0x5d, 0xcf, 0x9c, 0xdc, 0x11,
+    0x65, 0x70, 0x17, 0xee, 0x5b, 0x03, 0x01, 0x94, 0x9f, 0x53, 0x1b, 0x3d, 0xd7, 0xda, 0x6b, 0x19,
+];
+
+#[total]
+pub fn is_due(terms: &Terms, book: &Book) -> bool
+    ensures { (result ≡ true) ↔ (terms.now.threshold_wei ≤ book.now.raised_wei) }
+{
+    book.raised_wei >= terms.threshold_wei
+}
+
+/// The book once graduated: closed, with no BNB kept for buy-backs, and fees still owed.
+#[total]
+pub fn closed(book: &Book) -> Book
+    ensures {
+        (result.is_closed ≡ true) × (result.raised_wei ≡ 0) × (result.sold ≡ book.now.sold)
+        × (result.fees_owed_wei ≡ book.now.fees_owed_wei) }
+{
+    Book { raised_wei: 0, sold: book.sold, fees_owed_wei: book.fees_owed_wei, is_closed: true }
+}
+
+/// Moves all the curve's tokens and `wei` into the pair. The closed book must already be stored.
+pub fn graduate(terms: &Terms, wei: u128) -> Result<(), Refusal>
+    always io { specs.Own (specs.PaysOnly [ terms.now.wbnb ]) io.log }
+{
+    let pair = find_pair(terms)?;
+    calls::open_pool(&terms.token)?;
+    let tokens = calls::balance_of(&terms.token, &env::this())?;
+    calls::transfer(&terms.token, &pair, tokens)?;
+    // A V2 pair's reserves are BEP-20 balances, so BNB enters as WBNB.
+    calls::wrap(&terms.wbnb, wei)?;
+    calls::transfer(&terms.wbnb, &pair, wei)?;
+    let liquidity = pancake::mint(&pair, &DEAD).map_err(|_| Refusal::CallFailed)?;
+    let mut data = Writer::new();
+    data.address(&pair);
+    data.uint256(U256::from_u128(tokens));
+    data.uint256(U256::from_u128(wei));
+    data.uint256(liquidity);
+    event::emit(&[GRADUATED], &data.finish());
+    Ok(())
+}
+
+/// Anyone may create the pair early; it is still the address computed at `init`.
+fn find_pair(terms: &Terms) -> Result<Address, Refusal> {
+    let existing = pancake::get_pair(&terms.factory, &terms.token, &terms.wbnb).map_err(|_| Refusal::CallFailed)?;
+    let pair = if existing == NO_ADDRESS {
+        pancake::create_pair(&terms.factory, &terms.token, &terms.wbnb).map_err(|_| Refusal::CallFailed)?
+    } else {
+        existing
+    };
+    if pair != terms.pair {
+        return Err(Refusal::WrongPair);
+    }
+    Ok(pair)
+}

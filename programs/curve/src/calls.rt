@@ -1,0 +1,76 @@
+// Copyright 2026 The Ratelix Authors
+// SPDX-License-Identifier: Apache-2.0
+
+//! The curve's calls to other contracts. Each may fail, and may call back first; the lock refuses that.
+
+use abi::{Reader, Writer};
+use bsc::{call, Address, U256};
+
+use crate::refusal::Refusal;
+
+/// `transfer(address,uint256)`
+const TRANSFER: u32 = 0xa9059cbb;
+/// `transferFrom(address,address,uint256)`
+const TRANSFER_FROM: u32 = 0x23b872dd;
+/// `balanceOf(address)`
+const BALANCE_OF: u32 = 0x70a08231;
+/// `openPool()`
+const OPEN_POOL: u32 = 0xeb5797a4;
+/// `deposit()`
+const DEPOSIT: u32 = 0xd0e30db0;
+
+pub fn send_wei(to: &Address, wei: u128) -> Result<(), Refusal> {
+    call::call(to, wei, &[]).map(|_| ()).map_err(|_| Refusal::CallFailed)
+}
+
+pub fn transfer(token: &Address, to: &Address, amount: u128) -> Result<(), Refusal> {
+    let mut input = Writer::new();
+    input.selector(TRANSFER);
+    input.address(to);
+    input.uint256(U256::from_u128(amount));
+    expect_true(call::call(token, 0, &input.finish()))
+}
+
+pub fn transfer_from(token: &Address, from: &Address, to: &Address, amount: u128) -> Result<(), Refusal> {
+    let mut input = Writer::new();
+    input.selector(TRANSFER_FROM);
+    input.address(from);
+    input.address(to);
+    input.uint256(U256::from_u128(amount));
+    expect_true(call::call(token, 0, &input.finish()))
+}
+
+pub fn balance_of(token: &Address, who: &Address) -> Result<u128, Refusal> {
+    let mut input = Writer::new();
+    input.selector(BALANCE_OF);
+    input.address(who);
+    let output = call::static_call(token, &input.finish()).map_err(|_| Refusal::CallFailed)?;
+    let mut reader = Reader::new(&output);
+    let balance = reader.uint256().map_err(|_| Refusal::CallFailed)?;
+    balance.to_u128().ok_or(Refusal::Overflow)
+}
+
+pub fn open_pool(token: &Address) -> Result<(), Refusal> {
+    let mut input = Writer::new();
+    input.selector(OPEN_POOL);
+    call::call(token, 0, &input.finish()).map(|_| ()).map_err(|_| Refusal::CallFailed)
+}
+
+pub fn wrap(wbnb: &Address, wei: u128) -> Result<(), Refusal> {
+    let mut input = Writer::new();
+    input.selector(DEPOSIT);
+    call::call(wbnb, wei, &input.finish()).map(|_| ()).map_err(|_| Refusal::CallFailed)
+}
+
+/// Some BEP-20 tokens return nothing from a successful change.
+fn expect_true(answer: Result<Vec<u8>, Vec<u8>>) -> Result<(), Refusal> {
+    let output = answer.map_err(|_| Refusal::CallFailed)?;
+    if output.is_empty() {
+        return Ok(());
+    }
+    let mut reader = Reader::new(&output);
+    match reader.bool() {
+        Ok(true) => Ok(()),
+        _ => Err(Refusal::CallFailed),
+    }
+}
