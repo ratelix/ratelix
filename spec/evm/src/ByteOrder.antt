@@ -8,12 +8,6 @@ from native.Nat use add-mul, div-add-mod, div-div-eq-div-mul, mod-add-div, mul-a
 from std.List use List, [], ◌∷◌
 from std.Path use ap, refl, sym, ◌∙◌, ◌≡◌
 
-pub byte_power-positive : (count : ℕ) → 0 < byte_modulus ^ count
-byte_power-positive zero = omega
-byte_power-positive (suc count) =
-    let up : byte_modulus ^ suc count ≡ byte_modulus * byte_modulus ^ count = pow-succ' byte_modulus count in
-    omega only (up, byte_power-positive count)
-
 -- The low bytes of `n` below `256 * p` are its byte at `p`, then those below `p`.
 pub mod-split : (n p : ℕ) → n % (byte_modulus * p) ≡ n / p % byte_modulus * p + n % p
 mod-split n p =
@@ -27,7 +21,8 @@ mod-split n p =
     let split : n % (byte_modulus * p) + byte_modulus * p * (n / (byte_modulus * p)) ≡ n =
       mod-add-div n (byte_modulus * p) in
     let regrouped : byte_modulus * p * (q / byte_modulus) ≡ p * (byte_modulus * (q / byte_modulus)) =
-      ap (λ (x : ℕ). x * (q / byte_modulus)) (mul_comm byte_modulus p) ∙ mul_assoc p byte_modulus (q / byte_modulus) in
+      ap (λ (x : ℕ). x * (q / byte_modulus)) (mul_comm byte_modulus p)
+      ∙ mul_assoc p byte_modulus (q / byte_modulus) in
     let turned : p * (q % byte_modulus) ≡ q % byte_modulus * p = mul_comm p (q % byte_modulus) in
     let top : byte_modulus * p * (n / (byte_modulus * p)) ≡ byte_modulus * p * (q / byte_modulus) =
       ap (λ (x : ℕ). byte_modulus * p * x) outer in
@@ -37,10 +32,13 @@ mod-split n p =
 pub spell_after-shift : (high : ℕ) (bytes : List ℕ)
     → spell_after high bytes ≡ high * byte_modulus ^ length bytes + spell_after 0 bytes
 spell_after-shift high [] =
-    let one : byte_modulus ^ length {A = ℕ} [] ≡ 1 = refl in
-    rw (one) (omega only)
+    let same : high * 1 + 0 ≡ high = omega only in
+    sym same
 spell_after-shift high (byte ∷ rest) =
     let p = byte_modulus ^ length rest in
+    let tail = spell_after 0 rest in
+    let left : spell_after high (byte ∷ rest) ≡ spell_after (high * byte_modulus + byte) rest = refl in
+    let right : spell_after 0 (byte ∷ rest) ≡ spell_after (0 * byte_modulus + byte) rest = refl in
     let outer = spell_after-shift (high * byte_modulus + byte) rest in
     let inner = spell_after-shift (0 * byte_modulus + byte) rest in
     let up : byte_modulus ^ length (byte ∷ rest) ≡ byte_modulus * p = pow-succ' byte_modulus (length rest) in
@@ -49,7 +47,12 @@ spell_after-shift high (byte ∷ rest) =
     let grouped : high * byte_modulus * p ≡ high * (byte_modulus * p) = mul_assoc high byte_modulus p in
     let start : 0 * byte_modulus + byte ≡ byte = omega only in
     let inner_byte : (0 * byte_modulus + byte) * p ≡ byte * p = ap (λ (x : ℕ). x * p) start in
-    rw (up) (grind only (outer, inner, spread, grouped, inner_byte))
+    let sum : (high * byte_modulus + byte) * p + tail
+        ≡ high * (byte_modulus * p) + ((0 * byte_modulus + byte) * p + tail) =
+      grind only (spread, grouped, inner_byte) in
+    left ∙ outer ∙ sum
+    ∙ sym (ap (λ (m : ℕ). high * m + spell_after 0 (byte ∷ rest)) up
+      ∙ ap (λ (r : ℕ). high * (byte_modulus * p) + r) (right ∙ inner))
 
 -- The number of a list of bytes is its first byte, shifted past the rest, plus the number of the rest.
 pub from_big_endian-cons : (byte : ℕ) (rest : List ℕ)
@@ -62,8 +65,8 @@ from_big_endian-cons byte rest =
 pub spell_after-to_big_endian : (count high n : ℕ)
     → spell_after high (to_big_endian count n) ≡ high * byte_modulus ^ count + n % byte_modulus ^ count
 spell_after-to_big_endian zero high n =
-    let one : byte_modulus ^ zero ≡ 1 = refl in
-    rw (one) (omega only)
+    let same : high * 1 + n % 1 ≡ high = omega only in
+    sym same
 spell_after-to_big_endian (suc count) high n =
     let p = byte_modulus ^ count in
     let digit = n / p % byte_modulus in
@@ -73,7 +76,12 @@ spell_after-to_big_endian (suc count) high n =
     let spread : (high * byte_modulus + digit) * p ≡ high * byte_modulus * p + digit * p =
       add-mul (high * byte_modulus) digit p in
     let grouped : high * byte_modulus * p ≡ high * (byte_modulus * p) = mul_assoc high byte_modulus p in
-    rw (up) (grind only (rest, split, spread, grouped))
+    let left : spell_after high (to_big_endian (suc count) n)
+        ≡ spell_after (high * byte_modulus + digit) (to_big_endian count n) = refl in
+    let sum : (high * byte_modulus + digit) * p + n % p ≡ high * (byte_modulus * p) + (digit * p + n % p) =
+      grind only (spread, grouped) in
+    left ∙ rest ∙ sum
+    ∙ sym (ap (λ (m : ℕ). high * m + n % m) up ∙ ap (λ (r : ℕ). high * (byte_modulus * p) + r) split)
 
 -- A word's bytes read back as the number, for every number a word holds.
 pub word_of_bytes-word_to_bytes : (n : ℕ) → n < word_modulus → word_of_bytes (word_to_bytes n) ≡ n
