@@ -1,0 +1,84 @@
+// Copyright 2026 The Ratelix Authors
+// SPDX-License-Identifier: Apache-2.0
+
+//! Keccak-f[1600] of FIPS 202 Sections 3.2 to 3.4: 24 rounds of θ, ρ, π, χ and ι on 25 lanes of 64 bits. Lane
+//! (x, y) is at index x + 5y.
+
+/// The lanes of a state.
+pub const LANES: usize = 25;
+
+const SIDE: usize = 5;
+const ROUNDS: usize = 24;
+const THETA_ROTATION: u32 = 1;
+const PI_ROW_STEP: usize = 3;
+
+/// ι's round constants, RC for each round of Algorithm 6 (Section 3.2.5).
+const ROUND_CONSTANTS: [u64; ROUNDS] = [
+    0x0000000000000001, 0x0000000000008082, 0x800000000000808a, 0x8000000080008000,
+    0x000000000000808b, 0x0000000080000001, 0x8000000080008081, 0x8000000000008009,
+    0x000000000000008a, 0x0000000000000088, 0x0000000080008009, 0x000000008000000a,
+    0x000000008000808b, 0x800000000000008b, 0x8000000000008089, 0x8000000000008003,
+    0x8000000000008002, 0x8000000000000080, 0x000000000000800a, 0x800000008000000a,
+    0x8000000080008081, 0x8000000000008080, 0x0000000080000001, 0x8000000080008008,
+];
+
+/// ρ's offset for each lane, Table 2 (Section 3.2.2), indexed by x + 5y.
+const ROTATIONS: [u32; LANES] = [
+    0, 1, 62, 28, 27,
+    36, 44, 6, 55, 20,
+    3, 10, 43, 25, 39,
+    41, 45, 15, 21, 8,
+    18, 2, 61, 56, 14,
+];
+
+/// Applies the 24 rounds to `state` in place.
+pub fn keccak_f(state: &mut [u64; LANES]) {
+    for round in 0..ROUNDS {
+        theta(state);
+        let moved = rho_pi(state);
+        chi(&moved, state);
+        state[0] ^= ROUND_CONSTANTS[round];
+    }
+}
+
+fn theta(state: &mut [u64; LANES]) {
+    let columns = column_parities(state);
+    for x in 0..SIDE {
+        let left = columns[(x + SIDE - 1) % SIDE];
+        let right = columns[(x + 1) % SIDE].rotate_left(THETA_ROTATION);
+        for y in 0..SIDE {
+            state[x + SIDE * y] ^= left ^ right;
+        }
+    }
+}
+
+fn column_parities(state: &[u64; LANES]) -> [u64; SIDE] {
+    let mut columns = [0u64; SIDE];
+    for x in 0..SIDE {
+        for y in 0..SIDE {
+            columns[x] ^= state[x + SIDE * y];
+        }
+    }
+    columns
+}
+
+fn rho_pi(state: &[u64; LANES]) -> [u64; LANES] {
+    let mut moved = [0u64; LANES];
+    for x in 0..SIDE {
+        for y in 0..SIDE {
+            let from = (x + PI_ROW_STEP * y) % SIDE + SIDE * x;
+            moved[x + SIDE * y] = state[from].rotate_left(ROTATIONS[from]);
+        }
+    }
+    moved
+}
+
+fn chi(moved: &[u64; LANES], state: &mut [u64; LANES]) {
+    for x in 0..SIDE {
+        for y in 0..SIDE {
+            let next = moved[(x + 1) % SIDE + SIDE * y];
+            let after_next = moved[(x + 2) % SIDE + SIDE * y];
+            state[x + SIDE * y] = moved[x + SIDE * y] ^ (!next & after_next);
+        }
+    }
+}

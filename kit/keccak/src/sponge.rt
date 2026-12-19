@@ -1,0 +1,67 @@
+// Copyright 2026 The Ratelix Authors
+// SPDX-License-Identifier: Apache-2.0
+
+//! The sponge of FIPS 202 Section 4 over Keccak-f[1600], with a capacity of twice the digest. A lane's bytes are
+//! little-endian, as Section 3.1.2 orders a state's bits.
+
+use crate::permutation::{LANES, keccak_f};
+
+/// The bytes of a digest.
+pub const DIGEST_BYTES: usize = 32;
+
+const LANE_BYTES: usize = 8;
+const STATE_BYTES: usize = LANES * LANE_BYTES;
+const RATE_BYTES: usize = STATE_BYTES - 2 * DIGEST_BYTES;
+const RATE_LANES: usize = RATE_BYTES / LANE_BYTES;
+const DIGEST_LANES: usize = DIGEST_BYTES / LANE_BYTES;
+const PAD_FIRST: u8 = 0x01;
+const PAD_LAST: u8 = 0x80;
+
+/// The Keccak-256 digest of `data`.
+pub fn keccak256(data: &[u8]) -> [u8; DIGEST_BYTES] {
+    let mut state = [0u64; LANES];
+    let full_blocks = data.len() / RATE_BYTES;
+    for block in 0..full_blocks {
+        let start = block * RATE_BYTES;
+        absorb(&mut state, &data[start..start + RATE_BYTES]);
+    }
+    absorb(&mut state, &padded_last_block(&data[full_blocks * RATE_BYTES..]));
+    squeeze(&state)
+}
+
+fn absorb(state: &mut [u64; LANES], block: &[u8])
+    requires { length block.now ≡ types.sponge-RATE_BYTES }
+{
+    for lane in 0..RATE_LANES {
+        let mut bytes = [0u8; LANE_BYTES];
+        for i in 0..LANE_BYTES {
+            bytes[i] = block[lane * LANE_BYTES + i];
+        }
+        state[lane] ^= u64::from_le_bytes(bytes);
+    }
+    keccak_f(state);
+}
+
+/// pad10*1 at byte granularity: when one byte is left, both of its bits land in it.
+fn padded_last_block(rest: &[u8]) -> [u8; RATE_BYTES]
+    requires { length rest.now < types.sponge-RATE_BYTES }
+{
+    let mut block = [0u8; RATE_BYTES];
+    for i in 0..rest.len() {
+        block[i] = rest[i];
+    }
+    block[rest.len()] ^= PAD_FIRST;
+    block[RATE_BYTES - 1] ^= PAD_LAST;
+    block
+}
+
+fn squeeze(state: &[u64; LANES]) -> [u8; DIGEST_BYTES] {
+    let mut digest = [0u8; DIGEST_BYTES];
+    for lane in 0..DIGEST_LANES {
+        let bytes = state[lane].to_le_bytes();
+        for i in 0..LANE_BYTES {
+            digest[lane * LANE_BYTES + i] = bytes[i];
+        }
+    }
+    digest
+}

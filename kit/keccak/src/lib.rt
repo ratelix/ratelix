@@ -1,0 +1,13 @@
+// Copyright 2026 The Ratelix Authors
+// SPDX-License-Identifier: Apache-2.0
+
+//! Keccak-256 as Ethereum and BNB Smart Chain use it: KECCAK[512] of FIPS 202 Section 5.2, padded by pad10*1 of
+//! Section 5.1 with none of SHA-3's domain bits. It makes no system call, so it builds for any target.
+
+#![total]
+
+mod permutation;
+mod sponge;
+
+pub use permutation::{LANES, keccak_f};
+pub use sponge::{DIGEST_BYTES, keccak256};
