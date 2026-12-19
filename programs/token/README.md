@@ -15,6 +15,9 @@ set its first price; once open, the pool never shuts and nothing is refused that
 | `0x06fdde03`, `0x95d89b41`, `0x313ce567` | `name`, `symbol`, `decimals` | names are up to 31 bytes, given to `init` as words |
 | `0x16f0115b`, `0x6c1fc9c5` | `pool()`, `poolOpen()` | |
 
+A transfer or approval that `bep20` refuses reverts with `Error(string)` and its reason, such as "insufficient
+allowance". Malformed arguments revert with `BadInput()`, and an unknown selector with `UnknownSelector()`.
+
 `init(curve, factory, wbnb, pairCodeHash, name, symbol)` takes three addresses and three 32-byte words. The curve's
 address has to be known before the token is deployed, and the token's before the curve is: the kit predicts both.
 

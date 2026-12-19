@@ -7,42 +7,29 @@
 
 mod gate;
 
-use abi::{Reader, Writer};
+use abi::selectors::{
+    ALLOWANCE, APPROVE, BAD_INPUT, BALANCE_OF, DECIMALS, NAME, OPEN_POOL, SYMBOL, TOTAL_SUPPLY, TRANSFER,
+    TRANSFER_FROM, UNKNOWN_SELECTOR,
+};
+use abi::{DecodeError, Reader, Selector, WORD_BYTES, Writer, selector_of, word_of_bool};
+use alloc::vec::Vec;
+use bsc::bep20::{self, TokenError};
+use bsc::pancake::{self, Deployment};
 use bsc::storage::Slot;
-use bsc::{bep20, env, event, pancake};
-use bsc::{Address, U256, Word};
+use bsc::{Address, U256, Word, env, event};
 
 const SUPPLY: u128 = 1_000_000_000_000_000_000_000_000_000;
-const DECIMALS: u8 = 18;
+const DECIMAL_PLACES: u128 = 18;
 
-const NAME: u32 = 0x06fdde03;
-const SYMBOL: u32 = 0x95d89b41;
-const DECIMALS_OF: u32 = 0x313ce567;
-const TOTAL_SUPPLY: u32 = 0x18160ddd;
-const BALANCE_OF: u32 = 0x70a08231;
-const ALLOWANCE: u32 = 0xdd62ed3e;
-const TRANSFER: u32 = 0xa9059cbb;
-const TRANSFER_FROM: u32 = 0x23b872dd;
-const APPROVE: u32 = 0x095ea7b3;
-/// `openPool()`
-const OPEN_POOL: u32 = 0xeb5797a4;
 /// `pool()`
-const POOL: u32 = 0x16f0115b;
+const POOL: Selector = [0x16, 0xf0, 0x11, 0x5b];
 /// `poolOpen()`
-const POOL_OPEN: u32 = 0x6c1fc9c5;
+const POOL_OPEN: Selector = [0x6c, 0x1f, 0xc9, 0xc5];
 
-/// `BadInput()`
-const BAD_INPUT: [u8; 4] = [0x2b, 0xb9, 0xac, 0xf7];
-/// `UnknownSelector()`
-const UNKNOWN_SELECTOR: [u8; 4] = [0xdc, 0x66, 0xf6, 0x73];
 /// `PoolNotOpen()`
-const POOL_NOT_OPEN: [u8; 4] = [0x14, 0x35, 0x61, 0x34];
+const POOL_NOT_OPEN: Selector = [0x14, 0x35, 0x61, 0x34];
 /// `NotCurve()`
-const NOT_CURVE: [u8; 4] = [0x06, 0x1c, 0x2b, 0x25];
-/// `InsufficientBalance()`
-const INSUFFICIENT_BALANCE: [u8; 4] = [0xf4, 0xd6, 0x78, 0xb8];
-/// `InsufficientAllowance()`
-const INSUFFICIENT_ALLOWANCE: [u8; 4] = [0x13, 0xbe, 0x25, 0x2b];
+const NOT_CURVE: Selector = [0x06, 0x1c, 0x2b, 0x25];
 
 /// `PoolOpened(address)`
 const POOL_OPENED: Word = [
@@ -60,146 +47,151 @@ const SYMBOL_SLOT: u64 = 0x104;
 /// `init(curve, factory, wbnb, pairCodeHash, name, symbol)`: the last three are 32-byte words, the names
 /// left-aligned and padded with zeros. The pool's address follows from the factory by the `CREATE2` rule.
 pub fn init(input: &[u8]) -> Result<(), Vec<u8>> {
-    let mut reader = Reader::new(input);
-    let (curve, factory, wbnb, code_hash, name, symbol) = match read_init(&mut reader) {
-        Ok(fields) => fields,
+    let fields = Reader::of_data(input);
+    let curve = fields.address(0).map_err(bad_input)?;
+    let deployment = Deployment {
+        factory: fields.address(1).map_err(bad_input)?,
+        wbnb: fields.address(2).map_err(bad_input)?,
+        init_code_hash: fields.bytes32(3).map_err(bad_input)?,
+    };
+    let name = fields.bytes32(4).map_err(bad_input)?;
+    let symbol = fields.bytes32(5).map_err(bad_input)?;
+    let pool = match pancake::pair_address(&deployment, env::this(), deployment.wbnb) {
+        Ok(pool) => pool,
         Err(_) => return Err(BAD_INPUT.to_vec()),
     };
-    let pool = pancake::pair_address(&factory, &env::this(), &wbnb, &code_hash);
-    Slot::<Address>::at(CURVE_SLOT).set(curve);
-    Slot::<Address>::at(POOL_SLOT).set(pool);
-    Slot::<bool>::at(POOL_OPEN_SLOT).set(false);
+    curve_slot().set(curve);
+    pool_slot().set(pool);
+    pool_open_slot().set(false);
     Slot::<Word>::at(NAME_SLOT).set(name);
     Slot::<Word>::at(SYMBOL_SLOT).set(symbol);
-    bep20::init(&curve, U256::from_u128(SUPPLY));
-    Ok(())
-}
-
-fn read_init(reader: &mut Reader) -> Result<(Address, Address, Address, Word, Word, Word), abi::Error> {
-    let curve = reader.address()?;
-    let factory = reader.address()?;
-    let wbnb = reader.address()?;
-    let code_hash = reader.bytes32()?;
-    let name = reader.bytes32()?;
-    let symbol = reader.bytes32()?;
-    Ok((curve, factory, wbnb, code_hash, name, symbol))
+    bep20::init(curve, U256::from_u128(SUPPLY)).map_err(TokenError::revert_data)
 }
 
 pub fn main(input: &[u8]) -> Result<Vec<u8>, Vec<u8>> {
-    let mut reader = Reader::new(input);
-    let selector = match reader.selector() {
+    let selector = match selector_of(input) {
         Ok(selector) => selector,
         Err(_) => return Err(UNKNOWN_SELECTOR.to_vec()),
     };
+    let arguments = Reader::of_call(input).map_err(bad_input)?;
     if selector == TRANSFER {
-        transfer(&mut reader)
+        transfer(&arguments)
     } else if selector == TRANSFER_FROM {
-        transfer_from(&mut reader)
+        transfer_from(&arguments)
     } else if selector == APPROVE {
-        approve(&mut reader)
+        approve(&arguments)
     } else if selector == OPEN_POOL {
         open_pool()
     } else {
-        read_only(selector, &mut reader)
+        read_only(selector, &arguments)
     }
 }
 
-fn read_only(selector: u32, reader: &mut Reader) -> Result<Vec<u8>, Vec<u8>> {
-    let mut out = Writer::new();
+fn read_only(selector: Selector, arguments: &Reader) -> Result<Vec<u8>, Vec<u8>> {
     if selector == BALANCE_OF {
-        let who = reader.address().map_err(|_| BAD_INPUT.to_vec())?;
-        out.uint256(bep20::balance_of(&who));
+        let who = arguments.address(0).map_err(bad_input)?;
+        Ok(bep20::balance_of(who).to_word().to_vec())
     } else if selector == ALLOWANCE {
-        let owner = reader.address().map_err(|_| BAD_INPUT.to_vec())?;
-        let spender = reader.address().map_err(|_| BAD_INPUT.to_vec())?;
-        out.uint256(bep20::allowance(&owner, &spender));
+        let owner = arguments.address(0).map_err(bad_input)?;
+        let spender = arguments.address(1).map_err(bad_input)?;
+        Ok(bep20::allowance(owner, spender).to_word().to_vec())
     } else if selector == TOTAL_SUPPLY {
-        out.uint256(U256::from_u128(SUPPLY));
-    } else if selector == DECIMALS_OF {
-        out.uint256(U256::from_u128(DECIMALS as u128));
+        Ok(bep20::total_supply().to_word().to_vec())
+    } else if selector == DECIMALS {
+        Ok(U256::from_u128(DECIMAL_PLACES).to_word().to_vec())
     } else if selector == NAME {
-        out.bytes(short_string(&Slot::<Word>::at(NAME_SLOT).get()));
+        Ok(text(&Slot::<Word>::at(NAME_SLOT).get()))
     } else if selector == SYMBOL {
-        out.bytes(short_string(&Slot::<Word>::at(SYMBOL_SLOT).get()));
+        Ok(text(&Slot::<Word>::at(SYMBOL_SLOT).get()))
     } else if selector == POOL {
-        out.address(&Slot::<Address>::at(POOL_SLOT).get());
+        Ok(pool_slot().get().to_word().to_vec())
     } else if selector == POOL_OPEN {
-        out.bool(Slot::<bool>::at(POOL_OPEN_SLOT).get());
+        Ok(word_of_bool(pool_open_slot().get()).to_vec())
     } else {
-        return Err(UNKNOWN_SELECTOR.to_vec());
+        Err(UNKNOWN_SELECTOR.to_vec())
     }
-    Ok(out.finish())
 }
 
-/// The bytes of a left-aligned word up to its first zero.
+/// A name as ABI `string` return data: the word's bytes up to its first zero.
+fn text(word: &Word) -> Vec<u8> {
+    let mut out = Writer::new(1);
+    out.bytes(short_string(word));
+    out.finish()
+}
+
 #[total]
 fn short_string(word: &Word) -> &[u8] {
     let mut length = 0;
-    while length < 32 && word[length] != 0 {
+    while length < WORD_BYTES && word[length] != 0 {
         length += 1;
     }
     word.split_at(length).0
 }
 
-fn transfer(reader: &mut Reader) -> Result<Vec<u8>, Vec<u8>> {
-    let to = reader.address().map_err(|_| BAD_INPUT.to_vec())?;
-    let amount = reader.uint256().map_err(|_| BAD_INPUT.to_vec())?;
-    check_receiver(&to)?;
-    bep20::transfer(&env::caller(), &to, amount).map_err(refusal)?;
+fn transfer(arguments: &Reader) -> Result<Vec<u8>, Vec<u8>> {
+    let to = arguments.address(0).map_err(bad_input)?;
+    let amount = arguments.uint256(1).map_err(bad_input)?;
+    check_receiver(to)?;
+    bep20::transfer(env::caller(), to, amount).map_err(TokenError::revert_data)?;
     Ok(accepted())
 }
 
-fn transfer_from(reader: &mut Reader) -> Result<Vec<u8>, Vec<u8>> {
-    let from = reader.address().map_err(|_| BAD_INPUT.to_vec())?;
-    let to = reader.address().map_err(|_| BAD_INPUT.to_vec())?;
-    let amount = reader.uint256().map_err(|_| BAD_INPUT.to_vec())?;
-    check_receiver(&to)?;
-    bep20::transfer_from(&env::caller(), &from, &to, amount).map_err(refusal)?;
+fn transfer_from(arguments: &Reader) -> Result<Vec<u8>, Vec<u8>> {
+    let from = arguments.address(0).map_err(bad_input)?;
+    let to = arguments.address(1).map_err(bad_input)?;
+    let amount = arguments.uint256(2).map_err(bad_input)?;
+    check_receiver(to)?;
+    bep20::transfer_from(env::caller(), from, to, amount).map_err(TokenError::revert_data)?;
     Ok(accepted())
 }
 
-fn approve(reader: &mut Reader) -> Result<Vec<u8>, Vec<u8>> {
-    let spender = reader.address().map_err(|_| BAD_INPUT.to_vec())?;
-    let amount = reader.uint256().map_err(|_| BAD_INPUT.to_vec())?;
-    bep20::approve(&env::caller(), &spender, amount);
+fn approve(arguments: &Reader) -> Result<Vec<u8>, Vec<u8>> {
+    let spender = arguments.address(0).map_err(bad_input)?;
+    let amount = arguments.uint256(1).map_err(bad_input)?;
+    bep20::approve(env::caller(), spender, amount).map_err(TokenError::revert_data)?;
     Ok(accepted())
 }
 
 /// Opening the pool again changes nothing.
 fn open_pool() -> Result<Vec<u8>, Vec<u8>> {
-    let curve = Slot::<Address>::at(CURVE_SLOT).get();
-    if !gate::may_open(&curve, &env::caller()) {
+    if !gate::may_open(&curve_slot().get(), &env::caller()) {
         return Err(NOT_CURVE.to_vec());
     }
-    let open = Slot::<bool>::at(POOL_OPEN_SLOT);
-    if !open.get() {
-        open.set(true);
-        let mut data = Writer::new();
-        data.address(&Slot::<Address>::at(POOL_SLOT).get());
-        event::emit(&[POOL_OPENED], &data.finish());
+    if !pool_open_slot().get() {
+        pool_open_slot().set(true);
+        event::emit(&[POOL_OPENED], &pool_slot().get().to_word());
     }
     Ok(Vec::new())
 }
 
-fn check_receiver(to: &Address) -> Result<(), Vec<u8>> {
-    let pool = Slot::<Address>::at(POOL_SLOT).get();
-    let pool_is_open = Slot::<bool>::at(POOL_OPEN_SLOT).get();
-    if gate::may_receive(pool_is_open, &pool, to) {
+fn check_receiver(to: Address) -> Result<(), Vec<u8>> {
+    if gate::may_receive(pool_open_slot().get(), &pool_slot().get(), &to) {
         Ok(())
     } else {
         Err(POOL_NOT_OPEN.to_vec())
     }
 }
 
+/// BEP-20's `true`, which a change that succeeded returns.
 fn accepted() -> Vec<u8> {
-    let mut out = Writer::new();
-    out.bool(true);
-    out.finish()
+    word_of_bool(true).to_vec()
 }
 
-fn refusal(error: bep20::Error) -> Vec<u8> {
-    match error {
-        bep20::Error::InsufficientBalance => INSUFFICIENT_BALANCE.to_vec(),
-        bep20::Error::InsufficientAllowance => INSUFFICIENT_ALLOWANCE.to_vec(),
-    }
+fn bad_input(_problem: DecodeError) -> Vec<u8> {
+    BAD_INPUT.to_vec()
+}
+
+#[total]
+fn curve_slot() -> Slot<Address> {
+    Slot::at(CURVE_SLOT)
+}
+
+#[total]
+fn pool_slot() -> Slot<Address> {
+    Slot::at(POOL_SLOT)
+}
+
+#[total]
+fn pool_open_slot() -> Slot<bool> {
+    Slot::at(POOL_OPEN_SLOT)
 }
