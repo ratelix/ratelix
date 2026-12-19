@@ -42,6 +42,9 @@ pub fn route(method: &str, target: &str) -> Result<Route, RouteError> {
         return Err(RouteError::MethodNotAllowed);
     }
     let (path, query) = target.split_once('?').unwrap_or((target, ""));
+    if !path.starts_with(API_PREFIX) {
+        return files::path_of(path).map(Route::File).ok_or(RouteError::NotFound);
+    }
     let query = Query::parse(query)?;
     if path == "/api/config" {
         return Ok(Route::Config);
@@ -56,10 +59,7 @@ pub fn route(method: &str, target: &str) -> Result<Route, RouteError> {
         let curve = address::parse(curve).ok_or(RouteError::NotFound)?;
         return Ok(Route::Quote { curve, quote: quote(&query)? });
     }
-    if path.starts_with(API_PREFIX) {
-        return Err(RouteError::NotFound);
-    }
-    files::path_of(path).map(Route::File).ok_or(RouteError::NotFound)
+    Err(RouteError::NotFound)
 }
 
 fn launches(query: &Query) -> Result<Route, RouteError> {
@@ -81,7 +81,8 @@ fn quote(query: &Query) -> Result<Quote, RouteError> {
     }
 }
 
-/// A query string's pairs. Values are plain numbers here, so nothing is percent-decoded.
+/// An API query string's pairs. Values are plain numbers there, so nothing is percent-decoded; a static file's
+/// query is never read.
 struct Query<'a> {
     pairs: Vec<(&'a str, &'a str)>,
 }
@@ -113,5 +114,58 @@ impl<'a> Query<'a> {
     fn count(&self, name: &str, why: &'static str) -> Result<Option<usize>, RouteError> {
         let number = self.amount(name, why)?;
         number.map(|number| usize::try_from(number).map_err(|_| RouteError::BadQuery(why))).transpose()
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    const TOKEN: &str = "0x00000000000000000000000000000000000000aB";
+
+    fn refusal(target: &str) -> Option<&'static str> {
+        match route("GET", target) {
+            Err(RouteError::BadQuery(why)) => Some(why),
+            _ => None,
+        }
+    }
+
+    #[test]
+    fn reads_the_api_with_its_arguments() {
+        assert!(matches!(route("GET", "/api/config"), Ok(Route::Config)));
+        assert!(matches!(route("GET", "/api/launches"), Ok(Route::Launches { offset: 0, limit: 50 })));
+        let page = route("GET", "/api/launches?offset=7&limit=100");
+        assert!(matches!(page, Ok(Route::Launches { offset: 7, limit: 100 })));
+        let token = route("GET", &format!("/api/token/{}", TOKEN));
+        assert!(matches!(token, Ok(Route::Token(found)) if address::show(found) == TOKEN.to_lowercase()));
+        let buy = route("GET", &format!("/api/quote/{}?buyWei=1000", TOKEN));
+        assert!(matches!(buy, Ok(Route::Quote { quote: Quote::BuyWei(1000), .. })));
+        let sell = route("GET", &format!("/api/quote/{}?sellTokens=5", TOKEN));
+        assert!(matches!(sell, Ok(Route::Quote { quote: Quote::SellTokens(5), .. })));
+    }
+
+    #[test]
+    fn refuses_bad_arguments() {
+        assert_eq!(refusal("/api/launches?limit=101"), Some("limit is at most 100"));
+        assert_eq!(refusal("/api/launches?offset=-1"), Some("offset must be a whole number"));
+        assert_eq!(refusal("/api/launches?limit=1&limit=2"), Some("a query parameter is repeated"));
+        let both = format!("/api/quote/{}?buyWei=1&sellTokens=1", TOKEN);
+        assert_eq!(refusal(&both), Some("give exactly one of buyWei and sellTokens"));
+        let neither = format!("/api/quote/{}", TOKEN);
+        assert_eq!(refusal(&neither), Some("give exactly one of buyWei and sellTokens"));
+    }
+
+    #[test]
+    fn finds_nothing_at_unknown_or_malformed_paths() {
+        for target in ["/api/token/0x12", "/api/quote/nope?buyWei=1", "/api/other", "/api/", "/../x"] {
+            assert!(matches!(route("GET", target), Err(RouteError::NotFound)));
+        }
+        assert!(matches!(route("POST", "/api/config"), Err(RouteError::MethodNotAllowed)));
+    }
+
+    #[test]
+    fn serves_other_paths_as_files_and_never_reads_their_query() {
+        let target = format!("/token.html?address={}&address=1", TOKEN);
+        assert!(matches!(route("GET", &target), Ok(Route::File(path)) if path == "web/token.html"));
     }
 }
