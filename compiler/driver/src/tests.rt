@@ -1,0 +1,65 @@
+// SPDX-License-Identifier: Apache-2.0
+
+use crate::{build, encode, Built, DriverError};
+
+/// `run(input: &[u8])`, key 7, whose frame holds only the slice, followed by its body.
+const ONE_FUNCTION: &str = "ratelix-words 1\n0 7 80 1 80 16 0";
+
+const BOTH_ENTRIES_ARE_IT: &str = "2 7 7";
+
+const ABORTS: &str = "10 0";
+
+/// Calls key 7, itself, with the slice's address.
+const CALLS_ITSELF: &str = "6 3 0 7 1 1 80 0 0 1 0";
+
+fn check(condition: bool) {
+    if !condition {
+        std::process::abort();
+    }
+}
+
+fn with_body(body: &str) -> Result<Built, DriverError> {
+    build(&format!("{ONE_FUNCTION} {body}\n{BOTH_ENTRIES_ARE_IT}\n"))
+}
+
+#[test]
+fn links_the_smallest_contract() {
+    match with_body(ABORTS) {
+        Ok(built) => {
+            check(!built.contract.runtime.is_empty());
+            check(built.contract.init.len() > built.contract.runtime.len());
+            check(built.runtime.functions == 1);
+        }
+        Err(_) => std::process::abort(),
+    }
+}
+
+#[test]
+fn refuses_recursion() {
+    check(matches!(with_body(CALLS_ITSELF), Err(DriverError::Recursion(0))));
+}
+
+#[test]
+fn refuses_a_file_of_another_format() {
+    check(matches!(build("ratelix-words 2\n"), Err(DriverError::Header)));
+}
+
+#[test]
+fn refuses_an_entry_the_file_lacks() {
+    check(matches!(build("ratelix-words 1\n2 9 9\n"), Err(DriverError::UnknownFunction(9))));
+}
+
+#[test]
+fn refuses_an_entry_without_its_input() {
+    check(matches!(build("ratelix-words 1\n0 7 0 0 10 0\n2 7 7\n"), Err(DriverError::EntryShape(0))));
+}
+
+#[test]
+fn refuses_numbers_left_over() {
+    check(matches!(with_body("10 0 4"), Err(DriverError::Format(2, _))));
+}
+
+#[test]
+fn writes_lowercase_hex() {
+    check(encode(&[0x00, 0xab, 0x7f]) == "00ab7f\n");
+}

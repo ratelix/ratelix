@@ -17,6 +17,9 @@ mod report;
 mod uses;
 mod words;
 
+#[cfg(test)]
+mod tests;
+
 pub use build::{build, Built, Shape};
 pub use error::{DriverError, Malformed};
 pub use hex::encode;
