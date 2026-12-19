@@ -7,8 +7,8 @@ from native.Bool use eqb, eqb-eq-false_iff, leb, leb-eq-true_iff
 from std.Bool use Bool, and-eq-true_iff, cond, false, not, true, ◌&&◌, ◌||◌
 from std.Logic use inl, inr, ◌≢◌, ◌⊎◌
 from std.Path use ap, ◌≡◌
-from Rattle.token.specs.Model use Book, Terms, may_receive, moved
-from Rattle.token.crate.proofs.Goals use no-honeypot
+from Rattle.token.specs.Model use Book, Terms, may_receive, moved, spent, with_allowance
+from Rattle.token.crate.proofs.Goals use no-honeypot, no-honeypot-from
 from Rattle.token.crate.proofs.Supply use or_of_right
 
 -- The pool may receive once open, and any other address always may.
@@ -29,4 +29,20 @@ no_honeypot terms book _ sender receiver amount enough allowed =
         may_receive_when_allowed terms book receiver allowed,
         (leb-eq-true_iff amount (book.balance sender)).1 enough) in
     let later : Book = record book { balance = moved book.balance sender receiver amount } in
+    (later, ap (λ (test : Bool). cond test (Some later) None) accepted)
+
+-- The same through an allowance: a spender can always move what both the balance and the allowance cover.
+pub no_honeypot_from : no-honeypot-from
+no_honeypot_from terms book _ spender owner receiver amount within_balance within_allowance allowed =
+    let accepted : (may_receive terms book receiver && leb amount (book.balance owner)
+        && leb amount (book.allowance owner spender)) ≡ true =
+      (and-eq-true_iff _ _).1 (
+        (and-eq-true_iff _ _).1 (
+          may_receive_when_allowed terms book receiver allowed,
+          (leb-eq-true_iff amount (book.balance owner)).1 within_balance),
+        (leb-eq-true_iff amount (book.allowance owner spender)).1 within_allowance) in
+    let later : Book = record book {
+      balance = moved book.balance owner receiver amount;
+      allowance = with_allowance book.allowance owner spender (spent (book.allowance owner spender) amount);
+    } in
     (later, ap (λ (test : Bool). cond test (Some later) None) accepted)
