@@ -1,10 +1,8 @@
 // SPDX-License-Identifier: Apache-2.0
 
-//! Rattle's language of 64-bit words, as `RattleMini.Words` defines it in Rattle's
-//! `rattle/bootstrap/backend/src/Words.antt`, and the items that have an address.
-//!
-//! Every value is below 2^64. Adding, subtracting, multiplying and shifting left wrap modulo 2^64;
-//! a shift takes its amount modulo 64; a test gives 0 or 1. Memory is little-endian.
+//! Rattle's 64-bit words and the items that have an address, as Rattle's `RattleMini.Words` defines
+//! them in `rattle/bootstrap/backend/src/Words.antt`. Values stay below 2^64: add, subtract, multiply
+//! and shift left wrap, a shift takes its amount modulo 64, a test gives 0 or 1; memory is little-endian.
 
 #[derive(Clone, Copy)]
 pub enum Width {

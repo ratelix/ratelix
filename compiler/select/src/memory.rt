@@ -1,9 +1,7 @@
 // SPDX-License-Identifier: Apache-2.0
 
-//! Where things are in EVM memory and in a frame.
-//!
-//! Memory is mirrored: the words address `a` is the EVM offset `B - a`, so a little-endian value
-//! reads as one big-endian EVM word.
+//! Where things are in EVM memory and in a frame. Memory is mirrored: the words address `a` is the
+//! EVM offset `B - a`, so a little-endian value reads as one big-endian EVM word.
 
 /// The mirror's base, 2^24 - 1, far from 0 and from every address the program can pay for.
 pub const B: u64 = 0xff_ffff;
