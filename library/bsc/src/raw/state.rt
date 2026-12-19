@@ -10,11 +10,12 @@ use abi::Word;
 pub fn sload(key: &Word) -> Word
     ensures { specs.Answered (specs.request "sload" [] [ key.now ]) [ result ] }
     panics_only_if { ⊥ }
-    spec { λ run. limited_to (λ _ _. call_named "sload") this-clauses run }
+    spec { λ run. limited_to (λ _ _. call_named "sload" ∪ call_named "exit") this-clauses run }
 {
     let mut out = [0u8; 32];
     // Safety: both pointers are to 32-byte arrays that live across the call, and the call writes only `out`.
-    unsafe { super::table::sload(key as *const Word, &raw mut out) };
+    let status = unsafe { super::table::sload(key as *const Word, &raw mut out) };
+    super::stop::unless_zero(status);
     out
 }
 
@@ -24,10 +25,11 @@ pub fn sload(key: &Word) -> Word
 pub fn sstore(key: &Word, value: &Word)
     ensures { specs.Answered (specs.request "sstore" [] [ key.now, value.now ]) [] }
     panics_only_if { ⊥ }
-    spec { λ run. limited_to (λ _ _ _. call_named "sstore") this-clauses run }
+    spec { λ run. limited_to (λ _ _ _. call_named "sstore" ∪ call_named "exit") this-clauses run }
 {
     // Safety: both pointers are to 32-byte arrays that live across the call, and the call only reads them.
-    unsafe { super::table::sstore(key as *const Word, value as *const Word) };
+    let status = unsafe { super::table::sstore(key as *const Word, value as *const Word) };
+    super::stop::unless_zero(status);
 }
 
 /// The word in transient storage under `key`; 0 if nothing was stored in this transaction.
@@ -36,11 +38,12 @@ pub fn sstore(key: &Word, value: &Word)
 pub fn tload(key: &Word) -> Word
     ensures { specs.Answered (specs.request "tload" [] [ key.now ]) [ result ] }
     panics_only_if { ⊥ }
-    spec { λ run. limited_to (λ _ _. call_named "tload") this-clauses run }
+    spec { λ run. limited_to (λ _ _. call_named "tload" ∪ call_named "exit") this-clauses run }
 {
     let mut out = [0u8; 32];
     // Safety: both pointers are to 32-byte arrays that live across the call, and the call writes only `out`.
-    unsafe { super::table::tload(key as *const Word, &raw mut out) };
+    let status = unsafe { super::table::tload(key as *const Word, &raw mut out) };
+    super::stop::unless_zero(status);
     out
 }
 
@@ -50,8 +53,9 @@ pub fn tload(key: &Word) -> Word
 pub fn tstore(key: &Word, value: &Word)
     ensures { specs.Answered (specs.request "tstore" [] [ key.now, value.now ]) [] }
     panics_only_if { ⊥ }
-    spec { λ run. limited_to (λ _ _ _. call_named "tstore") this-clauses run }
+    spec { λ run. limited_to (λ _ _ _. call_named "tstore" ∪ call_named "exit") this-clauses run }
 {
     // Safety: both pointers are to 32-byte arrays that live across the call, and the call only reads them.
-    unsafe { super::table::tstore(key as *const Word, value as *const Word) };
+    let status = unsafe { super::table::tstore(key as *const Word, value as *const Word) };
+    super::stop::unless_zero(status);
 }

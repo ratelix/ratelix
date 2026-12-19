@@ -5,7 +5,7 @@
 use abi::{Address, Word};
 use alloc::vec::Vec;
 
-/// Calls `to` with `value` wei and `input`, and says whether it succeeded. What it returned is left for `return_data`.
+/// Calls `to` with `value` wei and `input`, and says whether it succeeded; an answer of -1 counts as failure.
 #[partial]
 #[unconfined]
 pub fn call(to: Address, value: &Word, input: &[u8]) -> bool
@@ -23,7 +23,7 @@ pub fn call(to: Address, value: &Word, input: &[u8]) -> bool
     status == 1
 }
 
-/// Calls `to` with `input` in a context where nothing may change state, and says whether it succeeded.
+/// Calls `to` with `input` where nothing may change state, and says whether it succeeded; -1 counts as failure.
 #[partial]
 #[unconfined]
 pub fn static_call(to: Address, input: &[u8]) -> bool
@@ -45,13 +45,16 @@ pub fn static_call(to: Address, input: &[u8]) -> bool
 pub fn return_data() -> Vec<u8>
     ensures { specs.ReadBack result }
     panics_only_if { ⊥ }
-    spec { λ run. limited_to (λ _. call_named "returndatasize" ∪ call_named "returndatacopy") this-clauses run }
+    spec { λ run. limited_to (λ _. call_named "returndatasize" ∪ call_named "returndatacopy" ∪ call_named "exit") this-clauses run }
 {
     // Safety: the call takes no pointer.
-    let size = unsafe { super::table::returndatasize() } as usize;
+    let answer = unsafe { super::table::returndatasize() };
+    super::stop::if_negative(answer);
+    let size = answer as usize;
     let mut data = alloc::vec![0u8; size];
     // Safety: `data` holds exactly `size` bytes, and the call writes no more than that.
-    unsafe { super::table::returndatacopy(data.as_mut_ptr(), 0, size) };
+    let status = unsafe { super::table::returndatacopy(data.as_mut_ptr(), 0, size) };
+    super::stop::unless_zero(status);
     data
 }
 
@@ -64,8 +67,9 @@ pub fn log(topics: &[Word], data: &[u8])
         specs.Answered (specs.request "log" [ length topics.now, length data.now ] [ specs.joined topics.now, data.now ]) []
     }
     panics_only_if { ⊥ }
-    spec { λ run. limited_to (λ _ _ _. call_named "log") this-clauses run }
+    spec { λ run. limited_to (λ _ _ _. call_named "log" ∪ call_named "exit") this-clauses run }
 {
     // Safety: `topics` holds its length of 32-byte words and `data` its length of bytes; the call only reads them.
-    unsafe { super::table::log(topics.as_ptr(), topics.len(), data.as_ptr(), data.len()) };
+    let status = unsafe { super::table::log(topics.as_ptr(), topics.len(), data.as_ptr(), data.len()) };
+    super::stop::unless_zero(status);
 }

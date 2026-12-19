@@ -126,7 +126,7 @@ impl<T: StorageValue> Slot<T> {
     pub fn get(&self) -> T
         ensures { specs.Loaded self.now T-StorageValue.decode result }
         panics_only_if { ⊥ }
-        spec { λ run. limited_to (λ _ _. call_named "sload") this-clauses run }
+        spec { λ run. limited_to (λ _ _. call_named "sload" ∪ call_named "exit") this-clauses run }
     {
         T::from_word(raw::sload(&self.key))
     }
@@ -137,7 +137,7 @@ impl<T: StorageValue> Slot<T> {
     pub fn set(&self, value: T)
         ensures { specs.Stored self.now (T-StorageValue.encode value) }
         panics_only_if { ⊥ }
-        spec { λ run. limited_to (λ _ _ _. call_named "sstore") this-clauses run }
+        spec { λ run. limited_to (λ _ _ _. call_named "sstore" ∪ call_named "exit") this-clauses run }
     {
         raw::sstore(&self.key, &value.to_word());
     }
@@ -170,7 +170,7 @@ impl<K: StorageValue, V: StorageValue> Map<K, V> {
     pub fn key_of(&self, key: K) -> Word
         ensures { specs.Hashed (K-StorageValue.encode key ++ self.now) result }
         panics_only_if { ⊥ }
-        spec { λ run. limited_to (λ _ _ _. call_named "keccak") this-clauses run }
+        spec { λ run. limited_to (λ _ _ _. call_named "keccak" ∪ call_named "exit") this-clauses run }
     {
         raw::keccak(&joined(&key.to_word(), &self.slot))
     }
@@ -184,7 +184,7 @@ impl<K: StorageValue, V: StorageValue> Map<K, V> {
             × specs.Loaded place V-StorageValue.decode result
         }
         panics_only_if { ⊥ }
-        spec { λ run. limited_to (λ _ _ _. call_named "keccak" ∪ call_named "sload") this-clauses run }
+        spec { λ run. limited_to (λ _ _ _. call_named "keccak" ∪ call_named "sload" ∪ call_named "exit") this-clauses run }
     {
         V::from_word(raw::sload(&self.key_of(key)))
     }
@@ -198,7 +198,7 @@ impl<K: StorageValue, V: StorageValue> Map<K, V> {
             × specs.Stored place (V-StorageValue.encode value)
         }
         panics_only_if { ⊥ }
-        spec { λ run. limited_to (λ _ _ _ _. call_named "keccak" ∪ call_named "sstore") this-clauses run }
+        spec { λ run. limited_to (λ _ _ _ _. call_named "keccak" ∪ call_named "sstore" ∪ call_named "exit") this-clauses run }
     {
         raw::sstore(&self.key_of(key), &value.to_word());
     }
@@ -231,7 +231,7 @@ impl<K1: StorageValue, K2: StorageValue, V: StorageValue> PairMap<K1, K2, V> {
     pub fn key_of(&self, first: K1, second: K2) -> Word
         ensures { specs.PairPlace self.now (K1-StorageValue.encode first) (K2-StorageValue.encode second) result }
         panics_only_if { ⊥ }
-        spec { λ run. limited_to (λ _ _ _ _. call_named "keccak") this-clauses run }
+        spec { λ run. limited_to (λ _ _ _ _. call_named "keccak" ∪ call_named "exit") this-clauses run }
     {
         let inner = raw::keccak(&joined(&first.to_word(), &self.slot));
         raw::keccak(&joined(&second.to_word(), &inner))
@@ -246,7 +246,7 @@ impl<K1: StorageValue, K2: StorageValue, V: StorageValue> PairMap<K1, K2, V> {
             × specs.Loaded place V-StorageValue.decode result
         }
         panics_only_if { ⊥ }
-        spec { λ run. limited_to (λ _ _ _ _. call_named "keccak" ∪ call_named "sload") this-clauses run }
+        spec { λ run. limited_to (λ _ _ _ _. call_named "keccak" ∪ call_named "sload" ∪ call_named "exit") this-clauses run }
     {
         V::from_word(raw::sload(&self.key_of(first, second)))
     }
@@ -260,7 +260,7 @@ impl<K1: StorageValue, K2: StorageValue, V: StorageValue> PairMap<K1, K2, V> {
             × specs.Stored place (V-StorageValue.encode value)
         }
         panics_only_if { ⊥ }
-        spec { λ run. limited_to (λ _ _ _ _ _. call_named "keccak" ∪ call_named "sstore") this-clauses run }
+        spec { λ run. limited_to (λ _ _ _ _ _. call_named "keccak" ∪ call_named "sstore" ∪ call_named "exit") this-clauses run }
     {
         raw::sstore(&self.key_of(first, second), &value.to_word());
     }

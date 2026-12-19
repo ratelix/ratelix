@@ -1,0 +1,42 @@
+// SPDX-License-Identifier: Apache-2.0
+
+//! Reverting when a call answers -1 and fills nothing. BSC never does, but the model allows it from every call.
+
+/// Reverts with no data unless `status` is 0.
+#[partial]
+#[unconfined]
+pub fn unless_zero(status: isize)
+    ensures { status ≡ pos 0 }
+    panics_only_if { ⊥ }
+    spec { λ run. limited_to (λ _ _. call_named "exit") this-clauses run }
+{
+    if status != 0 {
+        refuse();
+    }
+}
+
+/// Reverts with no data if `answer` is below 0.
+#[partial]
+#[unconfined]
+pub fn if_negative(answer: isize)
+    ensures { pos 0 ≤ℤ answer }
+    panics_only_if { ⊥ }
+    spec { λ run. limited_to (λ _ _. call_named "exit") this-clauses run }
+{
+    if answer < 0 {
+        refuse();
+    }
+}
+
+const FAILURE: usize = 1;
+
+#[partial]
+#[unconfined]
+fn refuse() -> !
+    panics_only_if { ⊥ }
+    spec { λ run. limited_to (λ _. call_named "exit") this-clauses run }
+{
+    // Safety: the call takes no pointer. Nothing was given to `output`, so the revert carries no data.
+    unsafe { super::table::exit(FAILURE) };
+    core::process::abort()
+}

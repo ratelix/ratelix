@@ -20,7 +20,7 @@ const MUL_DIV: usize = 7;
 pub fn checked_add(a: U256, b: U256) -> Option<U256>
     ensures { specs.int.SomeIf result (a + b < 2 ^ 256) (a + b) }
     panics_only_if { ⊥ }
-    spec { λ run. limited_to (λ _ _ _. call_named "u256") this-clauses run }
+    spec { λ run. limited_to (λ _ _ _. call_named "u256" ∪ call_named "exit") this-clauses run }
 {
     some_if(raw::u256(ADD, &a.to_word(), &b.to_word(), &U256::zero().to_word()))
 }
@@ -31,7 +31,7 @@ pub fn checked_add(a: U256, b: U256) -> Option<U256>
 pub fn checked_sub(a: U256, b: U256) -> Option<U256>
     ensures { specs.int.SomeIf result (b ≤ a) (a - b) }
     panics_only_if { ⊥ }
-    spec { λ run. limited_to (λ _ _ _. call_named "u256") this-clauses run }
+    spec { λ run. limited_to (λ _ _ _. call_named "u256" ∪ call_named "exit") this-clauses run }
 {
     some_if(raw::u256(SUB, &a.to_word(), &b.to_word(), &U256::zero().to_word()))
 }
@@ -42,7 +42,7 @@ pub fn checked_sub(a: U256, b: U256) -> Option<U256>
 pub fn checked_mul(a: U256, b: U256) -> Option<U256>
     ensures { specs.int.SomeIf result (a * b < 2 ^ 256) (a * b) }
     panics_only_if { ⊥ }
-    spec { λ run. limited_to (λ _ _ _. call_named "u256") this-clauses run }
+    spec { λ run. limited_to (λ _ _ _. call_named "u256" ∪ call_named "exit") this-clauses run }
 {
     some_if(raw::u256(MUL, &a.to_word(), &b.to_word(), &U256::zero().to_word()))
 }
@@ -53,7 +53,7 @@ pub fn checked_mul(a: U256, b: U256) -> Option<U256>
 pub fn checked_div_floor(a: U256, b: U256) -> Option<U256>
     ensures { specs.int.SomeIf result (0 < b) (a / b) }
     panics_only_if { ⊥ }
-    spec { λ run. limited_to (λ _ _ _. call_named "u256") this-clauses run }
+    spec { λ run. limited_to (λ _ _ _. call_named "u256" ∪ call_named "exit") this-clauses run }
 {
     some_if(raw::u256(DIV, &a.to_word(), &b.to_word(), &U256::zero().to_word()))
 }
@@ -64,7 +64,7 @@ pub fn checked_div_floor(a: U256, b: U256) -> Option<U256>
 pub fn checked_rem(a: U256, b: U256) -> Option<U256>
     ensures { specs.int.SomeIf result (0 < b) (a % b) }
     panics_only_if { ⊥ }
-    spec { λ run. limited_to (λ _ _ _. call_named "u256") this-clauses run }
+    spec { λ run. limited_to (λ _ _ _. call_named "u256" ∪ call_named "exit") this-clauses run }
 {
     some_if(raw::u256(REM, &a.to_word(), &b.to_word(), &U256::zero().to_word()))
 }
@@ -75,7 +75,7 @@ pub fn checked_rem(a: U256, b: U256) -> Option<U256>
 pub fn mul_div_floor(a: U256, b: U256, c: U256) -> Option<U256>
     ensures { specs.int.SomeIf result ((0 < c) × (a * b / c < 2 ^ 256)) (a * b / c) }
     panics_only_if { ⊥ }
-    spec { λ run. limited_to (λ _ _ _ _. call_named "u256") this-clauses run }
+    spec { λ run. limited_to (λ _ _ _ _. call_named "u256" ∪ call_named "exit") this-clauses run }
 {
     some_if(raw::u256(MUL_DIV, &a.to_word(), &b.to_word(), &c.to_word()))
 }
@@ -86,7 +86,7 @@ pub fn mul_div_floor(a: U256, b: U256, c: U256) -> Option<U256>
 pub fn is_below(a: U256, b: U256) -> bool
     ensures { result ≡ ltb a b }
     panics_only_if { ⊥ }
-    spec { λ run. limited_to (λ _ _ _. call_named "u256") this-clauses run }
+    spec { λ run. limited_to (λ _ _ _. call_named "u256" ∪ call_named "exit") this-clauses run }
 {
     raw::u256(LESS, &a.to_word(), &b.to_word(), &U256::zero().to_word()).1
 }

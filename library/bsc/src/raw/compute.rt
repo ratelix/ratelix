@@ -10,25 +10,28 @@ use abi::Word;
 pub fn keccak(data: &[u8]) -> Word
     ensures { specs.Answered (specs.request "keccak" [ length data.now ] [ data.now ]) [ result ] }
     panics_only_if { ⊥ }
-    spec { λ run. limited_to (λ _ _. call_named "keccak") this-clauses run }
+    spec { λ run. limited_to (λ _ _. call_named "keccak" ∪ call_named "exit") this-clauses run }
 {
     let mut out = [0u8; 32];
     // Safety: `data` is valid for its length, `out` for 32 bytes, and the call writes only `out`.
-    unsafe { super::table::keccak(data.as_ptr(), data.len(), &raw mut out) };
+    let status = unsafe { super::table::keccak(data.as_ptr(), data.len(), &raw mut out) };
+    super::stop::unless_zero(status);
     out
 }
 
-/// Operation `op` of the `u256` call on `a`, `b` and `c`: its result's word, and its flag.
+/// Operation `op` of the `u256` call on `a`, `b` and `c`: the result's word, and whether the exact result was kept,
+/// or for a comparison, whether it holds.
 #[partial]
 #[unconfined]
 pub fn u256(op: usize, a: &Word, b: &Word, c: &Word) -> (Word, bool)
     requires { op < 8 }
     ensures { specs.Made (specs.request "u256" [ op ] [ a.now, b.now, c.now ]) [ result.0 ] (specs.flag result.1) }
     panics_only_if { ⊥ }
-    spec { λ run. limited_to (λ _ _ _ _ _. call_named "u256") this-clauses run }
+    spec { λ run. limited_to (λ _ _ _ _ _. call_named "u256" ∪ call_named "exit") this-clauses run }
 {
     let mut out = [0u8; 32];
     // Safety: every pointer is to a 32-byte array that lives across the call, and the call writes only `out`.
     let flag = unsafe { super::table::u256(op, a as *const Word, b as *const Word, c as *const Word, &raw mut out) };
+    super::stop::if_negative(flag);
     (out, flag == 1)
 }

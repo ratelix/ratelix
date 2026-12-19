@@ -1,7 +1,8 @@
 // SPDX-License-Identifier: Apache-2.0
 
 //! The call table: one declaration for each system call a contract may make, with its arguments in the table's order.
-//! Words are 32 bytes, most significant first; addresses are 20 bytes. Every call returns an `isize`.
+//! Words are 32 bytes, most significant first; addresses are 20 bytes. Every call returns an `isize`,
+//! and any of them may answer -1 and fill nothing.
 
 #[system_call = "sload"]
 pub unsafe fn sload(key: *const [u8; 32], out: *mut [u8; 32]) -> isize;
@@ -85,8 +86,8 @@ pub unsafe fn u256(
     out: *mut [u8; 32],
 ) -> isize;
 
-#[system_call = "return"]
-pub unsafe fn finish(data: *const u8, data_size: usize) -> isize;
+#[system_call = "output"]
+pub unsafe fn output(data: *const u8, data_size: usize) -> isize;
 
-#[system_call = "revert"]
-pub unsafe fn revert(data: *const u8, data_size: usize) -> isize;
+#[system_call = "exit"]
+pub unsafe fn exit(status: usize) -> isize;

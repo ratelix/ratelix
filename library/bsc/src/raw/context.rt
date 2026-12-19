@@ -10,11 +10,12 @@ use abi::{Address, Word};
 pub fn caller() -> Address
     ensures { specs.Answered (specs.request "caller" [] []) [ result ] }
     panics_only_if { ⊥ }
-    spec { λ run. limited_to (λ _. call_named "caller") this-clauses run }
+    spec { λ run. limited_to (λ _. call_named "caller" ∪ call_named "exit") this-clauses run }
 {
     let mut out = [0u8; 20];
     // Safety: `out` is a 20-byte array that lives across the call, and the call writes only it.
-    unsafe { super::table::caller(&raw mut out) };
+    let status = unsafe { super::table::caller(&raw mut out) };
+    super::stop::unless_zero(status);
     Address::from_bytes(out)
 }
 
@@ -24,11 +25,12 @@ pub fn caller() -> Address
 pub fn this() -> Address
     ensures { specs.Answered (specs.request "address" [] []) [ result ] }
     panics_only_if { ⊥ }
-    spec { λ run. limited_to (λ _. call_named "address") this-clauses run }
+    spec { λ run. limited_to (λ _. call_named "address" ∪ call_named "exit") this-clauses run }
 {
     let mut out = [0u8; 20];
     // Safety: `out` is a 20-byte array that lives across the call, and the call writes only it.
-    unsafe { super::table::address(&raw mut out) };
+    let status = unsafe { super::table::address(&raw mut out) };
+    super::stop::unless_zero(status);
     Address::from_bytes(out)
 }
 
@@ -38,11 +40,12 @@ pub fn this() -> Address
 pub fn call_value() -> Word
     ensures { specs.Answered (specs.request "callvalue" [] []) [ result ] }
     panics_only_if { ⊥ }
-    spec { λ run. limited_to (λ _. call_named "callvalue") this-clauses run }
+    spec { λ run. limited_to (λ _. call_named "callvalue" ∪ call_named "exit") this-clauses run }
 {
     let mut out = [0u8; 32];
     // Safety: `out` is a 32-byte array that lives across the call, and the call writes only it.
-    unsafe { super::table::callvalue(&raw mut out) };
+    let status = unsafe { super::table::callvalue(&raw mut out) };
+    super::stop::unless_zero(status);
     out
 }
 
@@ -52,12 +55,13 @@ pub fn call_value() -> Word
 pub fn balance(who: Address) -> Word
     ensures { specs.Answered (specs.request "balance" [] [ who ]) [ result ] }
     panics_only_if { ⊥ }
-    spec { λ run. limited_to (λ _ _. call_named "balance") this-clauses run }
+    spec { λ run. limited_to (λ _ _. call_named "balance" ∪ call_named "exit") this-clauses run }
 {
     let account = who.to_bytes();
     let mut out = [0u8; 32];
     // Safety: `account` is 20 bytes and `out` 32, both live across the call, and the call writes only `out`.
-    unsafe { super::table::balance(&raw const account, &raw mut out) };
+    let status = unsafe { super::table::balance(&raw const account, &raw mut out) };
+    super::stop::unless_zero(status);
     out
 }
 
@@ -67,11 +71,12 @@ pub fn balance(who: Address) -> Word
 pub fn self_balance() -> Word
     ensures { specs.Answered (specs.request "selfbalance" [] []) [ result ] }
     panics_only_if { ⊥ }
-    spec { λ run. limited_to (λ _. call_named "selfbalance") this-clauses run }
+    spec { λ run. limited_to (λ _. call_named "selfbalance" ∪ call_named "exit") this-clauses run }
 {
     let mut out = [0u8; 32];
     // Safety: `out` is a 32-byte array that lives across the call, and the call writes only it.
-    unsafe { super::table::selfbalance(&raw mut out) };
+    let status = unsafe { super::table::selfbalance(&raw mut out) };
+    super::stop::unless_zero(status);
     out
 }
 
@@ -81,10 +86,11 @@ pub fn self_balance() -> Word
 pub fn timestamp() -> u64
     ensures { specs.Made (specs.request "timestamp" [] []) [] (pos result) }
     panics_only_if { ⊥ }
-    spec { λ run. limited_to (λ _. call_named "timestamp") this-clauses run }
+    spec { λ run. limited_to (λ _. call_named "timestamp" ∪ call_named "exit") this-clauses run }
 {
     // Safety: the call takes no pointer.
     let value = unsafe { super::table::timestamp() };
+    super::stop::if_negative(value);
     value as u64
 }
 
@@ -94,10 +100,11 @@ pub fn timestamp() -> u64
 pub fn number() -> u64
     ensures { specs.Made (specs.request "number" [] []) [] (pos result) }
     panics_only_if { ⊥ }
-    spec { λ run. limited_to (λ _. call_named "number") this-clauses run }
+    spec { λ run. limited_to (λ _. call_named "number" ∪ call_named "exit") this-clauses run }
 {
     // Safety: the call takes no pointer.
     let value = unsafe { super::table::number() };
+    super::stop::if_negative(value);
     value as u64
 }
 
@@ -107,9 +114,10 @@ pub fn number() -> u64
 pub fn chain_id() -> u64
     ensures { specs.Made (specs.request "chainid" [] []) [] (pos result) }
     panics_only_if { ⊥ }
-    spec { λ run. limited_to (λ _. call_named "chainid") this-clauses run }
+    spec { λ run. limited_to (λ _. call_named "chainid" ∪ call_named "exit") this-clauses run }
 {
     // Safety: the call takes no pointer.
     let value = unsafe { super::table::chainid() };
+    super::stop::if_negative(value);
     value as u64
 }
