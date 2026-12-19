@@ -69,8 +69,8 @@ None is checked; none is assumed. `proofs/README.md` lists the proofs written an
 - Every function that reaches the library's storage, event or call functions is `#[unconfined]`, as they are, with a
   `limited_to` naming the system calls it may make. The goals of each limit are open, and an unconfined `main` adds
   nothing to Rattle's theorem about a program: the promises rest on the clauses and specs above.
-- Twins, in `twins/`: a sale's fee on what the seller gets, and a buy that rounds the reserve it leaves down. The
-  other promises have none yet.
+- Each promise with a written proof has a twin in `twins/` that must fail; the innocent edits beside them, which
+  must still prove, are not written yet.
 
 ## Tests
 
