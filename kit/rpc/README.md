@@ -10,6 +10,8 @@ node or a local proxy, as `http://127.0.0.1:8545/`.
 | `eth_call(to, data_hex, block)` | `eth_call` | the return data's bytes |
 | `get_logs(address, topics, from, to)` | `eth_getLogs` | each log with its address, topics, data, block, index and transaction |
 | `block_number()` | `eth_blockNumber` | the latest block's number |
+| `get_code(address, block)` | `eth_getCode` | the code at the address, empty where there is none |
+| `transaction_count(address, block)` | `eth_getTransactionCount` | how many transactions the address has sent, its next nonce |
 | `send_raw(signed_hex)` | `eth_sendRawTransaction` | the transaction's hash |
 
 Each request opens one connection and closes it. A connection must open within 5 s, each read and write must progress

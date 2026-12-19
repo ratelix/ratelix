@@ -62,6 +62,20 @@ impl Client {
         quantity_of(&self.request("eth_blockNumber", Value::List(Vec::new()))?, "eth_blockNumber")
     }
 
+    /// `eth_getCode`: the code at `address` at `block`, empty where there is none.
+    #[unconfined]
+    pub fn get_code(&self, address: &str, block: Block) -> Result<Vec<u8>, RpcError> {
+        let result = self.request("eth_getCode", Value::List(vec![text(address), block_tag(block)]))?;
+        bytes_of(&result, "eth_getCode result is not hex")
+    }
+
+    /// `eth_getTransactionCount`: how many transactions `address` has sent by `block`, which is its next nonce.
+    #[unconfined]
+    pub fn transaction_count(&self, address: &str, block: Block) -> Result<u64, RpcError> {
+        let result = self.request("eth_getTransactionCount", Value::List(vec![text(address), block_tag(block)]))?;
+        quantity_of(&result, "eth_getTransactionCount")
+    }
+
     /// `eth_sendRawTransaction`: broadcasts a signed transaction and gives its hash.
     #[unconfined]
     pub fn send_raw(&self, signed_hex: &str) -> Result<Word, RpcError> {
