@@ -1,0 +1,35 @@
+{
+  "network": {
+    "chainId": 97,
+    "publicRpc": "https://bsc-testnet-dataseed.bnbchain.org",
+    "localRpc": "http://127.0.0.1:8545/",
+    "explorer": "https://testnet.bscscan.com"
+  },
+  "deployer": "<the address that signs the factory's deployment>",
+  "gasPriceWei": "<eth_gasPrice, in decimal wei>",
+  "factoryGas": "<eth_estimateGas of the deployment, in decimal, at most 16777216>",
+  "launchpad": {
+    "feeTo": "<the address every curve's fees are paid to>",
+    "wbnb": "0xae13d989dac2f0debff460ac112a837c89baa7cd",
+    "pancakeFactory": "0x6725f303b657a9451d8ba641348b6761a6cc7a17",
+    "pairCodeHash": "0xd0d4c4cd0848c93cb4fd1f498d7013ee6bfb25783ea21593d5834f5d250ece66",
+    "virtualWei": "8000000000000000000",
+    "virtualTokens": "1073000000000000000000000000",
+    "saleTokens": "805000000000000000000000000",
+    "thresholdWei": "24000000000000000000"
+  },
+  "deployed": {
+    "factory": "<contractAddress of the deployment's receipt>",
+    "startBlock": "<blockNumber of that receipt, in decimal>"
+  },
+  "server": {
+    "listen": "127.0.0.1:8080"
+  },
+  "firstLaunch": {
+    "name": "Ratelix Test",
+    "symbol": "RTEST",
+    "salt": "0x0000000000000000000000000000000000000000000000000000000000000001",
+    "minTokens": "0",
+    "gas": "<eth_estimateGas of the launch, in decimal>"
+  }
+}
