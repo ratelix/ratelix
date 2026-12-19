@@ -11,7 +11,7 @@ mod writer;
 
 pub use reader::{Reader, selector_of};
 pub use selectors::{SELECTOR_BYTES, Selector};
-pub use word::{ADDRESS_BYTES, Address, U256, WORD_BYTES, Word, word_of_bool};
+pub use word::{ADDRESS_BYTES, Address, U256, WORD_BYTES, Word, left_aligned, word_of_bool};
 pub use writer::{Writer, error_message};
 
 /// Why an ABI value was refused where it entered.

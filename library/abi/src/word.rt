@@ -194,3 +194,21 @@ pub fn word_of_bool(value: bool) -> Word
     }
     word
 }
+
+/// `bytes` at the start of a word with zeros after them, as Solidity turns a short `bytes` into a `bytes32`; `None` if
+/// there are more than 32.
+pub fn left_aligned(bytes: &[u8]) -> Option<Word>
+    ensures fits {
+        length bytes.now ≤ 32 → (word : List ℕ) × (result ≡ Some word) × (take (length bytes.now) word ≡ bytes.now)
+    }
+    ensures too_long { 32 < length bytes.now → result ≡ None }
+{
+    if bytes.len() > WORD_BYTES {
+        return None;
+    }
+    let mut word = [0u8; WORD_BYTES];
+    for i in 0..bytes.len() {
+        word[i] = bytes[i];
+    }
+    Some(word)
+}
