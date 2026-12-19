@@ -1,0 +1,22 @@
+[
+ {
+  "id": "NoOwner",
+  "sentence": "No address has a privilege: a launch is accepted or refused alike whoever sends it, and no call changes the terms fixed at init.",
+  "status": "stated"
+ },
+ {
+  "id": "SameTerms",
+  "sentence": "Every curve a launch deploys is answered the terms fixed at init, with only its own token's address in place, and every token the PancakeSwap V2 and WBNB fixed there.",
+  "status": "stated"
+ },
+ {
+  "id": "HeldCode",
+  "sentence": "Every launch's token and curve are deployed from exactly the init code given to init, at the addresses that code and the creator's salt give.",
+  "status": "stated"
+ },
+ {
+  "id": "CreatesOnly",
+  "sentence": "Every contract the factory creates is created from one of the codes it holds.",
+  "status": "stated"
+ }
+]

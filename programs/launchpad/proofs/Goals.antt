@@ -1,0 +1,15 @@
+-- Copyright 2026 The Ratelix Authors
+-- SPDX-License-Identifier: Apache-2.0
+
+-- The factory's promises over every chain and every set of terms, stated as goals. None is proved yet.
+
+from Rattle.launchpad.specs.Model use Chain, HeldCode, NoOwner, SameTerms, Terms
+
+abbrev pub no-owner : Type 0
+no-owner = (chain : Chain) (terms : Terms) → NoOwner chain terms
+
+abbrev pub same-terms : Type 0
+same-terms = (chain : Chain) (terms : Terms) → SameTerms chain terms
+
+abbrev pub held-code : Type 0
+held-code = (chain : Chain) (terms : Terms) → HeldCode chain terms

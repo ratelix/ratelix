@@ -1,0 +1,166 @@
+-- Copyright 2026 The Ratelix Authors
+-- SPDX-License-Identifier: Apache-2.0
+
+-- The factory as a state machine: its state is the list of launches, and nothing else. An address is the number its
+-- 20 bytes stand for, big-endian. Keccak is a parameter, so `Chain` says where CREATE2 places a code under a salt.
+
+from RattleGenerated.Prelude use
+    Bool, None, Option, Some, cond, false, leb, true, ℕ, ◌&&◌, ◌++◌, ◌↔◌, ◌≡◌, ◌≤◌, length
+from std.List use List, [], ◌∷◌
+
+abbrev pub name_bytes : ℕ
+name_bytes = 32
+
+abbrev pub symbol_bytes : ℕ
+symbol_bytes = 12
+
+-- Fixed at `init`: PancakeSwap V2 and WBNB, the fee address, the curve's terms, and the two init codes.
+pub record Terms : Type 0 where
+  pub fee_to : ℕ
+  pub wbnb : ℕ
+  pub pancake_factory : ℕ
+  pub pair_code_hash : List ℕ
+  pub virtual_wei : ℕ
+  pub virtual_tokens : ℕ
+  pub sale_tokens : ℕ
+  pub threshold_wei : ℕ
+  pub token_code : List ℕ
+  pub curve_code : List ℕ
+
+pub record Chain : Type 0 where
+  -- The address CREATE2 gives this factory's creation of `code` under `salt`.
+  pub placed : (salt code : List ℕ) → ℕ
+  -- keccak(creator's word ++ salt).
+  pub launch_salt : (creator : ℕ) (salt : List ℕ) → List ℕ
+
+pub record Launch : Type 0 where
+  pub token : ℕ
+  pub curve : ℕ
+  pub creator : ℕ
+
+-- The token's `init(curve, factory, wbnb, pairCodeHash, name, symbol)`.
+pub record TokenArguments : Type 0 where
+  pub curve : ℕ
+  pub pancake_factory : ℕ
+  pub wbnb : ℕ
+  pub pair_code_hash : List ℕ
+  pub name : List ℕ
+  pub symbol : List ℕ
+
+-- The curve's `init(token, feeTo, factory, wbnb, pairCodeHash, virtualWei, virtualTokens, saleTokens, thresholdWei)`.
+pub record CurveArguments : Type 0 where
+  pub token : ℕ
+  pub fee_to : ℕ
+  pub pancake_factory : ℕ
+  pub wbnb : ℕ
+  pub pair_code_hash : List ℕ
+  pub virtual_wei : ℕ
+  pub virtual_tokens : ℕ
+  pub sale_tokens : ℕ
+  pub threshold_wei : ℕ
+
+-- What one launch deploys: each contract's init code and the arguments it is answered, and the first buy's BNB.
+pub record Deployed : Type 0 where
+  pub launch : Launch
+  pub token_code : List ℕ
+  pub curve_code : List ℕ
+  pub token_arguments : TokenArguments
+  pub curve_arguments : CurveArguments
+  pub first_buy_wei : ℕ
+
+pub data Step : Type 0 where
+  launch : (sender : ℕ) (name symbol salt : List ℕ) (paid_wei min_tokens : ℕ) → Step
+
+abbrev pub accepted : (name symbol : List ℕ) → Bool
+accepted name symbol = leb (length name) name_bytes && leb (length symbol) symbol_bytes
+
+abbrev pub launch_of : Chain → Terms → (creator : ℕ) (salt : List ℕ) → Launch
+launch_of chain terms creator salt = record {
+  token = chain.placed (chain.launch_salt creator salt) terms.token_code;
+  curve = chain.placed (chain.launch_salt creator salt) terms.curve_code;
+  creator = creator;
+}
+
+abbrev pub token_arguments_of : Terms → (curve : ℕ) (name symbol : List ℕ) → TokenArguments
+token_arguments_of terms curve name symbol = record {
+  curve = curve;
+  pancake_factory = terms.pancake_factory;
+  wbnb = terms.wbnb;
+  pair_code_hash = terms.pair_code_hash;
+  name = name;
+  symbol = symbol;
+}
+
+abbrev pub curve_arguments_of : Terms → (token : ℕ) → CurveArguments
+curve_arguments_of terms token = record {
+  token = token;
+  fee_to = terms.fee_to;
+  pancake_factory = terms.pancake_factory;
+  wbnb = terms.wbnb;
+  pair_code_hash = terms.pair_code_hash;
+  virtual_wei = terms.virtual_wei;
+  virtual_tokens = terms.virtual_tokens;
+  sale_tokens = terms.sale_tokens;
+  threshold_wei = terms.threshold_wei;
+}
+
+abbrev pub deployed_by : Chain → Terms → (creator : ℕ) (name symbol salt : List ℕ) (paid_wei : ℕ) → Deployed
+deployed_by chain terms creator name symbol salt paid_wei = record {
+  launch = launch_of chain terms creator salt;
+  token_code = terms.token_code;
+  curve_code = terms.curve_code;
+  token_arguments = token_arguments_of terms (launch_of chain terms creator salt).curve name symbol;
+  curve_arguments = curve_arguments_of terms (launch_of chain terms creator salt).token;
+  first_buy_wei = paid_wei;
+}
+
+-- What a call makes of the launches, and what it deploys, or `None` if it is refused.
+abbrev pub step : Chain → Terms → List Launch → Step → Option (List Launch × Deployed)
+step chain terms launches (launch sender name symbol salt paid_wei _) =
+    cond (accepted name symbol)
+        (Some (
+            launches ++ [ launch_of chain terms sender salt ],
+            deployed_by chain terms sender name symbol salt paid_wei))
+        None
+
+pub data Reachable (chain : Chain) (terms : Terms) : List Launch → Type 0 where
+  at_init : Reachable chain terms []
+  after : (before later : List Launch) (call : Step) (deployed : Deployed)
+      → Reachable chain terms before → step chain terms before call ≡ Some (later, deployed)
+      → Reachable chain terms later
+
+abbrev pub is_accepted : Option (List Launch × Deployed) → Bool
+is_accepted (Some _) = true
+is_accepted None = false
+
+-- Promise, no owner: No address has a privilege: a launch is accepted or refused alike whoever sends it, and no
+-- call changes the terms fixed at init. The factory keeps nothing but its launches, so the second half holds by the
+-- model's shape.
+abbrev pub NoOwner : Chain → Terms → Type 0
+NoOwner chain terms =
+    (launches : List Launch) → Reachable chain terms launches
+    → (one other : ℕ) (name symbol salt : List ℕ) (paid_wei min_tokens : ℕ)
+    → is_accepted (step chain terms launches (launch one name symbol salt paid_wei min_tokens))
+      ≡ is_accepted (step chain terms launches (launch other name symbol salt paid_wei min_tokens))
+
+-- Promise, the same terms: Every curve a launch deploys is answered the terms fixed at init, with only its own
+-- token's address in place, and every token the PancakeSwap V2 and WBNB fixed there.
+abbrev pub SameTerms : Chain → Terms → Type 0
+SameTerms chain terms =
+    (launches later : List Launch) → Reachable chain terms launches
+    → (call : Step) (deployed : Deployed) → step chain terms launches call ≡ Some (later, deployed)
+    → (deployed.curve_arguments ≡ curve_arguments_of terms deployed.launch.token)
+      × (deployed.token_arguments.pancake_factory ≡ terms.pancake_factory)
+      × (deployed.token_arguments.wbnb ≡ terms.wbnb)
+      × (deployed.token_arguments.pair_code_hash ≡ terms.pair_code_hash)
+      × (deployed.token_arguments.curve ≡ deployed.launch.curve)
+
+-- Promise, the held code: Every launch's token and curve are deployed from exactly the init code given to init, at
+-- the addresses that code and the creator's salt give.
+abbrev pub HeldCode : Chain → Terms → Type 0
+HeldCode chain terms =
+    (launches later : List Launch) → Reachable chain terms launches
+    → (sender : ℕ) (name symbol salt : List ℕ) (paid_wei min_tokens : ℕ) (deployed : Deployed)
+    → step chain terms launches (launch sender name symbol salt paid_wei min_tokens) ≡ Some (later, deployed)
+    → (deployed.token_code ≡ terms.token_code) × (deployed.curve_code ≡ terms.curve_code)
+      × (deployed.launch ≡ launch_of chain terms sender salt)

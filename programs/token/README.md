@@ -12,7 +12,7 @@ set its first price; once open, the pool never shuts and nothing is refused that
 | `0x095ea7b3` | `approve(address,uint256)` | |
 | `0xeb5797a4` | `openPool()` | the curve only (`NotCurve()`); a second call changes nothing |
 | `0x70a08231`, `0xdd62ed3e`, `0x18160ddd` | `balanceOf`, `allowance`, `totalSupply` | |
-| `0x06fdde03`, `0x95d89b41`, `0x313ce567` | `name`, `symbol`, `decimals` | names are up to 31 bytes, given to `init` as words |
+| `0x06fdde03`, `0x95d89b41`, `0x313ce567` | `name`, `symbol`, `decimals` | a name up to 32 bytes, given to `init` as a word, left-aligned; it ends at its first zero byte |
 | `0x16f0115b`, `0x6c1fc9c5` | `pool()`, `poolOpen()` | |
 
 A transfer or approval that `bep20` refuses reverts with `Error(string)` and its reason, such as "insufficient

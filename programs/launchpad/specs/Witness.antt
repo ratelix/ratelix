@@ -1,0 +1,83 @@
+-- Copyright 2026 The Ratelix Authors
+-- SPDX-License-Identifier: Apache-2.0
+
+-- Runs that meet each promise's assumptions. The chain places a code at its length times 1000 plus the salt's
+-- length, which keeps the token's and the curve's addresses apart as Keccak would.
+
+from RattleDenotation.Platform use Exchange
+from RattleGenerated.Prelude use None, Some, length, refl, ℕ, ◌*◌, ◌+◌, ◌≡◌
+from RattleIntegers.Integer use pos
+from native.List use replicate
+from std.List use List, [], ◌∷◌
+from Rattle.launchpad.specs.Model use
+    Chain, Deployed, Launch, Reachable, Terms, after, at_init, deployed_by, launch, launch_of, step
+from Rattle.launchpad.specs.Trace use CreatesOnly
+
+abbrev chain : Chain
+chain = record {
+  placed = λ salt code. length code * 1000 + length salt;
+  launch_salt = λ creator salt. creator ∷ salt;
+}
+
+abbrev terms : Terms
+terms = record {
+  fee_to = 7;
+  wbnb = 8;
+  pancake_factory = 9;
+  pair_code_hash = [ 5 ];
+  virtual_wei = 1000;
+  virtual_tokens = 1000;
+  sale_tokens = 800;
+  threshold_wei = 500;
+  token_code = [ 1 ];
+  curve_code = [ 2, 2 ];
+}
+
+-- Creator 3 launches "A" / "B" with salt [ 0 ]: the token at 1002, the curve at 2002.
+abbrev first : Launch
+first = record { token = 1002; curve = 2002; creator = 3 }
+
+pub launching : step chain terms [] (launch 3 [ 65 ] [ 66 ] [ 0 ] 0 0)
+    ≡ Some ([ first ], deployed_by chain terms 3 [ 65 ] [ 66 ] [ 0 ] 0)
+launching = refl
+
+pub placed_apart : launch_of chain terms 3 [ 0 ] ≡ first
+placed_apart = refl
+
+pub first_is_reachable : Reachable chain terms [ first ]
+first_is_reachable = after [] [ first ] (launch 3 [ 65 ] [ 66 ] [ 0 ] 0 0)
+    (deployed_by chain terms 3 [ 65 ] [ 66 ] [ 0 ] 0) at_init launching
+
+-- No owner: a stranger's launch after it is accepted alike.
+pub stranger_launches : step chain terms [ first ] (launch 4 [ 65 ] [ 66 ] [ 0 ] 0 0)
+    ≡ Some ([ first, launch_of chain terms 4 [ 0 ] ], deployed_by chain terms 4 [ 65 ] [ 66 ] [ 0 ] 0)
+stranger_launches = refl
+
+-- A name of 33 bytes is refused, whoever sends it.
+pub long_name_refused : step chain terms [] (launch 3 (replicate 33 65) [ 66 ] [ 0 ] 0 0) ≡ None
+long_name_refused = refl
+
+-- Same terms: the curve is answered the terms with its own token.
+pub curve_gets_terms : (deployed_by chain terms 3 [ 65 ] [ 66 ] [ 0 ] 0).curve_arguments.virtual_wei ≡ 1000
+curve_gets_terms = refl
+
+abbrev token_creation : Exchange
+token_creation = record {
+  request = record { name = "create2"; arguments = [ 1 ]; sent = [ [ 0 ], [ 0 ], [ 1 ] ] };
+  received = [ [ 1002 ] ];
+  result = pos 1;
+}
+
+abbrev other_creation : Exchange
+other_creation = record {
+  request = record { name = "create2"; arguments = [ 1 ]; sent = [ [ 0 ], [ 0 ], [ 9 ] ] };
+  received = [ [ 9000 ] ];
+  result = pos 1;
+}
+
+pub creates_held : CreatesOnly [ [ 1 ], [ 2, 2 ] ] [ token_creation ]
+creates_held = refl
+
+-- A broken twin: a creation from code the factory does not hold breaks the promise.
+pub creates_other : CreatesOnly [ [ 1 ], [ 2, 2 ] ] [ other_creation ] → ⊥
+creates_other broken = cc

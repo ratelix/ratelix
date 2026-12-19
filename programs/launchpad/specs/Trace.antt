@@ -1,0 +1,25 @@
+-- Copyright 2026 The Ratelix Authors
+-- SPDX-License-Identifier: Apache-2.0
+
+-- The factory's promise about its system calls.
+
+from Prim.Native.Nat use ℕ
+from RatelixBsc.Trace use is_named, sent_at
+from RatelixEvm.Bytes use equal_bytes
+from RattleDenotation.Platform use Exchange
+from RattleGenerated.Prelude use Bool, false, not, true, ◌&&◌, ◌||◌, ◌≡◌
+from std.List use List, [], ◌∷◌
+
+abbrev pub is_among : List ℕ → List (List ℕ) → Bool
+is_among _ [] = false
+is_among code (held ∷ rest) = equal_bytes code held || is_among code rest
+
+-- `create2` sends the value, then the salt, then the init code.
+abbrev pub creates_only : List (List ℕ) → List Exchange → Bool
+creates_only _ [] = true
+creates_only held (call ∷ rest) =
+    (not (is_named "create2" call) || is_among (sent_at call 2) held) && creates_only held rest
+
+-- Promise, in system calls: Every contract the factory creates is created from one of the codes it holds.
+abbrev pub CreatesOnly : List (List ℕ) → List Exchange → Type 0
+CreatesOnly held calls = creates_only held calls ≡ true
