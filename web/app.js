@@ -600,10 +600,13 @@ async function waitForReceipt(hash) {
   );
 }
 
-async function startLaunchesPage() {
-  renderFactoryLink();
+function bindLaunchesPage() {
   bindSubmit(find('[data-form="launch"]'), submitLaunch);
   bindClick("more", showMoreLaunches);
+}
+
+function beginLaunchesPage() {
+  renderFactoryLink();
   pollEvery(refreshLaunches, LIST_POLL_MS, "list-status");
 }
 
@@ -736,19 +739,22 @@ function tokenAddressFromUrl() {
   return address && ADDRESS_PATTERN.test(address) ? address.toLowerCase() : null;
 }
 
-async function startTokenPage() {
-  state.tokenAddress = tokenAddressFromUrl();
-  if (!state.tokenAddress) {
-    setText("token-status", "This link doesn't name a token. Pick one from the list of launches.");
-    return;
-  }
-  setText("address", state.tokenAddress);
+function bindTokenPage() {
   restoreSlippage();
   bindSlippage();
   bindTradeForm("buy", submitBuy);
   bindTradeForm("sell", submitSell);
   bindClick("max", fillMaximum);
   bindClick("copy", copyTokenAddress);
+}
+
+function beginTokenPage() {
+  state.tokenAddress = tokenAddressFromUrl();
+  if (!state.tokenAddress) {
+    setText("token-status", "This link doesn't name a token. Pick one from the list of launches.");
+    return;
+  }
+  setText("address", state.tokenAddress);
   pollEvery(refreshToken, TOKEN_POLL_MS, "token-status");
 }
 
@@ -869,6 +875,7 @@ function linkRow([label, href, address]) {
 }
 
 async function copyTokenAddress() {
+  if (!state.tokenAddress) throw new UserError("This page names no token to copy.");
   if (!navigator.clipboard) throw new UserError("This browser can't copy from here. Select the address instead.");
   await navigator.clipboard.writeText(state.tokenAddress);
   showNotice("Address copied.");
@@ -1069,14 +1076,19 @@ async function fillMaximum() {
   await previewQuote("sell");
 }
 
-const PAGES = { launches: startLaunchesPage, token: startTokenPage };
+const PAGES = {
+  launches: { bind: bindLaunchesPage, begin: beginLaunchesPage },
+  token: { bind: bindTokenPage, begin: beginTokenPage },
+};
 
 async function start() {
+  const page = PAGES[document.body.dataset.page];
   bindClick("connect", connectFromButton);
+  page.bind();
   try {
     await loadConfig();
     await restoreWallet().catch(showError);
-    await PAGES[document.body.dataset.page]();
+    page.begin();
   } catch (error) {
     showError(error);
   }
