@@ -17,31 +17,41 @@ card beside the token.
 
 ## Status
 
-Early. Nothing is built yet. Today the repository holds the design, the facts about BSC's EVM that the model will be
-written from, the format both test EVMs will print, a cost study for the compiler's backend, and the brand. No part is
-tested or proved until a command in this repository shows it. Don't use anything here with real funds.
+Written, but not yet built, tested or proved. Every part below exists as source; none has been compiled or run, no
+contract has been deployed, and no promise is proved: evidence level E0, as [CONTRIBUTING.md](CONTRIBUTING.md)
+defines it. Don't use anything here with real funds.
 
-## The parts, as planned
-
-| Part | Folder | What it is |
+| Part | Folder | What is written |
 |---|---|---|
-| BSC model | `spec/` | BSC's EVM described in AnTT, Rattle's proof assistant: the target, a transaction's input, and every outside effect a contract can have |
-| Compiler backend | `compiler/` | Rattle's intermediate code to EVM bytecode, with a reference backend that carries the proof |
-| Contract library | `library/` | Storage, logs, calls, ABI encoding and BEP-20 tokens, in Rattle |
-| Contracts | `programs/` | Each with its specification, its proofs, one run that meets its assumptions, and edited copies that must fail to prove |
-| Kit | `kit/` | Off-chain tools in Rattle: the `rbsc` command line and the launchpad's server |
-| Judges | `verify/` | Every compiled contract runs in both of BSC's clients, BSC Geth and reth-bsc, and the two must agree |
+| BSC model | `spec/` | BSC's EVM in AnTT, Rattle's proof assistant: the target, the loader, the call table and the trace |
+| Compiler backend | `compiler/` | Rattle's words to EVM bytecode: opcodes, instruction selection, linking, and the `ratelixc` driver |
+| Contract library | `library/` | ABI encoding, and storage, logs, calls, BEP-20 and PancakeSwap V2, in Rattle |
+| Contracts | `programs/` | `counter`, `token`, `curve` and `launchpad`, each with its promises stated and its proofs open |
+| Kit | `kit/` | The `rbsc` command line and the launchpad's server, in Rattle |
+| Web app | `web/` | The launchpad's pages and its one wallet script |
+| Judges | `verify/` | BSC Geth's EVM and reth-bsc's behind one runner, in Rust |
+| Toolchain | `toolchain/` | The pinned Rattle and the container it builds in |
+| Checks | `tools/` | The repository's own checks, in Rust |
+
+## Quick look
+
+- [`programs/launchpad`](programs/launchpad/README.md): the launch factory. One call deploys a token and its bonding
+  curve on terms fixed when the factory is deployed. Its promises are stated, not proved.
+- [`docs/deploy.md`](docs/deploy.md): the path from a clean machine to the launchpad on BSC testnet, with every input
+  named. None of its steps has been run yet.
 
 ## Roadmap
 
-1. **Foundations**: the design, BSC's EVM facts with sources, the two judges, test vectors.
-2. **The model**: BSC as a Rattle platform in AnTT, checked against Ethereum's state tests.
-3. **First contract**: a counter compiled from Rattle, running on BSC testnet.
-4. **Tokens**: the contract library and a BEP-20 that behaves like the usual reference implementation.
+1. **Foundations**: the design, BSC's EVM facts with sources, the two judges, test vectors. *Written; the judges not
+   yet built.*
+2. **The model**: BSC as a Rattle platform in AnTT, checked against Ethereum's state tests. *Written; not checked.*
+3. **First contract**: a counter compiled from Rattle, running on BSC testnet. *Written; not compiled.*
+4. **Tokens**: the contract library and a BEP-20 that behaves like the usual reference implementation. *Written; not
+   tested.*
 5. **Proved launchpad token**: fixed supply, not a honeypot, fee fixed forever, a solvent curve, a graduation nobody can
-   capture.
+   capture. *Promises stated; none proved.*
 6. **Size and gas**, measured and published against Solidity.
-7. **The launchpad**, on testnet first.
+7. **The launchpad**, on testnet first. *Contracts, kit, web app and deployment guide written; not deployed.*
 
 ## Read more
 
