@@ -28,9 +28,34 @@ reserve before (`div_up_within`). Buying back all that was sold then pays at mos
 
 ## Open
 
-- The promises of `specs/Trace.antt`, `PaysOnly`, `LockedAtCalls` and `WholeAtCalls`, are not attempted yet.
+- The promises of `specs/Trace.antt`: see Trace promises below.
 - The refinement from `src/` to `step`.
 
 Steps the checker may refuse: `omega` over products of two unknowns, which these proofs give it as facts and expect
 it to read as atoms (`div_up_covers`, `bought_kept`, `sold_kept`, `covers_buy_back`). If it does not, each such step
 becomes a chain of `mul-le-mul_left` and `≤` facts; no lemma is missing for it.
+
+## Trace promises
+
+`Trace.antt` proves what an outgoing call adds to the trace, from `bsc::call`'s io clauses: at each of its system
+calls and once it is done, the calls still pay only allowed addresses (`pays_calling`, `pays_called`) when its request
+does, and they meet the lock, which it leaves clear (`locked_calling`, `settled_called`; `Settled` is the lock met and
+clear). `pays_nothing` and `pays_its_target` discharge the request's side for a call with no BNB and for one to the
+single allowed address. The `With` forms take the library's calls whose input is unnamed.
+
+Not yet proved, each a missing piece rather than a hard one:
+
+- `PaysOnly` on `buy`, `sell`, `claim_fees` and `graduate`. Their `always io` is about all calls so far, so each needs
+  `requires io { specs.PaysOnly allowed io.old }`, or `main` an `always io` from which they start; then, at each
+  step, `pays_past` with `pays_one` for a call that is no `call`, and the `With` lemmas for each outgoing one. Missing:
+  io clauses on `env::caller`, `env::value`, `env::this`, `Terms::load`, `Book::load`, `Book::store`, the `u256` calls
+  the book's arithmetic makes, `emit_trade`, `find_pair` and `calls::balance_of`; each says which calls it adds.
+- `LockedAtCalls`: stated, but on no function's `always io` yet. It is `Settled` at the end of every function that
+  finishes its calls, so `main`'s `always io { specs.Own specs.LockedAtCalls io.log }` with `Settled` in each
+  callee's `ensures io` follows from `settled_quiet`, `settled_called_with` and `locked_calling_with`, once the io
+  clauses above exist.
+- `WholeAtCalls`: needs, beyond those, the refinement from `src/` to `step`, and a lemma that `stored_book` of the
+  calls up to each outgoing call is the book `step` gives, since each entry stores its final book before its first
+  outgoing call. Missing: `stored_book_after_store`, that `Book::store`'s four stores move `stored_book` to the book
+  stored.
+

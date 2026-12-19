@@ -13,7 +13,10 @@ from std.Bool use Bool, cond, false, not, true, ◌&&◌, ◌||◌
 from std.List use List, [], append_assoc, ◌++◌, ◌∷◌
 from std.Logic use inl, inr
 from std.Path use ap, ap₂, refl, subst, sym, ◌∙◌, ◌≡◌
-from Rattle.bsc.specs use CalledHeld, CallingHeld, IsCall, copy_request, lock_cleared, lock_set, size_request
+from Rattle.bsc.specs use
+    CalledHeld, CalledWith, CallingHeld, CallingWith, IsCall, StaticCalledWith, StaticCallingWith, call_request,
+    copy_request, lock_cleared, lock_set, size_request, static_call_request
+from Rattle.abi.specs use word_of
 from Rattle.curve.specs.Trace use
     LockedAtCalls, PaysOnly, is_among, is_outgoing, lock_slot, locked_at_calls, pays_only, sets_lock
 
@@ -232,3 +235,54 @@ settled_called asked before after aside settled
     (held, held_is, made, made_is, _, released, released_is, _, _, _, (size, size_is, _, copy, copy_is, _, after_is), _) =
     locks_whole asked _ before after aside settled held made released size copy held_is made_is released_is size_is
       copy_is after_is
+
+-- ---- Calls whose input the library built
+
+-- A call that carries no BNB pays no one, and one that carries some to the one allowed address pays only it.
+pub pays_nothing : (allowed : List (List ℕ)) (to : List ℕ) → pays_request allowed (call_request to (word_of 0) []) ≡ true
+pays_nothing _ _ = refl
+
+pub pays_its_target : (to value : List ℕ) → pays_request [ to ] (call_request to value []) ≡ true
+pays_its_target to value = grind_qf
+
+pub pays_calling_with : (allowed : List (List ℕ)) (to value : List ℕ) (before now : List Exchange)
+    → pays_request allowed (call_request to value []) ≡ true → PaysOnly allowed before → CallingWith to value before now
+    → PaysOnly allowed now
+pays_calling_with allowed to value before now fine paid (input, calling) =
+    pays_calling allowed (call_request to value input) before now fine paid calling
+
+pub pays_called_with : (allowed : List (List ℕ)) (to value : List ℕ) (before after : List Exchange)
+    → pays_request allowed (call_request to value []) ≡ true → PaysOnly allowed before → CalledWith to value before after
+    → PaysOnly allowed after
+pays_called_with allowed to value before after fine paid (input, _, called) =
+    pays_called allowed (call_request to value input) before after fine paid called
+
+pub pays_static_calling : (allowed : List (List ℕ)) (to : List ℕ) (before now : List Exchange)
+    → PaysOnly allowed before → StaticCallingWith to before now → PaysOnly allowed now
+pays_static_calling allowed to before now paid (input, calling) =
+    pays_calling allowed (static_call_request to input) before now refl paid calling
+
+pub pays_static_called : (allowed : List (List ℕ)) (to : List ℕ) (before after : List Exchange)
+    → PaysOnly allowed before → StaticCalledWith to before after → PaysOnly allowed after
+pays_static_called allowed to before after paid (input, _, called) =
+    pays_called allowed (static_call_request to input) before after refl paid called
+
+pub locked_calling_with : (to value : List ℕ) (before now : List Exchange)
+    → Settled before → CallingWith to value before now → LockedAtCalls now
+locked_calling_with to value before now settled (input, calling) =
+    locked_calling (call_request to value input) before now (λ _. refl) settled calling
+
+pub settled_called_with : (to value : List ℕ) (before after : List Exchange)
+    → Settled before → CalledWith to value before after → Settled after
+settled_called_with to value before after settled (input, _, called) =
+    settled_called (call_request to value input) before after (λ _. refl) settled called
+
+pub locked_static_calling : (to : List ℕ) (before now : List Exchange)
+    → Settled before → StaticCallingWith to before now → LockedAtCalls now
+locked_static_calling to before now settled (input, calling) =
+    locked_calling (static_call_request to input) before now (λ _. refl) settled calling
+
+pub settled_static_called : (to : List ℕ) (before after : List Exchange)
+    → Settled before → StaticCalledWith to before after → Settled after
+settled_static_called to before after settled (input, _, called) =
+    settled_called (static_call_request to input) before after (λ _. refl) settled called
