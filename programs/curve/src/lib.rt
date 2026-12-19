@@ -13,6 +13,7 @@ mod trade;
 use abi::selectors::BUY;
 use abi::{Reader, Selector, Writer, selector_of, word_of_bool};
 use alloc::vec::Vec;
+use bsc::call::constructor_arguments;
 use bsc::pancake::{self, Deployment};
 use bsc::transient::{Lock, Reentered};
 use bsc::env;
@@ -35,9 +36,11 @@ const GRADUATED: Selector = [0xe7, 0xc2, 0xb7, 0x72];
 /// `feesOwed()`
 const FEES_OWED: Selector = [0x32, 0x6e, 0x7a, 0x85];
 
-/// `init(token, feeTo, factory, wbnb, pairCodeHash, virtualWei, virtualTokens, saleTokens, thresholdWei)`
+/// `init(token, feeTo, factory, wbnb, pairCodeHash, virtualWei, virtualTokens, saleTokens, thresholdWei)`; with no
+/// input, the deployer gives them.
 pub fn init(input: &[u8]) -> Result<(), Vec<u8>> {
-    let terms = read_terms(&Reader::of_data(input)).map_err(Refusal::data)?;
+    let arguments = constructor_arguments(input)?;
+    let terms = read_terms(&Reader::of_data(&arguments)).map_err(Refusal::data)?;
     if !is_sound(&terms) {
         return Err(Refusal::BadInput.data());
     }

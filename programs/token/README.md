@@ -18,8 +18,10 @@ set its first price; once open, the pool never shuts and nothing is refused that
 A transfer or approval that `bep20` refuses reverts with `Error(string)` and its reason, such as "insufficient
 allowance". Malformed arguments revert with `BadInput()`, and an unknown selector with `UnknownSelector()`.
 
-`init(curve, factory, wbnb, pairCodeHash, name, symbol)` takes three addresses and three 32-byte words. The curve's
-address has to be known before the token is deployed, and the token's before the curve is: the kit predicts both.
+`init(curve, factory, wbnb, pairCodeHash, name, symbol)` takes three addresses and three 32-byte words. With no init
+input, the token asks its deployer's `constructorArguments()` for them, which is how the launch factory
+(`programs/launchpad`) deploys it: the init code is then the same for every launch, so the token's address depends
+only on the salt, and the curve's address can be in its arguments while the token's is in the curve's.
 
 ## Promises
 

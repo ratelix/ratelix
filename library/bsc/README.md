@@ -11,10 +11,10 @@ taken for success: the wrapper reverts, and `call` and `static_call` count it as
 | `storage` | `Slot`, `Map` and `PairMap`, laid out as Solidity lays out storage, and `StorageValue` |
 | `transient` | `Lock`, held for every outgoing call, so a callback into an entry is refused; `TransientSlot`, a value kept until the transaction ends |
 | `event` | `emit`, and BEP-20's `Transfer` and `Approval` |
-| `call` | `call` and `static_call`, which give the callee's return or revert data; `create2`, which deploys a contract, and the address it will have |
+| `call` | `call` and `static_call`, which give the callee's return or revert data; `create2`, which deploys a contract, and the address it will have; `constructor_arguments`, a constructor's input or else its deployer's answer |
 | `bep20` | A fixed-supply token core: no mint after `init`, no owner, no pause, no blacklist |
 | `pancake` | PancakeSwap V2's factory and pair calls, and a pair's address by CREATE2 |
 | `wbnb` | WBNB's `deposit` and `withdraw`, and its address on mainnet and Chapel |
 
-`abi` is re-exported, with `Address`, `U256` and `Word`. Keccak is a parameter of the model, so a promise that tells
+`abi` is re-exported, with `Address`, `U256` and `Word`, and so is `keccak`. Keccak is a parameter of the model, so a promise that tells
 hashed storage keys apart holds only when no two of them collide.

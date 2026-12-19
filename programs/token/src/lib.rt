@@ -14,6 +14,7 @@ use abi::selectors::{
 use abi::{DecodeError, Reader, Selector, WORD_BYTES, Writer, selector_of, word_of_bool};
 use alloc::vec::Vec;
 use bsc::bep20::{self, TokenError};
+use bsc::call::constructor_arguments;
 use bsc::pancake::{self, Deployment};
 use bsc::storage::Slot;
 use bsc::{Address, U256, Word, env, event};
@@ -45,9 +46,11 @@ const NAME_SLOT: u64 = 0x103;
 const SYMBOL_SLOT: u64 = 0x104;
 
 /// `init(curve, factory, wbnb, pairCodeHash, name, symbol)`: the last three are 32-byte words, the names
-/// left-aligned and padded with zeros. The pool's address follows from the factory by the `CREATE2` rule.
+/// left-aligned and padded with zeros. With no input, the deployer gives them. The pool's address follows from the
+/// factory by the `CREATE2` rule.
 pub fn init(input: &[u8]) -> Result<(), Vec<u8>> {
-    let fields = Reader::of_data(input);
+    let arguments = constructor_arguments(input)?;
+    let fields = Reader::of_data(&arguments);
     let curve = fields.address(0).map_err(bad_input)?;
     let deployment = Deployment {
         factory: fields.address(1).map_err(bad_input)?,

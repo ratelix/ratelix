@@ -11,7 +11,8 @@ and graduates into the PancakeSwap V2 pair of the token and WBNB in the buy that
 | `0x4beb394c`, `0xa64190c4` | `quoteBuy(uint256)`, `quoteSell(uint256)` | what a buy or sale would give now |
 | `0x75172a8b`, `0xe7c2b772`, `0x326e7a85` | `reserves()`, `graduated()`, `feesOwed()` | |
 
-`init(token, feeTo, factory, wbnb, pairCodeHash, virtualWei, virtualTokens, saleTokens, thresholdWei)`. The pair's
+`init(token, feeTo, factory, wbnb, pairCodeHash, virtualWei, virtualTokens, saleTokens, thresholdWei)`. With no init
+input, the curve asks its deployer's `constructorArguments()` for them, as the launch factory has it do. The pair's
 address is computed here by the `CREATE2` rule and never changes.
 
 ## Prices and rounding

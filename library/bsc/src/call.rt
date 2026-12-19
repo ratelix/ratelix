@@ -3,7 +3,8 @@
 //! Calls to other contracts, and deploying them by CREATE2. A callee, or a new contract's constructor, may run any
 //! code, call back into this contract, and fail.
 
-use abi::{Address, U256, Word};
+use abi::selectors::CONSTRUCTOR_ARGUMENTS;
+use abi::{Address, U256, Word, Writer};
 use alloc::vec::Vec;
 use crate::raw;
 use crate::transient::Lock;
@@ -87,6 +88,27 @@ pub fn create2_address(deployer: Address, salt: &Word, init_code_hash: &Word) ->
     packed.extend_from_slice(salt);
     packed.extend_from_slice(init_code_hash);
     Address::from_word_end(&raw::keccak(&packed))
+}
+
+/// A constructor's arguments: `input` when it has any, else what the deployer answers to `constructorArguments()`. A
+/// factory can then deploy the same init code every time, so each address depends only on its salt. `Err` holds what
+/// the deployer reverted with.
+#[partial]
+#[unconfined]
+pub fn constructor_arguments(input: &[u8]) -> Result<Vec<u8>, Vec<u8>>
+    ensures given { 0 < length input.now → result ≡ Ok input.now }
+    panics_only_if { ⊥ }
+    spec {
+        λ run. limited_to
+            (λ _ _. call_named "caller" ∪ call_named "tstore" ∪ call_named "staticcall" ∪ call_named "returndatasize"
+                ∪ call_named "returndatacopy" ∪ call_named "exit")
+            this-clauses run
+    }
+{
+    if !input.is_empty() {
+        return Ok(input.to_vec());
+    }
+    static_call(raw::caller(), &Writer::new(0).finish_call(CONSTRUCTOR_ARGUMENTS))
 }
 
 #[total]
