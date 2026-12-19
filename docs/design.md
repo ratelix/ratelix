@@ -78,14 +78,14 @@ table.
 
 | Folder | May use, of ours | May use, from Rattle's repository |
 |---|---|---|
-| `spec/`, `spec/bsc/`, `spec/evm/` | the other two of these | `rattle/logic/` |
+| `spec/`, `spec/bsc/`, `spec/evm/` | the other two of these | `rattle/logic/`, `antt/lib/`, `antt/port/seplogic/` |
 | `theory/` | `spec/`, `spec/bsc/`, `spec/evm/` | `rattle/logic/` |
-| `compiler/` | `spec/`, `spec/bsc/`, `spec/evm/` | `rattle/logic/semantics/`, `rattle/compiler/mir/`, `rattle/bootstrap/backend/`, `antt/lib/` |
+| `compiler/` | `spec/`, `spec/bsc/`, `spec/evm/` | `rattle/logic/semantics/`, `rattle/compiler/mir/`, `rattle/bootstrap/backend/`, `rattle/bootstrap/imports`, `rattle/bootstrap/modules.sh`, `rattle/reference/stage0/`, `rattle/library/std/`, `antt/lib/` |
 | `compiler/proof/` | `spec/`, `spec/bsc/`, `spec/evm/`, `theory/`, `compiler/` | `rattle/bootstrap/proof/`, `rattle/logic/`, `antt/lib/` |
 | `library/abi/` | nothing | `rattle/library/core/`, `rattle/library/alloc/` |
-| `library/bsc/` | `library/abi/`, `spec/bsc/` | `rattle/library/core/`, `rattle/library/alloc/` |
-| `programs/` | `library/abi/`, `library/bsc/`, `spec/bsc/`, `theory/` | `rattle/library/core/`, `rattle/library/alloc/`, `rattle/logic/`, `antt/lib/` |
-| `kit/` | `library/abi/` | `rattle/library/core/` |
+| `library/bsc/` | `library/abi/`, `spec/`, `spec/bsc/` | `rattle/library/core/`, `rattle/library/alloc/` |
+| `programs/` | `library/abi/`, `library/bsc/`, `spec/`, `spec/bsc/`, `theory/` | `rattle/library/core/`, `rattle/library/alloc/`, `rattle/logic/`, `antt/lib/` |
+| `kit/` | `library/abi/` | `rattle/library/core/`, `rattle/library/std/` |
 | `toolchain/` | nothing | `antt/lib/` |
 | `web/`, `verify/`, `tools/`, `docs/`, `brand/` | nothing | nothing |
 
@@ -94,8 +94,14 @@ Rattle's paths are read at the pinned commit. Some consequences of the table:
 - `compiler/words/` belongs to the `compiler/` row, which does not name `compiler/proof/`, so the compiler can never
   lean on its own proof.
 - The three `spec/` folders name one another because together they are a single model.
-- `library/` and `programs/` may use Rattle's `alloc` for `Vec`, but never `std`: a contract has no files, threads
-  or processes.
+- The model mounts AnTT's own library (`antt/lib/`) and its separation logic (`antt/port/seplogic/`), as Rattle's
+  `rattle/logic/sep/` does.
+- `library/bsc/` and `programs/` take `spec/` for its target `//spec:logic`, which joins Rattle's logic with the two
+  halves of the model for their specs and proofs.
+- `library/` and `programs/` may use Rattle's `core`, and `alloc` for `Vec`, but never `std`: a contract has no files,
+  threads or processes. `compiler/` and `kit/` run as programs on a machine, so they use `std`.
+- `compiler/export/` runs Rattle's stage0 and words step, so the compiler's row names `rattle/reference/stage0/` and
+  the two files of `rattle/bootstrap/` that the step reads.
 - `verify/`, `tools/` and `web/` use nothing of ours. A judge or a check must not share code with the thing it judges,
   and the web files talk to the server only through the launchpad API.
 
