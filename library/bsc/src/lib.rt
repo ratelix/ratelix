@@ -2,6 +2,7 @@
 
 //! The crate a BNB Smart Chain contract is written against. Only `raw` holds `unsafe` code.
 
+pub mod call;
 pub mod env;
 pub mod event;
 mod raw;

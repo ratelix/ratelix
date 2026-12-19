@@ -68,3 +68,13 @@ transfer_topics from to = [ transfer_topic, address_word from, address_word to ]
 abbrev pub approval_topics : (owner spender : List ℕ) → List (List ℕ)
 approval_topics owner spender = [ approval_topic, address_word owner, address_word spender ]
 
+-- The call was made, and `result` is what it gave back: `Ok` on success, `Err` on failure.
+abbrev pub Called : (to value input : List ℕ) → Result (List ℕ) (List ℕ) → Type 0
+Called to value input result =
+    (succeeded : Bool) × Made (request "call" [ length input, 0 ] [ to, value, input ]) [ [] ] (flag succeeded)
+    × (data : List ℕ) × ReadBack data × (result ≡ cond succeeded (Ok data) (Err data))
+
+abbrev pub StaticCalled : (to input : List ℕ) → Result (List ℕ) (List ℕ) → Type 0
+StaticCalled to input result =
+    (succeeded : Bool) × Made (request "staticcall" [ length input, 0 ] [ to, input ]) [ [] ] (flag succeeded)
+    × (data : List ℕ) × ReadBack data × (result ≡ cond succeeded (Ok data) (Err data))
