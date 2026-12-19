@@ -32,3 +32,18 @@ abbrev pub ReadBack : List ℕ → Type 0
 ReadBack data =
     Made (request "returndatasize" [] []) [] (pos (length data))
     × Answered (request "returndatacopy" [ 0, length data ] []) [ data ]
+
+-- `out` is the Keccak-256 hash of `data`, as the `keccak` call gave it.
+abbrev pub Hashed : (data out : List ℕ) → Type 0
+Hashed data out = Answered (request "keccak" [ length data ] [ data ]) [ out ]
+
+-- `value` is what the word stored under `key` decodes to.
+abbrev pub Loaded : {A : Type 0} → (key : List ℕ) → (decode : List ℕ → A) → A → Type 0
+Loaded key decode value = (stored : List ℕ) × Answered (request "sload" [] [ key ]) [ stored ] × (value ≡ decode stored)
+
+abbrev pub Stored : (key word : List ℕ) → Type 0
+Stored key word = Answered (request "sstore" [] [ key, word ]) []
+
+-- Where a `PairMap` at `slot` keeps the value for `first` and `second`.
+abbrev pub PairPlace : (slot first second place : List ℕ) → Type 0
+PairPlace slot first second place = (inner : List ℕ) × Hashed (first ++ slot) inner × Hashed (second ++ inner) place

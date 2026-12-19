@@ -1,0 +1,286 @@
+// SPDX-License-Identifier: Apache-2.0
+
+//! Storage: values that last between transactions, one word each under a key. A `Slot` has a fixed key. A `Map` keeps
+//! the value for `key` at `keccak(key's word ++ the map's slot)`, and a `PairMap` nests that, as Solidity lays out
+//! `mapping`s, so tools that read Solidity's layout read ours.
+
+use abi::{Address, U256, Word};
+use core::marker::{Model, PhantomData};
+use crate::raw;
+
+/// A value that fits one storage word. A word never stored reads as 0, which each type decodes to its zero.
+pub trait StorageValue: Copy {
+    ghost encode: { Self → List ℕ };
+    ghost decode: { List ℕ → Self };
+
+    #[total]
+    fn to_word(self) -> Word
+        ensures { result ≡ encode self };
+
+    #[total]
+    fn from_word(word: Word) -> Self
+        ensures { result ≡ decode word };
+}
+
+impl StorageValue for Word {
+    ghost encode = { λ word. word };
+    ghost decode = { λ word. word };
+
+    fn to_word(self) -> Word {
+        self
+    }
+
+    fn from_word(word: Word) -> Word {
+        word
+    }
+}
+
+impl StorageValue for U256 {
+    ghost encode = { λ n. specs.abi.word_of n };
+    ghost decode = { λ word. specs.abi.number_of word };
+
+    fn to_word(self) -> Word {
+        U256::to_word(self)
+    }
+
+    fn from_word(word: Word) -> U256 {
+        U256::from_word(word)
+    }
+}
+
+impl StorageValue for u128 {
+    ghost encode = { λ n. specs.abi.word_of n };
+    ghost decode = { λ word. specs.abi.number_of word % 2 ^ 128 };
+
+    fn to_word(self) -> Word {
+        U256::from_u128(self).to_word()
+    }
+
+    fn from_word(word: Word) -> u128 {
+        let mut low = [0u8; 16];
+        for i in 0..16 {
+            low[i] = word[16 + i];
+        }
+        u128::from_be_bytes(low)
+    }
+}
+
+impl StorageValue for bool {
+    ghost encode = { λ b. specs.abi.word_of (cond b 1 0) };
+    ghost decode = { λ word. not (eqb (specs.abi.number_of word) 0) };
+
+    fn to_word(self) -> Word {
+        let mut word = [0u8; 32];
+        if self {
+            word[31] = 1;
+        }
+        word
+    }
+
+    fn from_word(word: Word) -> bool {
+        word != [0u8; 32]
+    }
+}
+
+impl StorageValue for Address {
+    ghost encode = { λ who. specs.abi.address_word who };
+    ghost decode = { λ word. drop 12 word };
+
+    fn to_word(self) -> Word {
+        Address::to_word(self)
+    }
+
+    fn from_word(word: Word) -> Address {
+        let mut bytes = [0u8; 20];
+        for i in 0..20 {
+            bytes[i] = word[12 + i];
+        }
+        Address::from_bytes(bytes)
+    }
+}
+
+/// One value at a fixed storage slot. A clause sees the slot's key.
+#[derive(Clone, Copy)]
+pub struct Slot<T: StorageValue> {
+    key: Word,
+    kind: PhantomData<T>,
+}
+
+impl<T: StorageValue> Model for Slot<T> {
+    ghost Value = { List ℕ };
+    ghost Slot = { λ key _. key };
+}
+
+impl<T: StorageValue> Slot<T> {
+    /// The slot numbered `number`.
+    #[total]
+    pub fn at(number: u64) -> Slot<T>
+        ensures { result ≡ specs.abi.word_of number }
+    {
+        Slot { key: number_word(number), kind: PhantomData }
+    }
+
+    /// Its value; the type's zero if it was never set.
+    #[partial]
+    #[unconfined]
+    pub fn get(&self) -> T
+        ensures { specs.Loaded self.now T-StorageValue.decode result }
+        panics_only_if { ⊥ }
+        spec { λ run. limited_to (λ _ _. call_named "sload") this-clauses run }
+    {
+        T::from_word(raw::sload(&self.key))
+    }
+
+    /// Sets its value.
+    #[partial]
+    #[unconfined]
+    pub fn set(&self, value: T)
+        ensures { specs.Stored self.now (T-StorageValue.encode value) }
+        panics_only_if { ⊥ }
+        spec { λ run. limited_to (λ _ _ _. call_named "sstore") this-clauses run }
+    {
+        raw::sstore(&self.key, &value.to_word());
+    }
+}
+
+/// A value of type `V` for every key of type `K`, each at its own key. A clause sees the map's slot.
+#[derive(Clone, Copy)]
+pub struct Map<K: StorageValue, V: StorageValue> {
+    slot: Word,
+    kinds: PhantomData<(K, V)>,
+}
+
+impl<K: StorageValue, V: StorageValue> Model for Map<K, V> {
+    ghost Value = { List ℕ };
+    ghost Map = { λ slot _. slot };
+}
+
+impl<K: StorageValue, V: StorageValue> Map<K, V> {
+    /// The map at slot `number`.
+    #[total]
+    pub fn at(number: u64) -> Map<K, V>
+        ensures { result ≡ specs.abi.word_of number }
+    {
+        Map { slot: number_word(number), kinds: PhantomData }
+    }
+
+    /// The storage key of `key`'s value.
+    #[partial]
+    #[unconfined]
+    pub fn key_of(&self, key: K) -> Word
+        ensures { specs.Hashed (K-StorageValue.encode key ++ self.now) result }
+        panics_only_if { ⊥ }
+        spec { λ run. limited_to (λ _ _ _. call_named "keccak") this-clauses run }
+    {
+        raw::keccak(&joined(&key.to_word(), &self.slot))
+    }
+
+    /// The value for `key`; the type's zero if it was never set.
+    #[partial]
+    #[unconfined]
+    pub fn get(&self, key: K) -> V
+        ensures {
+            (place : List ℕ) × specs.Hashed (K-StorageValue.encode key ++ self.now) place
+            × specs.Loaded place V-StorageValue.decode result
+        }
+        panics_only_if { ⊥ }
+        spec { λ run. limited_to (λ _ _ _. call_named "keccak" ∪ call_named "sload") this-clauses run }
+    {
+        V::from_word(raw::sload(&self.key_of(key)))
+    }
+
+    /// Sets the value for `key`.
+    #[partial]
+    #[unconfined]
+    pub fn set(&self, key: K, value: V)
+        ensures {
+            (place : List ℕ) × specs.Hashed (K-StorageValue.encode key ++ self.now) place
+            × specs.Stored place (V-StorageValue.encode value)
+        }
+        panics_only_if { ⊥ }
+        spec { λ run. limited_to (λ _ _ _ _. call_named "keccak" ∪ call_named "sstore") this-clauses run }
+    {
+        raw::sstore(&self.key_of(key), &value.to_word());
+    }
+}
+
+/// A value of type `V` for every pair of keys, as Solidity's `mapping(K1 => mapping(K2 => V))`.
+#[derive(Clone, Copy)]
+pub struct PairMap<K1: StorageValue, K2: StorageValue, V: StorageValue> {
+    slot: Word,
+    kinds: PhantomData<(K1, K2, V)>,
+}
+
+impl<K1: StorageValue, K2: StorageValue, V: StorageValue> Model for PairMap<K1, K2, V> {
+    ghost Value = { List ℕ };
+    ghost PairMap = { λ slot _. slot };
+}
+
+impl<K1: StorageValue, K2: StorageValue, V: StorageValue> PairMap<K1, K2, V> {
+    /// The map at slot `number`.
+    #[total]
+    pub fn at(number: u64) -> PairMap<K1, K2, V>
+        ensures { result ≡ specs.abi.word_of number }
+    {
+        PairMap { slot: number_word(number), kinds: PhantomData }
+    }
+
+    /// The storage key of the value for `first` and `second`.
+    #[partial]
+    #[unconfined]
+    pub fn key_of(&self, first: K1, second: K2) -> Word
+        ensures { specs.PairPlace self.now (K1-StorageValue.encode first) (K2-StorageValue.encode second) result }
+        panics_only_if { ⊥ }
+        spec { λ run. limited_to (λ _ _ _ _. call_named "keccak") this-clauses run }
+    {
+        let inner = raw::keccak(&joined(&first.to_word(), &self.slot));
+        raw::keccak(&joined(&second.to_word(), &inner))
+    }
+
+    /// The value for `first` and `second`; the type's zero if it was never set.
+    #[partial]
+    #[unconfined]
+    pub fn get(&self, first: K1, second: K2) -> V
+        ensures {
+            (place : List ℕ) × specs.PairPlace self.now (K1-StorageValue.encode first) (K2-StorageValue.encode second) place
+            × specs.Loaded place V-StorageValue.decode result
+        }
+        panics_only_if { ⊥ }
+        spec { λ run. limited_to (λ _ _ _ _. call_named "keccak" ∪ call_named "sload") this-clauses run }
+    {
+        V::from_word(raw::sload(&self.key_of(first, second)))
+    }
+
+    /// Sets the value for `first` and `second`.
+    #[partial]
+    #[unconfined]
+    pub fn set(&self, first: K1, second: K2, value: V)
+        ensures {
+            (place : List ℕ) × specs.PairPlace self.now (K1-StorageValue.encode first) (K2-StorageValue.encode second) place
+            × specs.Stored place (V-StorageValue.encode value)
+        }
+        panics_only_if { ⊥ }
+        spec { λ run. limited_to (λ _ _ _ _ _. call_named "keccak" ∪ call_named "sstore") this-clauses run }
+    {
+        raw::sstore(&self.key_of(first, second), &value.to_word());
+    }
+}
+
+#[total]
+fn number_word(number: u64) -> Word
+    ensures { result ≡ specs.abi.word_of number }
+{
+    U256::from_u128(number as u128).to_word()
+}
+
+#[total]
+fn joined(first: &Word, second: &Word) -> [u8; 64]
+    ensures { result ≡ first.now ++ second.now }
+{
+    let mut data = [0u8; 64];
+    for i in 0..32 {
+        data[i] = first[i];
+        data[32 + i] = second[i];
+    }
+    data
+}
