@@ -64,3 +64,41 @@ fn parse_port(text: &str) -> Result<u16, RpcError> {
     }
     text.parse().map_err(|_| RpcError::BadUrl)
 }
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn parts(url: &str) -> (String, u16, String, String) {
+        let endpoint = Endpoint::parse(url).unwrap();
+        let authority = endpoint.authority();
+        (endpoint.host, endpoint.port, endpoint.path, authority)
+    }
+
+    #[test]
+    fn reads_host_port_and_path() {
+        let expected = ("127.0.0.1".to_string(), 8545, "/rpc/v1".to_string(), "127.0.0.1:8545".to_string());
+        assert_eq!(parts("http://127.0.0.1:8545/rpc/v1"), expected);
+    }
+
+    #[test]
+    fn defaults_to_port_80_and_the_root() {
+        let expected = ("node.local".to_string(), 80, "/".to_string(), "node.local".to_string());
+        assert_eq!(parts("http://node.local"), expected);
+    }
+
+    #[test]
+    fn reads_a_bracketed_ipv6_host() {
+        let expected = ("::1".to_string(), 8545, "/".to_string(), "[::1]:8545".to_string());
+        assert_eq!(parts("http://[::1]:8545/"), expected);
+    }
+
+    #[test]
+    fn refuses_other_schemes_credentials_and_bad_ports() {
+        for url in ["https://node:8545/", "node:8545", "http://user@node/", "http://node:port/", "http://node:99999/",
+            "http://:8545/", "http://node/a b", "http://[::1/"]
+        {
+            assert!(Endpoint::parse(url).is_err());
+        }
+    }
+}

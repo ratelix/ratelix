@@ -215,3 +215,62 @@ fn io_error(error: std::io::Error) -> RpcError {
         kind => RpcError::Io(kind),
     }
 }
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn reply(text: &str) -> (u16, Option<Vec<u8>>) {
+        let head = read_head(text.as_bytes()).unwrap().unwrap();
+        let body = complete_body(&head, &text.as_bytes()[head.size..]).unwrap();
+        (head.status, body)
+    }
+
+    #[test]
+    fn reads_a_body_framed_by_its_length() {
+        let text = "HTTP/1.1 200 OK\r\nContent-Type: application/json\r\ncontent-length: 2\r\n\r\n{}";
+        assert_eq!(reply(text), (200, Some(b"{}".to_vec())));
+    }
+
+    #[test]
+    fn waits_for_the_rest_of_a_body() {
+        assert_eq!(reply("HTTP/1.1 200 OK\r\nContent-Length: 5\r\n\r\n{}"), (200, None));
+        assert!(read_head(b"HTTP/1.1 200 OK\r\nContent-Le").unwrap().is_none());
+    }
+
+    #[test]
+    fn joins_chunks() {
+        let text = "HTTP/1.1 200 OK\r\nTransfer-Encoding: chunked\r\n\r\n\
+            2;x=y\r\n{\"\r\nD\r\na\":\"0123456\"}\r\n0\r\n\r\n";
+        assert_eq!(reply(text), (200, Some(b"{\"a\":\"0123456\"}".to_vec())));
+    }
+
+    #[test]
+    fn refuses_a_bad_chunk() {
+        assert_eq!(dechunk(b"2\r\nabc\r\n0\r\n\r\n"), Err(RpcError::BadHttp));
+        assert_eq!(dechunk(b"zz\r\n0\r\n\r\n"), Err(RpcError::BadHttp));
+        assert_eq!(dechunk(b"123456789\r\n"), Err(RpcError::BadHttp));
+    }
+
+    #[test]
+    fn reads_the_status_and_refuses_other_protocols() {
+        assert_eq!(status_of("HTTP/1.1 503 Service Unavailable"), Ok(503));
+        assert_eq!(status_of("HTTP/1.0 200"), Ok(200));
+        assert_eq!(status_of("HTTP/2 200 OK"), Err(RpcError::BadHttp));
+        assert_eq!(status_of("HTTP/1.1 20 OK"), Err(RpcError::BadHttp));
+    }
+
+    #[test]
+    fn refuses_a_length_over_the_bound() {
+        assert_eq!(content_length("16777217"), Err(RpcError::TooLarge));
+        assert_eq!(content_length("-1"), Err(RpcError::BadHttp));
+    }
+
+    #[test]
+    fn keeps_a_body_framed_by_closing() {
+        let text = b"HTTP/1.1 200 OK\r\n\r\n[]";
+        let head = read_head(text).unwrap();
+        let (head, body) = body_at_close(head, text).unwrap();
+        assert_eq!((head.status, body), (200, b"[]".to_vec()));
+    }
+}
