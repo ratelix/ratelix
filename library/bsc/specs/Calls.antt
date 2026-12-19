@@ -3,11 +3,11 @@
 -- What the wrappers in `raw` say of a system call. The call table of `spec/bsc` says what each call may answer.
 
 from Prim.Native.String use String
-from RattleGenerated.Prelude use Bool, Err, List, Ok, Result, cond, eqb, length, not, pos, ℕ, ℤ, ◌++◌, ◌≡◌
+from RattleGenerated.Prelude use Bool, Err, List, Ok, Result, cond, drop, eqb, length, ltb, not, pos, ℕ, ℤ, ◌++◌, ◌∷◌, ◌≡◌
 from Rattle.abi.specs use address_word, number_of, word_of
 from Rattle.abi.types use selectors-APPROVAL_TOPIC as approval_topic, selectors-TRANSFER_TOPIC as transfer_topic
 from RatelixBsc.Calls use Exchange, IsCall, SystemRequest
-from std.List use [], ◌∷◌
+from std.List use []
 
 -- A request names its call, gives its numbers and sizes, and the bytes each pointer it passes points to.
 abbrev pub request : (name : String) (arguments : List ℕ) (sent : List (List ℕ)) → SystemRequest
@@ -78,3 +78,16 @@ abbrev pub StaticCalled : (to input : List ℕ) → Result (List ℕ) (List ℕ)
 StaticCalled to input result =
     (succeeded : Bool) × Made (request "staticcall" [ length input, 0 ] [ to, input ]) [ [] ] (flag succeeded)
     × (data : List ℕ) × ReadBack data × (result ≡ cond succeeded (Ok data) (Err data))
+
+-- CREATE2's address (EIP-1014): the last 20 bytes of keccak(0xff ++ deployer ++ salt ++ init code hash).
+abbrev pub Create2Address : (deployer salt code_hash address : List ℕ) → Type 0
+Create2Address deployer salt code_hash address =
+    (hash : List ℕ) × Hashed (255 ∷ deployer ++ salt ++ code_hash) hash × (address ≡ drop 12 hash)
+
+-- The address of the pair of `a` and `b`: CREATE2 by the factory, with the hash of the lower address then the other
+-- as its salt.
+abbrev pub PairAddress : (factory code_hash a b pair : List ℕ) → Type 0
+PairAddress factory code_hash a b pair =
+    (salt : List ℕ)
+    × Hashed (cond (ltb (number_of a) (number_of b)) (a ++ b) (b ++ a)) salt
+    × Create2Address factory salt code_hash pair

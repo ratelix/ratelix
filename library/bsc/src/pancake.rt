@@ -1,0 +1,229 @@
+// SPDX-License-Identifier: Apache-2.0
+
+//! PancakeSwap V2: its factory and pair calls, and the CREATE2 rule that gives a pair's address with no call.
+
+use abi::selectors::{CREATE_PAIR, GET_PAIR, GET_RESERVES, MINT, SYNC};
+use abi::{Address, DecodeError, Reader, U256, Word, Writer};
+use alloc::vec::Vec;
+use crate::call::{call, static_call};
+use crate::raw;
+
+/// A network where PancakeSwap V2 runs at known addresses.
+#[derive(Clone, Copy, PartialEq, Eq)]
+pub enum Network {
+    Mainnet,
+    Chapel,
+}
+
+/// PancakeSwap V2's factory, WBNB and the pair's init code hash on one network.
+#[derive(Clone, Copy)]
+pub struct Deployment {
+    pub factory: Address,
+    pub wbnb: Address,
+    pub init_code_hash: Word,
+}
+
+/// Why a call to PancakeSwap gave no answer.
+#[derive(Drop)]
+pub enum PancakeError {
+    /// The two tokens were the same.
+    SameToken,
+    /// The call reverted with this data.
+    Reverted(Vec<u8>),
+    /// What it returned was not what its ABI says.
+    Malformed(DecodeError),
+}
+
+/// What a pair holds, as of its last update, and the block time of that update.
+#[derive(Clone, Copy)]
+pub struct Reserves {
+    pub reserve0: u128,
+    pub reserve1: u128,
+    pub block_timestamp_last: u32,
+}
+
+const CREATE2_PREFIX: u8 = 0xff;
+const NO_VALUE: u128 = 0;
+
+// pancakeswap/pancake-swap-sdk at 38b00a59d8ff04bac61d0d12fa9b94af80808392: src/constants.ts lines 22, 27, 29 and 34
+// give the factories and init code hashes, and src/entities/token.ts lines 71 and 79 the WBNB addresses.
+const MAINNET: Deployment = Deployment {
+    factory: Address::from_bytes([
+        0xca, 0x14, 0x3c, 0xe3, 0x2f, 0xe7, 0x8f, 0x1f, 0x70, 0x19, 0xd7, 0xd5, 0x51, 0xa6, 0x40, 0x2f, 0xc5, 0x35, 0x0c,
+        0x73,
+    ]),
+    wbnb: Address::from_bytes([
+        0xbb, 0x4c, 0xdb, 0x9c, 0xbd, 0x36, 0xb0, 0x1b, 0xd1, 0xcb, 0xae, 0xbf, 0x2d, 0xe0, 0x8d, 0x91, 0x73, 0xbc, 0x09,
+        0x5c,
+    ]),
+    init_code_hash: [
+        0x00, 0xfb, 0x7f, 0x63, 0x07, 0x66, 0xe6, 0xa7, 0x96, 0x04, 0x8e, 0xa8, 0x7d, 0x01, 0xac, 0xd3, 0x06, 0x8e, 0x8f,
+        0xf6, 0x7d, 0x07, 0x81, 0x48, 0xa3, 0xfa, 0x3f, 0x4a, 0x84, 0xf6, 0x9b, 0xd5,
+    ],
+};
+
+const CHAPEL: Deployment = Deployment {
+    factory: Address::from_bytes([
+        0x67, 0x25, 0xf3, 0x03, 0xb6, 0x57, 0xa9, 0x45, 0x1d, 0x8b, 0xa6, 0x41, 0x34, 0x8b, 0x67, 0x61, 0xa6, 0xcc, 0x7a,
+        0x17,
+    ]),
+    wbnb: Address::from_bytes([
+        0xae, 0x13, 0xd9, 0x89, 0xda, 0xc2, 0xf0, 0xde, 0xbf, 0xf4, 0x60, 0xac, 0x11, 0x2a, 0x83, 0x7c, 0x89, 0xba, 0xa7,
+        0xcd,
+    ]),
+    init_code_hash: [
+        0xd0, 0xd4, 0xc4, 0xcd, 0x08, 0x48, 0xc9, 0x3c, 0xb4, 0xfd, 0x1f, 0x49, 0x8d, 0x70, 0x13, 0xee, 0x6b, 0xfb, 0x25,
+        0x78, 0x3e, 0xa2, 0x15, 0x93, 0xd5, 0x83, 0x4f, 0x5d, 0x25, 0x0e, 0xce, 0x66,
+    ],
+};
+
+impl Network {
+    /// Where PancakeSwap V2 runs on this network.
+    #[total]
+    pub fn deployment(self) -> Deployment {
+        match self {
+            Network::Mainnet => MAINNET,
+            Network::Chapel => CHAPEL,
+        }
+    }
+}
+
+/// The two tokens in a pair's order, the lower address first, or `SameToken`.
+#[total]
+pub fn sort_tokens(a: Address, b: Address) -> Result<(Address, Address), PancakeError>
+    ensures {
+        elim result [
+        | Ok pair ↦ (specs.abi.number_of pair.0 < specs.abi.number_of pair.1)
+            × ((pair.0 ≡ a × pair.1 ≡ b) ⊎ (pair.0 ≡ b × pair.1 ≡ a))
+        | Err _ ↦ a ≡ b
+        ]
+    }
+{
+    let (first, second) = (a.to_bytes(), b.to_bytes());
+    for i in 0..first.len() {
+        if first[i] < second[i] {
+            return Ok((a, b));
+        }
+        if first[i] > second[i] {
+            return Ok((b, a));
+        }
+    }
+    Err(PancakeError::SameToken)
+}
+
+/// The address of the pair of `a` and `b`, which the factory creates by CREATE2 with the hash of the sorted tokens as
+/// its salt, whether or not it exists yet.
+#[partial]
+#[unconfined]
+pub fn pair_address(deployment: &Deployment, a: Address, b: Address) -> Result<Address, PancakeError>
+    ensures {
+        elim result [
+        | Ok pair ↦ specs.PairAddress deployment.now.factory deployment.now.init_code_hash a b pair
+        | Err _ ↦ a ≡ b
+        ]
+    }
+    panics_only_if { ⊥ }
+    spec { λ run. limited_to (λ _ _ _ _. call_named "keccak" ∪ call_named "exit") this-clauses run }
+{
+    let (token0, token1) = sort_tokens(a, b)?;
+    let mut tokens = Vec::new();
+    tokens.extend_from_slice(&token0.to_bytes());
+    tokens.extend_from_slice(&token1.to_bytes());
+    let salt = raw::keccak(&tokens);
+    Ok(create2_address(deployment.factory, &salt, &deployment.init_code_hash))
+}
+
+/// The pair of `a` and `b` that the factory knows, or the zero address if it has none.
+#[partial]
+#[unconfined]
+pub fn get_pair(deployment: &Deployment, a: Address, b: Address) -> Result<Address, PancakeError>
+    panics_only_if { ⊥ }
+{
+    let answer = static_call(deployment.factory, &two_addresses(GET_PAIR, a, b))?;
+    Ok(Reader::of_data(&answer).address(0)?)
+}
+
+/// Has the factory create the pair of `a` and `b`, and gives its address. The factory refuses a pair that exists.
+#[partial]
+#[unconfined]
+pub fn create_pair(deployment: &Deployment, a: Address, b: Address) -> Result<Address, PancakeError>
+    panics_only_if { ⊥ }
+{
+    let answer = call(deployment.factory, NO_VALUE, &two_addresses(CREATE_PAIR, a, b))?;
+    Ok(Reader::of_data(&answer).address(0)?)
+}
+
+/// Has `pair` mint liquidity tokens to `to` for whatever it holds above its reserves, and gives how many.
+#[partial]
+#[unconfined]
+pub fn mint(pair: Address, to: Address) -> Result<U256, PancakeError>
+    panics_only_if { ⊥ }
+{
+    let mut input = Writer::new(1);
+    input.address(to);
+    let answer = call(pair, NO_VALUE, &input.finish_call(MINT))?;
+    Ok(Reader::of_data(&answer).uint256(0)?)
+}
+
+/// Has `pair` set its reserves to what it holds.
+#[partial]
+#[unconfined]
+pub fn sync(pair: Address) -> Result<(), PancakeError>
+    panics_only_if { ⊥ }
+{
+    call(pair, NO_VALUE, &Writer::new(0).finish_call(SYNC))?;
+    Ok(())
+}
+
+/// `pair`'s reserves.
+#[partial]
+#[unconfined]
+pub fn get_reserves(pair: Address) -> Result<Reserves, PancakeError>
+    panics_only_if { ⊥ }
+{
+    let answer = static_call(pair, &Writer::new(0).finish_call(GET_RESERVES))?;
+    let reader = Reader::of_data(&answer);
+    let reserve0 = reader.amount(0)?;
+    let reserve1 = reader.amount(1)?;
+    let time = reader.amount(2)?;
+    if time > u32::MAX as u128 {
+        return Err(PancakeError::Malformed(DecodeError::TooLarge));
+    }
+    Ok(Reserves { reserve0, reserve1, block_timestamp_last: time as u32 })
+}
+
+impl From<Vec<u8>> for PancakeError {
+    fn from(revert_data: Vec<u8>) -> PancakeError {
+        PancakeError::Reverted(revert_data)
+    }
+}
+
+impl From<DecodeError> for PancakeError {
+    fn from(problem: DecodeError) -> PancakeError {
+        PancakeError::Malformed(problem)
+    }
+}
+
+/// The address CREATE2 gives: the last 20 bytes of keccak(0xff ++ deployer ++ salt ++ init code hash), per EIP-1014.
+#[partial]
+#[unconfined]
+fn create2_address(deployer: Address, salt: &Word, init_code_hash: &Word) -> Address
+    ensures { specs.Create2Address deployer salt.now init_code_hash.now result }
+    panics_only_if { ⊥ }
+    spec { λ run. limited_to (λ _ _ _ _. call_named "keccak" ∪ call_named "exit") this-clauses run }
+{
+    let mut packed = Vec::new();
+    packed.push(CREATE2_PREFIX);
+    packed.extend_from_slice(&deployer.to_bytes());
+    packed.extend_from_slice(salt);
+    packed.extend_from_slice(init_code_hash);
+    Address::from_word_end(&raw::keccak(&packed))
+}
+
+#[total]
+fn two_addresses(selector: abi::Selector, first: Address, second: Address) -> Vec<u8> {
+    let mut input = Writer::new(2);
+    input.address(first);
+    input.address(second);
+    input.finish_call(selector)
+}

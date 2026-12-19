@@ -6,6 +6,7 @@ pub mod bep20;
 pub mod call;
 pub mod env;
 pub mod event;
+pub mod pancake;
 mod raw;
 pub mod storage;
 pub mod transient;
