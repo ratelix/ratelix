@@ -82,7 +82,7 @@ table.
 |---|---|---|
 | `spec/`, `spec/bsc/`, `spec/evm/` | the other two of these | `rattle/logic/`, `antt/lib/`, `antt/port/seplogic/` |
 | `theory/` | `spec/`, `spec/bsc/`, `spec/evm/` | `rattle/logic/` |
-| `compiler/` | `spec/`, `spec/bsc/`, `spec/evm/` | `rattle/logic/semantics/`, `rattle/compiler/mir/`, `rattle/bootstrap/backend/`, `rattle/bootstrap/imports`, `rattle/bootstrap/modules.sh`, `rattle/reference/stage0/`, `rattle/library/std/`, `rattle/library/bump/`, `antt/lib/` |
+| `compiler/` | `spec/`, `spec/bsc/`, `spec/evm/` | `rattle/logic/semantics/`, `rattle/compiler/mir/`, `rattle/bootstrap/backend/`, `rattle/bootstrap/imports`, `rattle/bootstrap/modules.sh`, `rattle/reference/stage0/`, `rattle/library/std/`, `antt/lib/` |
 | `compiler/proof/` | `spec/`, `spec/bsc/`, `spec/evm/`, `theory/`, `compiler/` | `rattle/bootstrap/proof/`, `rattle/logic/`, `antt/lib/` |
 | `library/abi/` | nothing | `rattle/library/core/`, `rattle/library/alloc/` |
 | `library/bsc/` | `library/abi/`, `spec/`, `spec/bsc/` | `rattle/library/core/`, `rattle/library/alloc/` |

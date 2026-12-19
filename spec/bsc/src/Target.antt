@@ -5,7 +5,8 @@ from std.Bool use false
 -- keep it. A contract has one thread and one region of memory.
 abbrev pub bsc : Target
 bsc = record x86_64 {
-  has_mapping = false;
+  -- The backend lowers map_pages to EVM memory growth, paid for word by word as it is touched.
+  has_mapping = true;
   has_threads = false;
   has_thread_locals = false;
 }
