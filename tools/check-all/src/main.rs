@@ -4,6 +4,7 @@ mod commits;
 mod comments;
 mod git;
 mod history;
+mod opcodes;
 mod outcome;
 mod private;
 mod repository;
@@ -29,6 +30,7 @@ const CHECKS: &[Check] = &[
     Check { name: "tickets", rules: "RX-11, RX-15", run: tickets::run },
     Check { name: "comments", rules: "RX-11", run: comments::run },
     Check { name: "structure", rules: "RX-02 to RX-06", run: structure::run },
+    Check { name: "opcodes", rules: "RX-19", run: opcodes::run },
 ];
 
 fn main() -> ExitCode {
