@@ -18,6 +18,11 @@ pub fn call(to: Address, value: &Word, input: &[u8]) -> bool
     }
     panics_only_if { ⊥ }
     spec { λ run. limited_to (λ _ _ _ _. call_named "call") this-clauses run }
+    always io { specs.Own (specs.Appends (specs.call_request to value.now input.now) io.old) io.log }
+    ensures io {
+        (it : specs.Appends (specs.call_request to value.now input.now) io.old io.new)
+        × (it.call.received ≡ [ [] ]) × (it.call.result ≡ specs.flag result)
+    }
 {
     let account = to.to_bytes();
     // Safety: each pointer covers its stated size and lives across the call; an output of size 0 is never written.
@@ -43,6 +48,11 @@ pub fn static_call(to: Address, input: &[u8]) -> bool
     }
     panics_only_if { ⊥ }
     spec { λ run. limited_to (λ _ _ _. call_named "staticcall") this-clauses run }
+    always io { specs.Own (specs.Appends (specs.static_call_request to input.now) io.old) io.log }
+    ensures io {
+        (it : specs.Appends (specs.static_call_request to input.now) io.old io.new)
+        × (it.call.received ≡ [ [] ]) × (it.call.result ≡ specs.flag result)
+    }
 {
     let account = to.to_bytes();
     // Safety: each pointer covers its stated size and lives across the call; an output of size 0 is never written.
@@ -85,6 +95,8 @@ pub fn return_data() -> Vec<u8>
         λ run. limited_to
             (λ _. call_named "returndatasize" ∪ call_named "returndatacopy" ∪ call_named "exit") this-clauses run
     }
+    always io { specs.Own (specs.ReadingBack io.old) io.log }
+    ensures io { specs.ReadsBack io.old io.new result }
 {
     // Safety: the call takes no pointer.
     let answer = unsafe { super::table::returndatasize() };
@@ -108,6 +120,8 @@ pub fn log(topics: &[Word], data: &[u8])
     }
     panics_only_if { ⊥ }
     spec { λ run. limited_to (λ _ _ _. call_named "log" ∪ call_named "exit") this-clauses run }
+    always io { specs.Own (specs.Appends (specs.log_request topics.now data.now) io.old) io.log }
+    ensures io { specs.Appends (specs.log_request topics.now data.now) io.old io.new }
 {
     // Safety: `topics` holds its length of 32-byte words and `data` its length of bytes; the call only reads them.
     let status = unsafe { super::table::log(topics.as_ptr(), topics.len(), data.as_ptr(), data.len()) };

@@ -4,6 +4,10 @@ The crate a BNB Smart Chain contract is written against. Its only `unsafe` code 
 declarations, one safe wrapper for each call the crate makes, and `Heap`, the allocator. A call that answers -1 and fills nothing is never
 taken for success: the wrapper reverts, and `call` and `static_call` count it as failure.
 
+Each wrapper in `raw`, and `Slot::get` and `set`, `event::emit`, the lock, `call` and `static_call`, says in
+`ensures io` which system calls it added to the trace, and in `always io` that every call it makes is the next of
+those. A contract's promises about its trace are proved from these.
+
 | Module | What it gives a contract |
 |---|---|
 | `env` | The caller, this contract's address, the call's value, balances, the block's time, number and chain ID |

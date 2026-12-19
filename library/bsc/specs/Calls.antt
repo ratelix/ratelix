@@ -3,11 +3,13 @@
 -- What the wrappers in `raw` say of a system call. The call table of `spec/bsc` says what each call may answer.
 
 from Prim.Native.String use String
-from RattleGenerated.Prelude use Bool, Err, List, Ok, Result, cond, drop, eqb, length, ltb, not, pos, ℕ, ℤ, ◌++◌, ◌∷◌, ◌≡◌
+from RattleGenerated.Prelude use
+    Bool, Err, List, Ok, Result, cond, drop, eqb, length, ltb, not, pos, ℕ, ℤ, ◌++◌, ◌∷◌, ◌≡◌, ◌⊎◌
 from Rattle.abi.specs use address_word, number_of, word_of
 from Rattle.abi.types use selectors-APPROVAL_TOPIC as approval_topic, selectors-TRANSFER_TOPIC as transfer_topic
 from RattleDenotation.Platform use Exchange, SystemRequest
 from std.List use []
+pub from RatelixBsc.Trace use Own
 
 -- A request names its call, gives its numbers and sizes, and the bytes each pointer it passes points to.
 abbrev pub request : (name : String) (arguments : List ℕ) (sent : List (List ℕ)) → SystemRequest
@@ -16,6 +18,47 @@ request name arguments sent = record { name = name; arguments = arguments; sent 
 -- `call` is the exchange that answered `asked`.
 abbrev pub IsCall : SystemRequest → Exchange → Type 0
 IsCall asked call = call.request ≡ asked
+
+-- For `always io` and `ensures io`: after `before`, the function made one call, which answered `asked`.
+pub record Appends (asked : SystemRequest) (before after : List Exchange) : Type 0 where
+  pub call : Exchange
+  pub is_call : IsCall asked call
+  pub is_next : before ++ [ call ] ≡ after
+
+-- For `always io` of a function whose only call, `exit`, never returns.
+abbrev pub MakesNoCall : List Exchange → Type 0
+MakesNoCall _ = ⊥
+
+abbrev pub load_request : (key : List ℕ) → SystemRequest
+load_request key = request "sload" [] [ key ]
+
+abbrev pub store_request : (key word : List ℕ) → SystemRequest
+store_request key word = request "sstore" [] [ key, word ]
+
+abbrev pub recall_request : (key : List ℕ) → SystemRequest
+recall_request key = request "tload" [] [ key ]
+
+abbrev pub keep_request : (key word : List ℕ) → SystemRequest
+keep_request key word = request "tstore" [] [ key, word ]
+
+abbrev pub joined : List (List ℕ) → List ℕ
+joined [] = []
+joined (part ∷ rest) = part ++ joined rest
+
+abbrev pub log_request : (topics : List (List ℕ)) (data : List ℕ) → SystemRequest
+log_request topics data = request "log" [ length topics, length data ] [ joined topics, data ]
+
+abbrev pub call_request : (to value input : List ℕ) → SystemRequest
+call_request to value input = request "call" [ length input, 0 ] [ to, value, input ]
+
+abbrev pub static_call_request : (to input : List ℕ) → SystemRequest
+static_call_request to input = request "staticcall" [ length input, 0 ] [ to, input ]
+
+abbrev pub size_request : SystemRequest
+size_request = request "returndatasize" [] []
+
+abbrev pub copy_request : (size : ℕ) → SystemRequest
+copy_request size = request "returndatacopy" [ 0, size ] []
 
 -- The call was made, wrote these bytes into its buffers in order, and gave this result.
 abbrev pub Made : SystemRequest → (received : List (List ℕ)) (result : ℤ) → Type 0
@@ -29,15 +72,26 @@ Answered asked received = (call : Exchange) × IsCall asked call × (call.receiv
 abbrev pub flag : Bool → ℤ
 flag b = pos (cond b 1 0)
 
-abbrev pub joined : List (List ℕ) → List ℕ
-joined [] = []
-joined (part ∷ rest) = part ++ joined rest
-
 -- What the last call gave back: its size, then a copy of all of it.
 abbrev pub ReadBack : List ℕ → Type 0
-ReadBack data =
-    Made (request "returndatasize" [] []) [] (pos (length data))
-    × Answered (request "returndatacopy" [ 0, length data ] []) [ data ]
+ReadBack data = Made size_request [] (pos (length data)) × Answered (copy_request (length data)) [ data ]
+
+abbrev pub result_size : Exchange → ℕ
+result_size call = elim call.result [ pos n ↦ n | _ ↦ 0 ]
+
+-- After `before`, the last call's size was asked, and then perhaps a copy of its data: a point along `ReadsBack`.
+abbrev pub ReadingBack : (before now : List Exchange) → Type 0
+ReadingBack before now =
+    (size : Exchange) × IsCall size_request size
+    × ((before ++ [ size ] ≡ now)
+      ⊎ ((copy : Exchange) × IsCall (copy_request (result_size size)) copy × (before ++ [ size, copy ] ≡ now)))
+
+-- After `before`, the last call's data was read back whole: its size, then a copy of all of it.
+abbrev pub ReadsBack : (before after : List Exchange) (data : List ℕ) → Type 0
+ReadsBack before after data =
+    (size : Exchange) × IsCall size_request size × (size.result ≡ pos (length data))
+    × (copy : Exchange) × IsCall (copy_request (length data)) copy × (copy.received ≡ [ data ])
+    × (before ++ [ size, copy ] ≡ after)
 
 -- `out` is the Keccak-256 hash of `data`, as the `keccak` call gave it.
 abbrev pub Hashed : (data out : List ℕ) → Type 0
@@ -50,17 +104,24 @@ Collide a b = ¬ (a ≡ b) × (hash : List ℕ) × Hashed a hash × Hashed b has
 
 -- `value` is what the word stored under `key` decodes to.
 abbrev pub Loaded : {A : Type 0} → (key : List ℕ) → (decode : List ℕ → A) → A → Type 0
-Loaded key decode value = (stored : List ℕ) × Answered (request "sload" [] [ key ]) [ stored ] × (value ≡ decode stored)
+Loaded key decode value = (stored : List ℕ) × Answered (load_request key) [ stored ] × (value ≡ decode stored)
 
 abbrev pub Stored : (key word : List ℕ) → Type 0
-Stored key word = Answered (request "sstore" [] [ key, word ]) []
+Stored key word = Answered (store_request key word) []
+
+-- After `before`, the function loaded `key` once, and the word it got decodes to `value`.
+abbrev pub LoadedAfter : {A : Type 0} → (key : List ℕ) → (decode : List ℕ → A) → A → (before after : List Exchange)
+    → Type 0
+LoadedAfter key decode value before after =
+    (it : Appends (load_request key) before after) × (stored : List ℕ) × (it.call.received ≡ [ stored ])
+    × (value ≡ decode stored)
 
 -- As `Loaded` and `Stored`, for transient storage.
 abbrev pub Recalled : {A : Type 0} → (key : List ℕ) → (decode : List ℕ → A) → A → Type 0
-Recalled key decode value = (kept : List ℕ) × Answered (request "tload" [] [ key ]) [ kept ] × (value ≡ decode kept)
+Recalled key decode value = (kept : List ℕ) × Answered (recall_request key) [ kept ] × (value ≡ decode kept)
 
 abbrev pub Kept : (key word : List ℕ) → Type 0
-Kept key word = Answered (request "tstore" [] [ key, word ]) []
+Kept key word = Answered (keep_request key word) []
 
 -- Where a `PairMap` at `slot` keeps the value for `first` and `second`.
 abbrev pub PairPlace : (slot first second place : List ℕ) → Type 0
@@ -72,11 +133,23 @@ lock_key = word_of 0
 -- The lock's transient word was read, and `held` says whether it was not 0.
 abbrev pub LockSeen : Bool → Type 0
 LockSeen held =
-    (stored : List ℕ) × Answered (request "tload" [] [ lock_key ]) [ stored ] × (held ≡ not (eqb (number_of stored) 0))
+    (stored : List ℕ) × Answered (recall_request lock_key) [ stored ] × (held ≡ not (eqb (number_of stored) 0))
+
+-- After `before`, the function read the lock once, and `held` says whether it was not 0.
+abbrev pub LockSeenAfter : Bool → (before after : List Exchange) → Type 0
+LockSeenAfter held before after =
+    (it : Appends (recall_request lock_key) before after) × (stored : List ℕ) × (it.call.received ≡ [ stored ])
+    × (held ≡ not (eqb (number_of stored) 0))
+
+abbrev pub lock_set : SystemRequest
+lock_set = keep_request lock_key (word_of 1)
+
+abbrev pub lock_cleared : SystemRequest
+lock_cleared = keep_request lock_key (word_of 0)
 
 -- A log was recorded with these topics and this data.
 abbrev pub Logged : (topics : List (List ℕ)) (data : List ℕ) → Type 0
-Logged topics data = Answered (request "log" [ length topics, length data ] [ joined topics, data ]) []
+Logged topics data = Answered (log_request topics data) []
 
 abbrev pub transfer_topics : (from to : List ℕ) → List (List ℕ)
 transfer_topics from to = [ transfer_topic, address_word from, address_word to ]
@@ -86,21 +159,42 @@ approval_topics owner spender = [ approval_topic, address_word owner, address_wo
 
 -- The re-entry lock was set to 1 and then cleared to 0.
 abbrev pub HeldAround : Type 0
-HeldAround =
-    Answered (request "tstore" [] [ lock_key, word_of 1 ]) [] × Answered (request "tstore" [] [ lock_key, word_of 0 ]) []
+HeldAround = Answered lock_set [] × Answered lock_cleared []
 
 -- The call was made with the lock held, and `result` is what it gave back: `Ok` on success, `Err` on failure.
 abbrev pub Called : (to value input : List ℕ) → Result (List ℕ) (List ℕ) → Type 0
 Called to value input result =
     HeldAround
-    × (succeeded : Bool) × Made (request "call" [ length input, 0 ] [ to, value, input ]) [ [] ] (flag succeeded)
+    × (succeeded : Bool) × Made (call_request to value input) [ [] ] (flag succeeded)
     × (data : List ℕ) × ReadBack data × (result ≡ cond succeeded (Ok data) (Err data))
 
 abbrev pub StaticCalled : (to input : List ℕ) → Result (List ℕ) (List ℕ) → Type 0
 StaticCalled to input result =
     HeldAround
-    × (succeeded : Bool) × Made (request "staticcall" [ length input, 0 ] [ to, input ]) [ [] ] (flag succeeded)
+    × (succeeded : Bool) × Made (static_call_request to input) [ [] ] (flag succeeded)
     × (data : List ℕ) × ReadBack data × (result ≡ cond succeeded (Ok data) (Err data))
+
+-- After `before`, a point along an outgoing call made with the lock held: the lock set, the call `asked`, the lock
+-- cleared, then its data read back, in that order.
+abbrev pub CallingHeld : (asked : SystemRequest) (before now : List Exchange) → Type 0
+CallingHeld asked before now =
+    (held : Exchange) × IsCall lock_set held
+    × ((before ++ [ held ] ≡ now)
+      ⊎ ((made : Exchange) × IsCall asked made
+        × ((before ++ [ held, made ] ≡ now)
+          ⊎ ((released : Exchange) × IsCall lock_cleared released
+            × ReadingBack (before ++ [ held, made, released ]) now))))
+
+-- After `before`, the whole of such a call: `result` is `Ok` of what it returned on success, else `Err` of what it
+-- reverted with.
+abbrev pub CalledHeld : (asked : SystemRequest) (before after : List Exchange) → Result (List ℕ) (List ℕ) → Type 0
+CalledHeld asked before after result =
+    (held : Exchange) × IsCall lock_set held
+    × (made : Exchange) × IsCall asked made × (made.received ≡ [ [] ])
+    × (released : Exchange) × IsCall lock_cleared released
+    × (succeeded : Bool) × (made.result ≡ flag succeeded)
+    × (data : List ℕ) × ReadsBack (before ++ [ held, made, released ]) after data
+    × (result ≡ cond succeeded (Ok data) (Err data))
 
 -- A contract was deployed by CREATE2 with the lock held: `result` holds its address, or what its constructor
 -- reverted with.

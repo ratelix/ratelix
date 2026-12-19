@@ -95,6 +95,8 @@ pub(crate) fn decoded<T: StorageValue>(word: Word) -> T
     ensures { Ok result ≡ T-StorageValue.decode word }
     panics_only_if { ⊥ }
     spec { λ run. limited_to (λ _ _. call_named "exit") this-clauses run }
+    always io { specs.Own specs.MakesNoCall io.log }
+    ensures io { io.new ≡ io.old }
 {
     match T::from_word(word) {
         Ok(value) => value,
@@ -130,6 +132,8 @@ impl<T: StorageValue> Slot<T> {
         ensures { specs.Loaded self.now T-StorageValue.decode (Ok result) }
         panics_only_if { ⊥ }
         spec { λ run. limited_to (λ _ _. call_named "sload" ∪ call_named "exit") this-clauses run }
+        always io { specs.Own (specs.Appends (specs.load_request self.now) io.old) io.log }
+        ensures io { specs.LoadedAfter self.now T-StorageValue.decode (Ok result) io.old io.new }
     {
         decoded(raw::sload(&self.key))
     }
@@ -141,6 +145,8 @@ impl<T: StorageValue> Slot<T> {
         ensures { specs.Stored self.now (T-StorageValue.encode value) }
         panics_only_if { ⊥ }
         spec { λ run. limited_to (λ _ _ _. call_named "sstore" ∪ call_named "exit") this-clauses run }
+        always io { specs.Own (specs.Appends (specs.store_request self.now (T-StorageValue.encode value)) io.old) io.log }
+        ensures io { specs.Appends (specs.store_request self.now (T-StorageValue.encode value)) io.old io.new }
     {
         raw::sstore(&self.key, &value.to_word());
     }

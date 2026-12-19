@@ -27,6 +27,10 @@ pub fn call(to: Address, value: u128, input: &[u8]) -> Result<Vec<u8>, Vec<u8>>
                 ∪ call_named "returndatacopy" ∪ call_named "exit")
             this-clauses run
     }
+    always io {
+        specs.Own (specs.CallingHeld (specs.call_request to (specs.abi.word_of value) input.now) io.old) io.log
+    }
+    ensures io { specs.CalledHeld (specs.call_request to (specs.abi.word_of value) input.now) io.old io.new result }
 {
     Lock::hold();
     let succeeded = raw::call(to, &U256::from_u128(value).to_word(), input);
@@ -47,6 +51,8 @@ pub fn static_call(to: Address, input: &[u8]) -> Result<Vec<u8>, Vec<u8>>
                 ∪ call_named "returndatacopy" ∪ call_named "exit")
             this-clauses run
     }
+    always io { specs.Own (specs.CallingHeld (specs.static_call_request to input.now) io.old) io.log }
+    ensures io { specs.CalledHeld (specs.static_call_request to input.now) io.old io.new result }
 {
     Lock::hold();
     let succeeded = raw::static_call(to, input);

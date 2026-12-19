@@ -11,6 +11,8 @@ pub fn sload(key: &Word) -> Word
     ensures { specs.Answered (specs.request "sload" [] [ key.now ]) [ result ] }
     panics_only_if { ⊥ }
     spec { λ run. limited_to (λ _ _. call_named "sload" ∪ call_named "exit") this-clauses run }
+    always io { specs.Own (specs.Appends (specs.load_request key.now) io.old) io.log }
+    ensures io { (it : specs.Appends (specs.load_request key.now) io.old io.new) × (it.call.received ≡ [ result ]) }
 {
     let mut out = [0u8; WORD_BYTES];
     // Safety: both pointers are to 32-byte arrays that live across the call, and the call writes only `out`.
@@ -26,6 +28,8 @@ pub fn sstore(key: &Word, value: &Word)
     ensures { specs.Answered (specs.request "sstore" [] [ key.now, value.now ]) [] }
     panics_only_if { ⊥ }
     spec { λ run. limited_to (λ _ _ _. call_named "sstore" ∪ call_named "exit") this-clauses run }
+    always io { specs.Own (specs.Appends (specs.store_request key.now value.now) io.old) io.log }
+    ensures io { specs.Appends (specs.store_request key.now value.now) io.old io.new }
 {
     // Safety: both pointers are to 32-byte arrays that live across the call, and the call only reads them.
     let status = unsafe { super::table::sstore(key as *const Word, value as *const Word) };
@@ -39,6 +43,8 @@ pub fn tload(key: &Word) -> Word
     ensures { specs.Answered (specs.request "tload" [] [ key.now ]) [ result ] }
     panics_only_if { ⊥ }
     spec { λ run. limited_to (λ _ _. call_named "tload" ∪ call_named "exit") this-clauses run }
+    always io { specs.Own (specs.Appends (specs.recall_request key.now) io.old) io.log }
+    ensures io { (it : specs.Appends (specs.recall_request key.now) io.old io.new) × (it.call.received ≡ [ result ]) }
 {
     let mut out = [0u8; WORD_BYTES];
     // Safety: both pointers are to 32-byte arrays that live across the call, and the call writes only `out`.
@@ -54,6 +60,8 @@ pub fn tstore(key: &Word, value: &Word)
     ensures { specs.Answered (specs.request "tstore" [] [ key.now, value.now ]) [] }
     panics_only_if { ⊥ }
     spec { λ run. limited_to (λ _ _ _. call_named "tstore" ∪ call_named "exit") this-clauses run }
+    always io { specs.Own (specs.Appends (specs.keep_request key.now value.now) io.old) io.log }
+    ensures io { specs.Appends (specs.keep_request key.now value.now) io.old io.new }
 {
     // Safety: both pointers are to 32-byte arrays that live across the call, and the call only reads them.
     let status = unsafe { super::table::tstore(key as *const Word, value as *const Word) };

@@ -26,6 +26,8 @@ impl Lock {
         ensures { specs.LockSeen (elim result [ Ok _ ↦ false | Err _ ↦ true ]) }
         panics_only_if { ⊥ }
         spec { λ run. limited_to (λ _. call_named "tload" ∪ call_named "exit") this-clauses run }
+        always io { specs.Own (specs.Appends (specs.recall_request specs.lock_key) io.old) io.log }
+        ensures io { specs.LockSeenAfter (elim result [ Ok _ ↦ false | Err _ ↦ true ]) io.old io.new }
     {
         if Lock::is_held() { Err(Reentered) } else { Ok(()) }
     }
@@ -37,6 +39,8 @@ impl Lock {
         ensures { specs.LockSeen result }
         panics_only_if { ⊥ }
         spec { λ run. limited_to (λ _. call_named "tload" ∪ call_named "exit") this-clauses run }
+        always io { specs.Own (specs.Appends (specs.recall_request specs.lock_key) io.old) io.log }
+        ensures io { specs.LockSeenAfter result io.old io.new }
     {
         raw::tload(&slot_key(LOCK_SLOT)) != word_of_bool(false)
     }
@@ -44,8 +48,10 @@ impl Lock {
     #[partial]
     #[unconfined]
     pub(crate) fn hold()
-        ensures { specs.Answered (specs.request "tstore" [] [ specs.lock_key, specs.abi.word_of 1 ]) [] }
+        ensures { specs.Answered specs.lock_set [] }
         panics_only_if { ⊥ }
+        always io { specs.Own (specs.Appends specs.lock_set io.old) io.log }
+        ensures io { specs.Appends specs.lock_set io.old io.new }
     {
         raw::tstore(&slot_key(LOCK_SLOT), &word_of_bool(true));
     }
@@ -53,8 +59,10 @@ impl Lock {
     #[partial]
     #[unconfined]
     pub(crate) fn release()
-        ensures { specs.Answered (specs.request "tstore" [] [ specs.lock_key, specs.abi.word_of 0 ]) [] }
+        ensures { specs.Answered specs.lock_cleared [] }
         panics_only_if { ⊥ }
+        always io { specs.Own (specs.Appends specs.lock_cleared io.old) io.log }
+        ensures io { specs.Appends specs.lock_cleared io.old io.new }
     {
         raw::tstore(&slot_key(LOCK_SLOT), &word_of_bool(false));
     }

@@ -9,6 +9,8 @@ pub fn unless_zero(status: isize)
     ensures { status ≡ pos 0 }
     panics_only_if { ⊥ }
     spec { λ run. limited_to (λ _ _. call_named "exit") this-clauses run }
+    always io { specs.Own specs.MakesNoCall io.log }
+    ensures io { io.new ≡ io.old }
 {
     if status != 0 {
         refuse();
@@ -22,6 +24,8 @@ pub fn if_negative(answer: isize)
     ensures { pos 0 ≤ℤ answer }
     panics_only_if { ⊥ }
     spec { λ run. limited_to (λ _ _. call_named "exit") this-clauses run }
+    always io { specs.Own specs.MakesNoCall io.log }
+    ensures io { io.new ≡ io.old }
 {
     if answer < 0 {
         refuse();
@@ -53,6 +57,7 @@ pub fn finish(succeeded: bool, data: &[u8]) -> !
 pub fn refuse() -> !
     panics_only_if { ⊥ }
     spec { λ run. limited_to (λ _. call_named "exit") this-clauses run }
+    always io { specs.Own specs.MakesNoCall io.log }
 {
     // Safety: the call takes no pointer. Nothing was given to `output`, so the revert carries no data.
     unsafe { super::table::exit(FAILURE) };
