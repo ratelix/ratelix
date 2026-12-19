@@ -145,9 +145,9 @@ mod tests {
         data.bytes(b"Moon Cat");
         data.bytes(b"MCAT");
         let topics = vec![LAUNCHED_TOPIC, address(1).to_word(), address(2).to_word(), address(3).to_word()];
-        let announced = announced(&log(address(9), topics, data.finish())).ok().flatten().unwrap();
-        assert!(announced.token == address(1) && announced.curve == address(2) && announced.creator == address(3));
-        assert_eq!((announced.name.as_str(), announced.symbol.as_str(), announced.block), ("Moon Cat", "MCAT", 9));
+        let found = announced(&log(address(9), topics, data.finish())).ok().flatten().unwrap();
+        assert!(found.token == address(1) && found.curve == address(2) && found.creator == address(3));
+        assert_eq!((found.name.as_str(), found.symbol.as_str(), found.block), ("Moon Cat", "MCAT", 9));
     }
 
     #[test]
@@ -184,6 +184,16 @@ mod tests {
         assert!(matches!(event, Ok(Some(CurveEvent::Graduated { curve, pair })) if into_pair(curve, pair)));
         let other = log(address(2), vec![[1; 32]], Vec::new());
         assert!(matches!(curve_event(&other), Ok(None)));
+    }
+
+    #[test]
+    fn reads_the_three_terms_pricing_needs() {
+        let mut data = Writer::new(4);
+        for amount in [8, 4, 3, 24] {
+            data.amount(amount);
+        }
+        let terms = returned_terms(&data.finish()).ok().unwrap();
+        assert_eq!((terms.virtual_wei, terms.virtual_tokens, terms.threshold_wei), (8, 4, 24));
     }
 
     #[test]
