@@ -1,0 +1,60 @@
+from Prim.Native.Nat use ℕ, ◌+◌
+from RatelixEvm.Bytes use equal_bytes
+from RatelixEvm.Words use
+    add_word, adds_exactly, bytes_per_word, div_word_down, eq_word, lt_word, mod_word, mul_div_down,
+    mul_divides_exactly, mul_word, multiplies_exactly, sub_word, subtracts_exactly, word_to_bytes
+from native.Bool use eqb, ltb
+from native.List use length
+from std.Bool use Bool, cond, false, not, true, ◌&&◌
+from std.List use List
+
+abbrev pub op_add : ℕ
+op_add = 0
+
+abbrev pub op_sub : ℕ
+op_sub = 1
+
+abbrev pub op_mul : ℕ
+op_mul = 2
+
+abbrev pub op_div : ℕ
+op_div = 3
+
+abbrev pub op_mod : ℕ
+op_mod = 4
+
+abbrev pub op_lt : ℕ
+op_lt = 5
+
+abbrev pub op_eq : ℕ
+op_eq = 6
+
+abbrev pub op_mul_div : ℕ
+op_mul_div = 7
+
+abbrev pub is_u256_op : ℕ → Bool
+is_u256_op op = ltb op (op_mul_div + 1)
+
+pub data Answer : Type 0 where
+  exact : (flag : Bool) (word : ℕ) → Answer
+  -- After a failed mul_div the word written is not fixed.
+  flag_only : (flag : Bool) → Answer
+
+-- The flag says whether the exact result was kept; for lt and eq it is the comparison.
+abbrev pub u256_answer : (op a b c : ℕ) → Answer
+u256_answer op a b c =
+    cond (eqb op op_add) (exact (adds_exactly a b) (add_word a b)) (
+    cond (eqb op op_sub) (exact (subtracts_exactly a b) (sub_word a b)) (
+    cond (eqb op op_mul) (exact (multiplies_exactly a b) (mul_word a b)) (
+    cond (eqb op op_div) (exact (not (eqb b 0)) (div_word_down a b)) (
+    cond (eqb op op_mod) (exact (not (eqb b 0)) (mod_word a b)) (
+    cond (eqb op op_lt) (exact (ltb a b) (lt_word a b)) (
+    cond (eqb op op_eq) (exact (eqb a b) (eq_word a b)) (
+    cond (mul_divides_exactly a b c) (exact true (mul_div_down a b c)) (flag_only false))))))))
+
+abbrev pub flag_number : Bool → ℕ
+flag_number flag = cond flag 1 0
+
+abbrev pub gives : Answer → (flag : ℕ) (word : List ℕ) → Bool
+gives (exact kept value) flag word = eqb flag (flag_number kept) && equal_bytes word (word_to_bytes value)
+gives (flag_only kept) flag word = eqb flag (flag_number kept) && eqb (length word) bytes_per_word
