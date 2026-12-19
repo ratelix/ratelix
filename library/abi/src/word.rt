@@ -55,6 +55,17 @@ impl Address {
         word
     }
 
+    /// The address in a word's last 20 bytes, whatever the first 12 hold, as CREATE2 takes an address from a hash.
+    pub fn from_word_end(word: &Word) -> Address
+        ensures { result ≡ drop 12 word.now }
+    {
+        let mut bytes = [0u8; 20];
+        for i in 0..20 {
+            bytes[i] = word[12 + i];
+        }
+        Address { bytes }
+    }
+
     /// The address that a word holds, or `AddressNotClean` if any of the word's first 12 bytes is not zero.
     pub fn from_word(word: &Word) -> Result<Address, crate::DecodeError>
         ensures { result ≡ specs.address_of word.now }
@@ -64,11 +75,7 @@ impl Address {
                 return Err(crate::DecodeError::AddressNotClean);
             }
         }
-        let mut bytes = [0u8; 20];
-        for i in 0..20 {
-            bytes[i] = word[12 + i];
-        }
-        Ok(Address { bytes })
+        Ok(Address::from_word_end(word))
     }
 }
 
