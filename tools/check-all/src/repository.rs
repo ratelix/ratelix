@@ -26,6 +26,11 @@ impl Repository {
         &self.files
     }
 
+    /// Whether `path` is tracked.
+    pub fn tracks(&self, path: &str) -> bool {
+        self.files.binary_search_by(|file| file.as_str().cmp(path)).is_ok()
+    }
+
     /// The repository's git.
     pub fn git(&self) -> &Git {
         &self.git

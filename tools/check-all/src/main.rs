@@ -7,6 +7,7 @@ mod history;
 mod outcome;
 mod private;
 mod repository;
+mod structure;
 mod tickets;
 
 use std::env;
@@ -27,6 +28,7 @@ const CHECKS: &[Check] = &[
     Check { name: "commits", rules: "RX-10, RX-15", run: commits::run },
     Check { name: "tickets", rules: "RX-11, RX-15", run: tickets::run },
     Check { name: "comments", rules: "RX-11", run: comments::run },
+    Check { name: "structure", rules: "RX-02 to RX-06", run: structure::run },
 ];
 
 fn main() -> ExitCode {
