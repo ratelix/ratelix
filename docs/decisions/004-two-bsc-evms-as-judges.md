@@ -98,9 +98,11 @@ How each judge is set to a chosen fork:
   run the message as a transaction under an inspector that records frames and logs.
 - **BSC Geth:** write a genesis whose `config` has `chainId`, every block fork at 0, `parlia: {}`, every time fork
   through Jenner at 0 and, for Hooke, `hookeTime` 1; whose `alloc` is the pre-state; and whose `timestamp`, `number`
-  and `gasLimit` are the run's. Then run `evm --trace --trace.format=json --dump run --prestate <genesis> --sender
-  <sender> --receiver <target> --input <calldata> --value <wei> --gas <gas>`, adding `--create` and the init code for
-  a creation. Steps and frame exits are written to standard error and the dump to standard output.
+  and `gasLimit` are the run's. Then run `evm run --trace --trace.format=json --trace.nomemory=false
+  --trace.noreturndata=true --dump --prestate <genesis> --sender <sender> --value <wei> --gas <gas> --receiver
+  <target> --inputfile <calldata file>`, with `--create --codefile <init code file>` in place of the last two for a
+  creation. The trace and dump flags belong to `run`, so they follow it. Steps and frame exits are written to standard
+  error and the dump to standard output.
 
 ## Consequences
 
@@ -114,6 +116,7 @@ What we take on:
 | Dependency | What it does for us | Maintainer | Licence | Size | Without it |
 |---|---|---|---|---|---|
 | reth-bsc, git | BSC's Rust EVM: fork table, precompiles, handler | BNB Chain (`bnb-chain` on GitHub) | MIT (`LICENSE`) | 105,872 lines of Rust in `src/`; a lock of 1,213 packages, 117 from git: reth 104, reth-core 5, greenfield-cometbft-rs 6, tendermint-rs-parlia 2 | revm alone, with BSC's precompile tables written by us |
+| serde_json | Reads cases and Geth's step lines and dump, and writes genesis files | serde-rs (`Cargo.toml`'s repository) | MIT or Apache-2.0 (`Cargo.toml`'s `license`) | one crate, at 1.0.157 as reth-bsc's lock already resolves it, so the lock gains no package | a JSON reader and writer of our own in each judge |
 | revm 43, through reth-bsc | The EVM interpreter and the inspector hooks | bluealloy (`Cargo.toml`'s repository) | MIT (`revm-inspector`'s `Cargo.toml:33`) | locked at 43.0.3 | none: reth-bsc is built on it |
 | C and C++ built from source, through reth-bsc | RocksDB, MDBX, aws-lc, secp256k1, blst, c-kzg | their own projects | not yet read | `librocksdb-sys`, `reth-mdbx-sys`, `aws-lc-sys`, `secp256k1-sys`, `blst`, `c-kzg` in the lock | none while reth-bsc requires them |
 | BSC Geth's `evm`, a separate program | BSC's Go EVM at any fork through a genesis | BNB Chain | GPL-3.0 for `cmd/`, LGPL-3.0 for the library (`README.md:297-305`) | 3,972 lines of Go in `cmd/evm`; `go.sum` of 1,781 lines; cgo for `blst` and `c-kzg` (`go.mod:30`, `:72`) | a single judge, or a Go program of our own |

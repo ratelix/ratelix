@@ -71,7 +71,6 @@ state comes from `--dump`.
 
 - `Cargo.lock`, the first build and the first runs, all heavy; the first reth-bsc build may need a longer heavy-job
   limit.
-- `serde_json` is not in decision 004's table of dependencies; it is already in reth-bsc's lock.
 - A log inside a creation that later fails is named by the zero address in Geth's rebuilt trace, since the address
   never reaches the stack; revm names the address it would have had.
 - `0x70` stays untested: `evm run` puts no milliseconds in its block.
