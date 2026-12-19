@@ -4,8 +4,7 @@
 -- The calls `increment` makes keep `CountsByOne`, from what the library says each of them was.
 
 from Prim.Native.Nat use suc, ℕ, ◌+◌, ◌<◌, ◌^◌
-from Prim.Native.String use String
-from RatelixBsc.Trace use received_word, same_name, sent_word
+from RatelixBsc.Trace use received_word, request_named, request_word, sent_word
 from RatelixEvm.Words use word_modulus, word_of_bytes
 from RattleDenotation.Platform use Exchange, SystemRequest
 from RattleGenerated.Prelude use Err, Ok, ltb
@@ -21,20 +20,14 @@ from Rattle.bsc.specs.Words use word_of_bytes-number_of, word_of_bytes-word_of
 from Rattle.counter.crate.proofs.Steps use counts_past_other, counts_past_store, counts_unwritten
 from Rattle.counter.specs.Trace use CountsByOne, count_slot, is_load_of, is_store_of, loads_of, stores_of, writes_only
 
-abbrev named : String → SystemRequest → Bool
-named name asked = same_name asked.name name
-
-abbrev sent_number : SystemRequest → ℕ → ℕ
-sent_number asked index = word_of_bytes (get_or asked.sent index [])
-
 abbrev stores_count : SystemRequest → Bool
-stores_count asked = named "sstore" asked && eqb (sent_number asked 0) count_slot
+stores_count asked = request_named "sstore" asked && eqb (request_word asked 0) count_slot
 
 abbrev loads_count : SystemRequest → Bool
-loads_count asked = named "sload" asked && eqb (sent_number asked 0) count_slot
+loads_count asked = request_named "sload" asked && eqb (request_word asked 0) count_slot
 
 abbrev writes_count_only : SystemRequest → Bool
-writes_count_only asked = (not (named "sstore" asked) || eqb (sent_number asked 0) count_slot) && true
+writes_count_only asked = (not (request_named "sstore" asked) || eqb (request_word asked 0) count_slot) && true
 
 -- A number the 128-bit decode accepts is below 2^128, and is what it gives.
 pub amount_of-ok : (n value : ℕ) → Ok value ≡ amount_of n → (value ≡ n) × (n < 2 ^ 128)
@@ -79,7 +72,7 @@ counts_after_store load store stored value later asked got decoded grown stored_
     let fits : later < word_modulus = omega only (read.1, grown) in
     let next : value + 1 ≡ suc value = omega only in
     let written : sent_word store 1 ≡ suc value =
-      ap (λ (asked_for : SystemRequest). sent_number asked_for 1) stored_as
+      ap (λ (asked_for : SystemRequest). request_word asked_for 1) stored_as
       ∙ word_of_bytes-word_of later fits
       ∙ grown
       ∙ next in
@@ -89,4 +82,4 @@ counts_after_store load store stored value later asked got decoded grown stored_
 pub counts_after_log : (calls : List Exchange) (logged : Exchange) (topics : List (List ℕ)) (data : List ℕ)
     → logged.request ≡ log_request topics data → CountsByOne calls → CountsByOne (calls ++ [ logged ])
 counts_after_log calls logged topics data asked =
-    counts_past_other calls logged (ap (named "sstore") asked) (ap loads_count asked)
+    counts_past_other calls logged (ap (request_named "sstore") asked) (ap loads_count asked)

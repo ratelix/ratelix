@@ -1,7 +1,7 @@
 from Prim.Native.Nat use Ordering, ℕ
 from Prim.Native.String use String, compare
 from RatelixEvm.Bytes use equal_bytes
-from RattleDenotation.Platform use Event, Exchange, replied
+from RattleDenotation.Platform use Event, Exchange, SystemRequest, replied
 from RattleDescriptions.Io.Sessions use Log, OfLastStep, OwnStep
 from RattleIntegers.Integer use negsuc, pos, ℤ
 from native.Bool use eqb
@@ -37,8 +37,15 @@ is_failure (negsuc n) = eqb n 0
 abbrev pub same_name : String → String → Bool
 same_name a b = elim (compare a b) [ Ordering.eq ↦ true | _ ↦ false ]
 
+abbrev pub request_named : String → SystemRequest → Bool
+request_named name asked = same_name asked.name name
+
 abbrev pub is_named : String → Exchange → Bool
-is_named name call = same_name call.request.name name
+is_named name call = request_named name call.request
+
+-- The number the `index`-th buffer of a request holds, as a big-endian word; 0 if there is none.
+abbrev pub request_word : SystemRequest → (index : ℕ) → ℕ
+request_word asked index = word_of_bytes (get_or asked.sent index [])
 
 abbrev pub sent_at : Exchange → (index : ℕ) → List ℕ
 sent_at call index = get_or call.request.sent index []
@@ -49,9 +56,8 @@ received_at call index = get_or call.received index []
 abbrev pub argument_at : Exchange → (index : ℕ) → ℕ
 argument_at call index = get_or call.request.arguments index 0
 
--- The number the `index`-th buffer sent holds, as a big-endian word; 0 if there is none.
 abbrev pub sent_word : Exchange → (index : ℕ) → ℕ
-sent_word call index = word_of_bytes (sent_at call index)
+sent_word call index = request_word call.request index
 
 abbrev pub received_word : Exchange → (index : ℕ) → ℕ
 received_word call index = word_of_bytes (received_at call index)
