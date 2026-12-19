@@ -1,0 +1,29 @@
+// Copyright 2026 The Ratelix Authors
+// SPDX-License-Identifier: Apache-2.0
+
+//! Recursive Length Prefix, the serialization of the Ethereum Yellow Paper's Appendix B that BNB Smart Chain's
+//! transactions use. An item is a byte string or a list of items.
+
+#![total]
+
+mod decode;
+mod encode;
+mod prefix;
+
+pub use decode::{Item, decode, decode_integer, decode_item, decode_list};
+pub use encode::{encode_bytes, encode_integer, encode_list};
+
+/// Why bytes were refused as RLP.
+#[derive(Clone, Copy, PartialEq, Eq)]
+pub enum RlpError {
+    /// The data ended before the item did.
+    TooShort,
+    /// A length, a single byte or an integer was not in its one shortest form.
+    NotCanonical,
+    /// Bytes followed the item that should have been all of the data.
+    TrailingBytes,
+    /// An item was a list where a byte string was expected, or the other way round.
+    WrongKind,
+    /// An integer had more bytes than the type asked for.
+    TooLarge,
+}

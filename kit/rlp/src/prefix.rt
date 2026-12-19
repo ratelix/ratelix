@@ -1,0 +1,20 @@
+// Copyright 2026 The Ratelix Authors
+// SPDX-License-Identifier: Apache-2.0
+
+//! The first byte of an item: below 0x80 a byte that stands for itself, then a byte string's prefix, then a
+//! list's. A payload of up to 55 bytes puts its length in the prefix; a longer one puts its length's length there.
+
+pub const STRING_OFFSET: u8 = 0x80;
+pub const LIST_OFFSET: u8 = 0xc0;
+pub const SHORT_PAYLOAD_LIMIT: usize = 55;
+
+/// The big-endian number's bytes from its first one that is not zero.
+pub fn trimmed(bytes: &[u8]) -> &[u8]
+    ensures { length result ≤ length bytes.now }
+{
+    let mut start = 0;
+    while start < bytes.len() && bytes[start] == 0 {
+        start += 1;
+    }
+    &bytes[start..]
+}

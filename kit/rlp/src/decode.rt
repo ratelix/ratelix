@@ -1,0 +1,115 @@
+// Copyright 2026 The Ratelix Authors
+// SPDX-License-Identifier: Apache-2.0
+
+use crate::RlpError;
+use crate::prefix::{LIST_OFFSET, SHORT_PAYLOAD_LIMIT, STRING_OFFSET, trimmed};
+
+const INTEGER_BYTES: usize = 16;
+const LENGTH_BYTES: usize = 8;
+
+/// One item's payload: the bytes of a byte string, or a list's items still encoded one after another.
+#[derive(Clone, Copy, PartialEq, Eq)]
+pub enum Item<'a> {
+    Bytes(&'a [u8]),
+    List(&'a [u8]),
+}
+
+/// The one item that is all of `data`.
+pub fn decode(data: &[u8]) -> Result<Item<'_>, RlpError> {
+    let (item, rest) = decode_item(data)?;
+    if !rest.is_empty() {
+        return Err(RlpError::TrailingBytes);
+    }
+    Ok(item)
+}
+
+/// The first item of `data`, and what follows it. Each length has to fit the data and be in its shortest form, so an
+/// item has one encoding only.
+pub fn decode_item(data: &[u8]) -> Result<(Item<'_>, &[u8]), RlpError> {
+    if data.is_empty() {
+        return Err(RlpError::TooShort);
+    }
+    let first = data[0];
+    if first < STRING_OFFSET {
+        return Ok((Item::Bytes(&data[..1]), &data[1..]));
+    }
+    if first < LIST_OFFSET {
+        let (payload, rest) = split_payload(&data[1..], first - STRING_OFFSET)?;
+        if payload.len() == 1 && payload[0] < STRING_OFFSET {
+            return Err(RlpError::NotCanonical);
+        }
+        return Ok((Item::Bytes(payload), rest));
+    }
+    let (payload, rest) = split_payload(&data[1..], first - LIST_OFFSET)?;
+    Ok((Item::List(payload), rest))
+}
+
+/// The items of a list's payload, in order.
+pub fn decode_list(payload: &[u8]) -> Result<Vec<Item<'_>>, RlpError> {
+    let mut items = Vec::new();
+    let mut rest = payload;
+    while !rest.is_empty() {
+        let (item, after) = decode_item(rest)?;
+        items.push(item);
+        rest = after;
+    }
+    Ok(items)
+}
+
+/// The number a byte string holds: big-endian, with no leading zero, in at most 128 bits.
+pub fn decode_integer(item: Item<'_>) -> Result<u128, RlpError> {
+    let Item::Bytes(bytes) = item else {
+        return Err(RlpError::WrongKind);
+    };
+    if bytes.len() > INTEGER_BYTES {
+        return Err(RlpError::TooLarge);
+    }
+    if trimmed(bytes).len() != bytes.len() {
+        return Err(RlpError::NotCanonical);
+    }
+    let mut padded = [0u8; INTEGER_BYTES];
+    let start = INTEGER_BYTES - bytes.len();
+    for i in 0..bytes.len() {
+        padded[start + i] = bytes[i];
+    }
+    Ok(u128::from_be_bytes(padded))
+}
+
+/// The payload after a prefix whose distance from its kind's offset is `size`, and what follows the payload.
+fn split_payload(body: &[u8], size: u8) -> Result<(&[u8], &[u8]), RlpError> {
+    let (length, body) = if size as usize <= SHORT_PAYLOAD_LIMIT {
+        (size as usize, body)
+    } else {
+        long_length(body, size as usize - SHORT_PAYLOAD_LIMIT)?
+    };
+    if body.len() < length {
+        return Err(RlpError::TooShort);
+    }
+    Ok((&body[..length], &body[length..]))
+}
+
+/// A payload's length written in `count` big-endian bytes, which a shorter form could not have held.
+fn long_length(body: &[u8], count: usize) -> Result<(usize, &[u8]), RlpError>
+    requires some { 0 < count }
+    requires fits { count ≤ types.decode-LENGTH_BYTES }
+{
+    if body.len() < count {
+        return Err(RlpError::TooShort);
+    }
+    if body[0] == 0 {
+        return Err(RlpError::NotCanonical);
+    }
+    let mut padded = [0u8; LENGTH_BYTES];
+    let start = LENGTH_BYTES - count;
+    for i in 0..count {
+        padded[start + i] = body[i];
+    }
+    let length = u64::from_be_bytes(padded);
+    if length <= SHORT_PAYLOAD_LIMIT as u64 {
+        return Err(RlpError::NotCanonical);
+    }
+    if length > body.len() as u64 {
+        return Err(RlpError::TooShort);
+    }
+    Ok((length as usize, &body[count..]))
+}

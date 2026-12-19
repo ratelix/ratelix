@@ -1,0 +1,45 @@
+// Copyright 2026 The Ratelix Authors
+// SPDX-License-Identifier: Apache-2.0
+
+use crate::prefix::{LIST_OFFSET, SHORT_PAYLOAD_LIMIT, STRING_OFFSET, trimmed};
+
+/// A byte string. A single byte below 0x80 is its own encoding; anything else follows a prefix that gives its length.
+pub fn encode_bytes(bytes: &[u8]) -> Vec<u8> {
+    if bytes.len() == 1 && bytes[0] < STRING_OFFSET {
+        let mut single = Vec::new();
+        single.push(bytes[0]);
+        return single;
+    }
+    let mut encoded = header(STRING_OFFSET, bytes.len());
+    encoded.extend_from_slice(bytes);
+    encoded
+}
+
+/// A number as the byte string of its big-endian bytes with no leading zero, so 0 is the empty string.
+pub fn encode_integer(value: u128) -> Vec<u8> {
+    encode_bytes(trimmed(&value.to_be_bytes()))
+}
+
+/// A list of items that are each already encoded.
+pub fn encode_list(items: &[Vec<u8>]) -> Vec<u8> {
+    let mut payload = Vec::new();
+    for item in items {
+        payload.extend_from_slice(item);
+    }
+    let mut encoded = header(LIST_OFFSET, payload.len());
+    encoded.extend_from_slice(&payload);
+    encoded
+}
+
+fn header(offset: u8, length: usize) -> Vec<u8> {
+    let mut encoded = Vec::new();
+    if length <= SHORT_PAYLOAD_LIMIT {
+        encoded.push(offset + length as u8);
+        return encoded;
+    }
+    let length_bytes = (length as u64).to_be_bytes();
+    let significant = trimmed(&length_bytes);
+    encoded.push(offset + SHORT_PAYLOAD_LIMIT as u8 + significant.len() as u8);
+    encoded.extend_from_slice(significant);
+    encoded
+}
