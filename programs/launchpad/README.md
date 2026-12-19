@@ -77,7 +77,9 @@ None is proved; none is assumed.
 - The refinement: each entry performs `step` on the launches in storage, and the codes `Held::load` returns are those
   `init` kept. It needs `library/bsc`'s storage model. Until then `CreatesOnly` is stated, not tied to the runs of
   `main`.
-- The goals Rattle generates for each function's limit.
+- Every function that reaches the library's storage, event or call functions is `#[unconfined]`, as they are, with a
+  `limited_to` naming the system calls it may make. The goals of each limit are open, and an unconfined `main` adds
+  nothing to Rattle's theorem about a program: the promises rest on the specs above.
 - Mutants (a twin that lets one address change the terms, one that deploys other code) are not yet written.
 
 ## Tests

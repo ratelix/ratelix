@@ -53,6 +53,9 @@ All are open; none is assumed.
 - The goals Rattle generates for the `ensures` of `may_receive` and `may_open`.
 - The refinement: each entry in `src/lib.rt` performs `step` on the books that `bep20` keeps in storage. It needs
   `bep20`'s model of its storage, which is not yet written.
+- Every function that reaches the library's storage, event or call functions is `#[unconfined]`, as they are, with a
+  `limited_to` naming the system calls it may make. The goals of each limit are open, and an unconfined `main` adds
+  nothing to Rattle's theorem about a program: the promises rest on the clauses and specs above.
 - Mutants (a twin that refuses some other address, one that mints in `transfer`) are not yet written.
 
 ## Tests

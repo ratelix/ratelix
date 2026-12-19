@@ -66,6 +66,9 @@ None is proved; none is assumed.
   `quote_buy`, `quote_sell`, `is_due`, `closed`, `is_sound`, and for `always io` on `buy`, `sell`, `claim_fees` and
   `graduate`.
 - The refinement: each entry performs `step` on the book in storage. It needs `library/bsc`'s storage model.
+- Every function that reaches the library's storage, event or call functions is `#[unconfined]`, as they are, with a
+  `limited_to` naming the system calls it may make. The goals of each limit are open, and an unconfined `main` adds
+  nothing to Rattle's theorem about a program: the promises rest on the clauses and specs above.
 - Mutants (a 2% fee, rounding down a new reserve, paying the fee in the trade, storing the book after a call) are not
   yet written.
 

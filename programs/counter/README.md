@@ -30,6 +30,9 @@ All are open; none is assumed.
   written.
 - Across transactions: given that `sload` returns what the last `sstore` wrote (the model in `spec/bsc`), the count
   after n successful increments is n. Stated once the model's storage lands.
+- Every function that reaches the library's storage, event or call functions is `#[unconfined]`, as they are, with a
+  `limited_to` naming the system calls it may make. The goals of each limit are open, and an unconfined `main` adds
+  nothing to Rattle's theorem about a program: the promises rest on the clauses and specs above.
 - Mutants (a twin that adds two, one that writes another slot) are not yet written.
 
 ## Tests

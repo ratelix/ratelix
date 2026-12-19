@@ -29,8 +29,16 @@ const CLAIMED: Word = [
 ];
 
 /// Returns the tokens bought. The buy that reaches the threshold also graduates the curve.
+#[unconfined]
 pub fn buy(terms: &Terms, buyer: &Address, paid_wei: u128, min_tokens: u128) -> Result<Vec<u8>, Refusal>
     always io { specs.Own (specs.PaysOnly [ terms.now.wbnb ]) io.log }
+    spec {
+        λ run. limited_to
+            (λ _ _ _ _ _. call_named "address" ∪ call_named "sload" ∪ call_named "sstore" ∪ call_named "u256"
+                ∪ call_named "tstore" ∪ call_named "call" ∪ call_named "staticcall" ∪ call_named "returndatasize"
+                ∪ call_named "returndatacopy" ∪ call_named "log" ∪ call_named "exit")
+            this-clauses run
+    }
 {
     let trade = book::quote_buy(terms, &Book::load(), paid_wei, min_tokens)?;
     let graduates = graduation::is_due(terms, &trade.after);
@@ -45,8 +53,16 @@ pub fn buy(terms: &Terms, buyer: &Address, paid_wei: u128, min_tokens: u128) -> 
 }
 
 /// Returns the BNB paid to the seller, who must have allowed the curve to take `tokens`.
+#[unconfined]
 pub fn sell(terms: &Terms, seller: &Address, tokens: u128, min_wei: u128) -> Result<Vec<u8>, Refusal>
     always io { specs.Own (specs.PaysOnly [ seller.now ]) io.log }
+    spec {
+        λ run. limited_to
+            (λ _ _ _ _ _. call_named "address" ∪ call_named "sload" ∪ call_named "sstore" ∪ call_named "u256"
+                ∪ call_named "tstore" ∪ call_named "call" ∪ call_named "returndatasize" ∪ call_named "returndatacopy"
+                ∪ call_named "log" ∪ call_named "exit")
+            this-clauses run
+    }
 {
     let trade = book::quote_sell(terms, &Book::load(), tokens, min_wei)?;
     trade.after.store();
@@ -57,8 +73,15 @@ pub fn sell(terms: &Terms, seller: &Address, tokens: u128, min_wei: u128) -> Res
 }
 
 /// Pays every fee owed to the fee address; anyone may call it.
+#[unconfined]
 pub fn claim_fees(terms: &Terms) -> Result<Vec<u8>, Refusal>
     always io { specs.Own (specs.PaysOnly [ terms.now.fee_to ]) io.log }
+    spec {
+        λ run. limited_to
+            (λ _ _. call_named "sload" ∪ call_named "sstore" ∪ call_named "tstore" ∪ call_named "call"
+                ∪ call_named "returndatasize" ∪ call_named "returndatacopy" ∪ call_named "log" ∪ call_named "exit")
+            this-clauses run
+    }
 {
     // Fees are paid here, not in each trade, so a fee address that refuses BNB cannot stop trading.
     let book = Book::load();
@@ -72,7 +95,10 @@ pub fn claim_fees(terms: &Terms) -> Result<Vec<u8>, Refusal>
     Ok(amount(owed_wei))
 }
 
-fn emit_trade(topic: Word, trader: Address, amounts: [u128; 3]) {
+#[unconfined]
+fn emit_trade(topic: Word, trader: Address, amounts: [u128; 3])
+    spec { λ run. limited_to (λ _ _ _ _. call_named "log" ∪ call_named "exit") this-clauses run }
+{
     let mut data = Writer::new(4);
     data.address(trader);
     for value in amounts {

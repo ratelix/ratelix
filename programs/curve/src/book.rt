@@ -59,7 +59,10 @@ pub struct Trade {
 }
 
 impl Terms {
-    pub fn load() -> Terms {
+    #[unconfined]
+    pub fn load() -> Terms
+        spec { λ run. limited_to (λ _. call_named "sload" ∪ call_named "exit") this-clauses run }
+    {
         Terms {
             virtual_wei: Slot::at(VIRTUAL_WEI_SLOT).get(),
             virtual_tokens: Slot::at(VIRTUAL_TOKENS_SLOT).get(),
@@ -74,7 +77,10 @@ impl Terms {
         }
     }
 
-    pub fn store(&self) {
+    #[unconfined]
+    pub fn store(&self)
+        spec { λ run. limited_to (λ _ _. call_named "sstore" ∪ call_named "exit") this-clauses run }
+    {
         Slot::at(VIRTUAL_WEI_SLOT).set(self.virtual_wei);
         Slot::at(VIRTUAL_TOKENS_SLOT).set(self.virtual_tokens);
         Slot::at(SALE_TOKENS_SLOT).set(self.sale_tokens);
@@ -95,7 +101,10 @@ impl Terms {
 }
 
 impl Book {
-    pub fn load() -> Book {
+    #[unconfined]
+    pub fn load() -> Book
+        spec { λ run. limited_to (λ _. call_named "sload" ∪ call_named "exit") this-clauses run }
+    {
         Book {
             raised_wei: Slot::at(RAISED_WEI_SLOT).get(),
             sold: Slot::at(SOLD_SLOT).get(),
@@ -104,7 +113,10 @@ impl Book {
         }
     }
 
-    pub fn store(&self) {
+    #[unconfined]
+    pub fn store(&self)
+        spec { λ run. limited_to (λ _ _. call_named "sstore" ∪ call_named "exit") this-clauses run }
+    {
         Slot::at(RAISED_WEI_SLOT).set(self.raised_wei);
         Slot::at(SOLD_SLOT).set(self.sold);
         Slot::at(FEES_OWED_WEI_SLOT).set(self.fees_owed_wei);

@@ -11,16 +11,40 @@ use bsc::token_calls;
 
 use crate::refusal::Refusal;
 
-pub fn send_wei(to: Address, wei: u128) -> Result<(), Refusal> {
+#[unconfined]
+pub fn send_wei(to: Address, wei: u128) -> Result<(), Refusal>
+    spec {
+        λ run. limited_to
+            (λ _ _ _. call_named "tstore" ∪ call_named "call" ∪ call_named "returndatasize"
+                ∪ call_named "returndatacopy" ∪ call_named "exit")
+            this-clauses run
+    }
+{
     call(to, wei, &[]).map_err(|_| Refusal::CallFailed)?;
     Ok(())
 }
 
-pub fn balance_of(token: Address, who: Address) -> Result<u128, Refusal> {
+#[unconfined]
+pub fn balance_of(token: Address, who: Address) -> Result<u128, Refusal>
+    spec {
+        λ run. limited_to
+            (λ _ _ _. call_named "tstore" ∪ call_named "staticcall" ∪ call_named "returndatasize"
+                ∪ call_named "returndatacopy" ∪ call_named "exit")
+            this-clauses run
+    }
+{
     token_calls::balance_of(token, who)?.to_u128().ok_or(Refusal::Overflow)
 }
 
-pub fn open_pool(token: Address) -> Result<(), Refusal> {
+#[unconfined]
+pub fn open_pool(token: Address) -> Result<(), Refusal>
+    spec {
+        λ run. limited_to
+            (λ _ _. call_named "tstore" ∪ call_named "call" ∪ call_named "returndatasize"
+                ∪ call_named "returndatacopy" ∪ call_named "exit")
+            this-clauses run
+    }
+{
     call(token, NO_VALUE, &Writer::new(0).finish_call(OPEN_POOL)).map_err(|_| Refusal::CallFailed)?;
     Ok(())
 }

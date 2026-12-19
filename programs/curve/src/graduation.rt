@@ -37,8 +37,15 @@ pub fn closed(book: &Book) -> Book
 }
 
 /// Moves all the curve's tokens and `wei` into the pair. The closed book must already be stored.
+#[unconfined]
 pub fn graduate(terms: &Terms, wei: u128) -> Result<(), Refusal>
     always io { specs.Own (specs.PaysOnly [ terms.now.wbnb ]) io.log }
+    spec {
+        λ run. limited_to
+            (λ _ _ _. call_named "address" ∪ call_named "tstore" ∪ call_named "call" ∪ call_named "staticcall"
+                ∪ call_named "returndatasize" ∪ call_named "returndatacopy" ∪ call_named "log" ∪ call_named "exit")
+            this-clauses run
+    }
 {
     let pair = find_pair(terms)?;
     calls::open_pool(terms.token)?;
@@ -58,7 +65,15 @@ pub fn graduate(terms: &Terms, wei: u128) -> Result<(), Refusal>
 }
 
 /// Anyone may create the pair early; it is still the address computed at `init`.
-fn find_pair(terms: &Terms) -> Result<Address, Refusal> {
+#[unconfined]
+fn find_pair(terms: &Terms) -> Result<Address, Refusal>
+    spec {
+        λ run. limited_to
+            (λ _ _. call_named "tstore" ∪ call_named "call" ∪ call_named "staticcall" ∪ call_named "returndatasize"
+                ∪ call_named "returndatacopy" ∪ call_named "exit")
+            this-clauses run
+    }
+{
     let deployment = terms.deployment();
     let existing = pancake::get_pair(&deployment, terms.token, terms.wbnb).map_err(|_| Refusal::CallFailed)?;
     let pair = if existing == Address::zero() {

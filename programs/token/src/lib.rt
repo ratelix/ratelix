@@ -48,7 +48,16 @@ const SYMBOL_SLOT: u64 = 0x104;
 /// `init(curve, factory, wbnb, pairCodeHash, name, symbol)`: the last three are 32-byte words, the names
 /// left-aligned and padded with zeros. With no input, the deployer gives them. The pool's address follows from the
 /// factory by the `CREATE2` rule.
-pub fn init(input: &[u8]) -> Result<(), Vec<u8>> {
+#[unconfined]
+pub fn init(input: &[u8]) -> Result<(), Vec<u8>>
+    spec {
+        λ run. limited_to
+            (λ _ _. call_named "caller" ∪ call_named "address" ∪ call_named "keccak" ∪ call_named "sload"
+                ∪ call_named "sstore" ∪ call_named "log" ∪ call_named "tstore" ∪ call_named "staticcall"
+                ∪ call_named "returndatasize" ∪ call_named "returndatacopy" ∪ call_named "exit")
+            this-clauses run
+    }
+{
     let arguments = constructor_arguments(input)?;
     let fields = Reader::of_data(&arguments);
     let curve = fields.address(0).map_err(bad_input)?;
@@ -71,7 +80,15 @@ pub fn init(input: &[u8]) -> Result<(), Vec<u8>> {
     bep20::init(curve, U256::from_u128(SUPPLY)).map_err(TokenError::revert_data)
 }
 
-pub fn main(input: &[u8]) -> Result<Vec<u8>, Vec<u8>> {
+#[unconfined]
+pub fn main(input: &[u8]) -> Result<Vec<u8>, Vec<u8>>
+    spec {
+        λ run. limited_to
+            (λ _ _. call_named "caller" ∪ call_named "keccak" ∪ call_named "sload" ∪ call_named "sstore"
+                ∪ call_named "log" ∪ call_named "u256" ∪ call_named "exit")
+            this-clauses run
+    }
+{
     let selector = match selector_of(input) {
         Ok(selector) => selector,
         Err(_) => return Err(UNKNOWN_SELECTOR.to_vec()),
@@ -90,7 +107,10 @@ pub fn main(input: &[u8]) -> Result<Vec<u8>, Vec<u8>> {
     }
 }
 
-fn read_only(selector: Selector, arguments: &Reader) -> Result<Vec<u8>, Vec<u8>> {
+#[unconfined]
+fn read_only(selector: Selector, arguments: &Reader) -> Result<Vec<u8>, Vec<u8>>
+    spec { λ run. limited_to (λ _ _ _. call_named "keccak" ∪ call_named "sload" ∪ call_named "exit") this-clauses run }
+{
     if selector == BALANCE_OF {
         let who = arguments.address(0).map_err(bad_input)?;
         Ok(bep20::balance_of(who).to_word().to_vec())
@@ -131,7 +151,15 @@ fn short_string(word: &Word) -> &[u8] {
     word.split_at(length).0
 }
 
-fn transfer(arguments: &Reader) -> Result<Vec<u8>, Vec<u8>> {
+#[unconfined]
+fn transfer(arguments: &Reader) -> Result<Vec<u8>, Vec<u8>>
+    spec {
+        λ run. limited_to
+            (λ _ _. call_named "caller" ∪ call_named "keccak" ∪ call_named "sload" ∪ call_named "sstore"
+                ∪ call_named "log" ∪ call_named "u256" ∪ call_named "exit")
+            this-clauses run
+    }
+{
     let to = arguments.address(0).map_err(bad_input)?;
     let amount = arguments.uint256(1).map_err(bad_input)?;
     check_receiver(to)?;
@@ -139,7 +167,15 @@ fn transfer(arguments: &Reader) -> Result<Vec<u8>, Vec<u8>> {
     Ok(accepted())
 }
 
-fn transfer_from(arguments: &Reader) -> Result<Vec<u8>, Vec<u8>> {
+#[unconfined]
+fn transfer_from(arguments: &Reader) -> Result<Vec<u8>, Vec<u8>>
+    spec {
+        λ run. limited_to
+            (λ _ _. call_named "caller" ∪ call_named "keccak" ∪ call_named "sload" ∪ call_named "sstore"
+                ∪ call_named "log" ∪ call_named "u256" ∪ call_named "exit")
+            this-clauses run
+    }
+{
     let from = arguments.address(0).map_err(bad_input)?;
     let to = arguments.address(1).map_err(bad_input)?;
     let amount = arguments.uint256(2).map_err(bad_input)?;
@@ -148,7 +184,15 @@ fn transfer_from(arguments: &Reader) -> Result<Vec<u8>, Vec<u8>> {
     Ok(accepted())
 }
 
-fn approve(arguments: &Reader) -> Result<Vec<u8>, Vec<u8>> {
+#[unconfined]
+fn approve(arguments: &Reader) -> Result<Vec<u8>, Vec<u8>>
+    spec {
+        λ run. limited_to
+            (λ _ _. call_named "caller" ∪ call_named "keccak" ∪ call_named "sstore" ∪ call_named "log"
+                ∪ call_named "exit")
+            this-clauses run
+    }
+{
     let spender = arguments.address(0).map_err(bad_input)?;
     let amount = arguments.uint256(1).map_err(bad_input)?;
     bep20::approve(env::caller(), spender, amount).map_err(TokenError::revert_data)?;
@@ -156,7 +200,15 @@ fn approve(arguments: &Reader) -> Result<Vec<u8>, Vec<u8>> {
 }
 
 /// Opening the pool again changes nothing.
-fn open_pool() -> Result<Vec<u8>, Vec<u8>> {
+#[unconfined]
+fn open_pool() -> Result<Vec<u8>, Vec<u8>>
+    spec {
+        λ run. limited_to
+            (λ _. call_named "caller" ∪ call_named "sload" ∪ call_named "sstore" ∪ call_named "log"
+                ∪ call_named "exit")
+            this-clauses run
+    }
+{
     if !gate::may_open(&curve_slot().get(), &env::caller()) {
         return Err(NOT_CURVE.to_vec());
     }
@@ -167,7 +219,10 @@ fn open_pool() -> Result<Vec<u8>, Vec<u8>> {
     Ok(Vec::new())
 }
 
-fn check_receiver(to: Address) -> Result<(), Vec<u8>> {
+#[unconfined]
+fn check_receiver(to: Address) -> Result<(), Vec<u8>>
+    spec { λ run. limited_to (λ _ _. call_named "sload" ∪ call_named "exit") this-clauses run }
+{
     if gate::may_receive(pool_open_slot().get(), &pool_slot().get(), &to) {
         Ok(())
     } else {

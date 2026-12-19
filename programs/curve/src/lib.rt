@@ -38,7 +38,16 @@ const FEES_OWED: Selector = [0x32, 0x6e, 0x7a, 0x85];
 
 /// `init(token, feeTo, factory, wbnb, pairCodeHash, virtualWei, virtualTokens, saleTokens, thresholdWei)`; with no
 /// input, the deployer gives them.
-pub fn init(input: &[u8]) -> Result<(), Vec<u8>> {
+#[unconfined]
+pub fn init(input: &[u8]) -> Result<(), Vec<u8>>
+    spec {
+        λ run. limited_to
+            (λ _ _. call_named "caller" ∪ call_named "tstore" ∪ call_named "staticcall" ∪ call_named "returndatasize"
+                ∪ call_named "returndatacopy" ∪ call_named "keccak" ∪ call_named "u256" ∪ call_named "sstore"
+                ∪ call_named "exit")
+            this-clauses run
+    }
+{
     let arguments = constructor_arguments(input)?;
     let terms = read_terms(&Reader::of_data(&arguments)).map_err(Refusal::data)?;
     if !is_sound(&terms) {
@@ -48,7 +57,10 @@ pub fn init(input: &[u8]) -> Result<(), Vec<u8>> {
     Ok(())
 }
 
-fn read_terms(fields: &Reader) -> Result<Terms, Refusal> {
+#[unconfined]
+fn read_terms(fields: &Reader) -> Result<Terms, Refusal>
+    spec { λ run. limited_to (λ _ _. call_named "keccak" ∪ call_named "exit") this-clauses run }
+{
     let token = fields.address(0).map_err(Refusal::of_input)?;
     let deployment = Deployment {
         factory: fields.address(2).map_err(Refusal::of_input)?,
@@ -94,12 +106,32 @@ pub fn is_sound(terms: &Terms) -> bool
 }
 
 /// `call::call` holds the lock during every outgoing call, so a call back into the curve is refused here.
-pub fn main(input: &[u8]) -> Result<Vec<u8>, Vec<u8>> {
+#[unconfined]
+pub fn main(input: &[u8]) -> Result<Vec<u8>, Vec<u8>>
+    spec {
+        λ run. limited_to
+            (λ _ _. call_named "tload" ∪ call_named "caller" ∪ call_named "callvalue" ∪ call_named "address"
+                ∪ call_named "sload" ∪ call_named "sstore" ∪ call_named "u256" ∪ call_named "tstore"
+                ∪ call_named "call" ∪ call_named "staticcall" ∪ call_named "returndatasize"
+                ∪ call_named "returndatacopy" ∪ call_named "log" ∪ call_named "exit")
+            this-clauses run
+    }
+{
     Lock::check().map_err(Reentered::revert_data)?;
     dispatch(input).map_err(Refusal::data)
 }
 
-fn dispatch(input: &[u8]) -> Result<Vec<u8>, Refusal> {
+#[unconfined]
+fn dispatch(input: &[u8]) -> Result<Vec<u8>, Refusal>
+    spec {
+        λ run. limited_to
+            (λ _ _. call_named "caller" ∪ call_named "callvalue" ∪ call_named "address" ∪ call_named "sload"
+                ∪ call_named "sstore" ∪ call_named "u256" ∪ call_named "tstore" ∪ call_named "call"
+                ∪ call_named "staticcall" ∪ call_named "returndatasize" ∪ call_named "returndatacopy"
+                ∪ call_named "log" ∪ call_named "exit")
+            this-clauses run
+    }
+{
     let selector = selector_of(input).map_err(|_| Refusal::UnknownSelector)?;
     let arguments = Reader::of_call(input).map_err(Refusal::of_input)?;
     let terms = Terms::load();
@@ -121,7 +153,10 @@ fn dispatch(input: &[u8]) -> Result<Vec<u8>, Refusal> {
     }
 }
 
-fn view(selector: Selector, terms: &Terms, arguments: &Reader) -> Result<Vec<u8>, Refusal> {
+#[unconfined]
+fn view(selector: Selector, terms: &Terms, arguments: &Reader) -> Result<Vec<u8>, Refusal>
+    spec { λ run. limited_to (λ _ _ _ _. call_named "sload" ∪ call_named "u256" ∪ call_named "exit") this-clauses run }
+{
     let book = Book::load();
     if selector == QUOTE_BUY {
         let paid_wei = arguments.amount(0).map_err(Refusal::of_input)?;
