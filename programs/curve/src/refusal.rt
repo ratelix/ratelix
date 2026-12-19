@@ -1,13 +1,11 @@
 // Copyright 2026 The Ratelix Authors
 // SPDX-License-Identifier: Apache-2.0
 
-use abi::selectors::{BAD_INPUT, OVERFLOW, UNKNOWN_SELECTOR};
+use abi::selectors::{BAD_INPUT, CALL_FAILED, OVERFLOW, UNKNOWN_SELECTOR, VALUE_NOT_ACCEPTED};
 use abi::{DecodeError, Selector};
 use alloc::vec::Vec;
 use bsc::token_calls::TokenCallError;
 
-/// `ValueNotAccepted()`
-const VALUE_NOT_ACCEPTED: Selector = [0x0d, 0x7b, 0x65, 0xad];
 /// `CurveClosed()`
 const CURVE_CLOSED: Selector = [0x21, 0x0b, 0x9e, 0x2d];
 /// `ZeroAmount()`
@@ -18,8 +16,6 @@ const BELOW_MINIMUM: Selector = [0x86, 0x0b, 0x82, 0xa9];
 const SOLD_OUT: Selector = [0x52, 0xdf, 0x9f, 0xe5];
 /// `MoreThanSold()`
 const MORE_THAN_SOLD: Selector = [0x3e, 0x61, 0x9b, 0xea];
-/// `CallFailed()`
-const CALL_FAILED: Selector = [0x32, 0x04, 0x50, 0x6f];
 /// `WrongPair()`
 const WRONG_PAIR: Selector = [0xc7, 0x97, 0x30, 0xe2];
 /// `NoFees()`
