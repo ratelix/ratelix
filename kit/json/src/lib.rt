@@ -1,0 +1,45 @@
+// Copyright 2026 The Ratelix Authors
+// SPDX-License-Identifier: Apache-2.0
+
+//! A strict JSON parser and writer (RFC 8259). Numbers keep their decimal text, so no amount is ever rounded.
+
+#![dialect(Rust)]
+
+mod parse;
+mod write;
+
+pub use parse::{ParseError, parse};
+
+/// A JSON value. An object keeps its members in the order they were written.
+#[derive(Clone, PartialEq, Debug)]
+pub enum Value {
+    Null,
+    Bool(bool),
+    Number(String),
+    Text(String),
+    List(Vec<Value>),
+    Object(Vec<(String, Value)>),
+}
+
+impl Value {
+    /// Appends the value as compact JSON. A `Number`'s text is written as it stands.
+    pub fn write(&self, out: &mut String) {
+        write::value(self, out);
+    }
+
+    /// The first member named `key`, if this is an object that has one.
+    pub fn get(&self, key: &str) -> Option<&Value> {
+        match self {
+            Value::Object(members) => members.iter().find(|(name, _)| name == key).map(|(_, value)| value),
+            _ => None,
+        }
+    }
+
+    /// The string, if this is one.
+    pub fn as_text(&self) -> Option<&str> {
+        match self {
+            Value::Text(text) => Some(text),
+            _ => None,
+        }
+    }
+}

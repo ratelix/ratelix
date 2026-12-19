@@ -1,0 +1,269 @@
+// Copyright 2026 The Ratelix Authors
+// SPDX-License-Identifier: Apache-2.0
+
+use crate::Value;
+
+const MAX_INPUT_BYTES: usize = 16 * 1024 * 1024;
+const MAX_DEPTH: usize = 64;
+const HIGH_SURROGATE_FIRST: u32 = 0xd800;
+const LOW_SURROGATE_FIRST: u32 = 0xdc00;
+const SURROGATE_END: u32 = 0xe000;
+const SURROGATE_BASE: u32 = 0x10000;
+const SURROGATE_BITS: u32 = 10;
+
+/// Why a text is not JSON, with the byte offset where that was found.
+#[derive(Clone, Copy, PartialEq, Eq, Debug)]
+pub enum ParseError {
+    TooLarge,
+    TooDeep { at: usize },
+    UnexpectedEnd,
+    Unexpected { at: usize },
+    BadNumber { at: usize },
+    BadEscape { at: usize },
+    ControlInText { at: usize },
+    TrailingText { at: usize },
+}
+
+/// Parses one JSON value, refusing anything RFC 8259 does not allow, a text over 16 MiB and nesting over 64 levels.
+pub fn parse(text: &str) -> Result<Value, ParseError> {
+    if text.len() > MAX_INPUT_BYTES {
+        return Err(ParseError::TooLarge);
+    }
+    let mut parser = Parser { text, bytes: text.as_bytes(), at: 0 };
+    let value = parser.value(0)?;
+    parser.skip_space();
+    if parser.at != parser.bytes.len() {
+        return Err(ParseError::TrailingText { at: parser.at });
+    }
+    Ok(value)
+}
+
+struct Parser<'a> {
+    text: &'a str,
+    bytes: &'a [u8],
+    at: usize,
+}
+
+impl<'a> Parser<'a> {
+    fn value(&mut self, depth: usize) -> Result<Value, ParseError> {
+        self.skip_space();
+        match self.peek()? {
+            b'{' => self.object(depth + 1),
+            b'[' => self.list(depth + 1),
+            b'"' => Ok(Value::Text(self.text()?)),
+            b't' => self.word("true", Value::Bool(true)),
+            b'f' => self.word("false", Value::Bool(false)),
+            b'n' => self.word("null", Value::Null),
+            b'-' | b'0'..=b'9' => Ok(Value::Number(self.number()?)),
+            _ => Err(ParseError::Unexpected { at: self.at }),
+        }
+    }
+
+    fn object(&mut self, depth: usize) -> Result<Value, ParseError> {
+        self.enter(depth)?;
+        let mut members = Vec::new();
+        if self.closes(b'}')? {
+            return Ok(Value::Object(members));
+        }
+        loop {
+            self.skip_space();
+            if self.peek()? != b'"' {
+                return Err(ParseError::Unexpected { at: self.at });
+            }
+            let name = self.text()?;
+            self.skip_space();
+            self.expect(b':')?;
+            members.push((name, self.value(depth)?));
+            if self.ends_sequence(b'}')? {
+                return Ok(Value::Object(members));
+            }
+        }
+    }
+
+    fn list(&mut self, depth: usize) -> Result<Value, ParseError> {
+        self.enter(depth)?;
+        let mut items = Vec::new();
+        if self.closes(b']')? {
+            return Ok(Value::List(items));
+        }
+        loop {
+            items.push(self.value(depth)?);
+            if self.ends_sequence(b']')? {
+                return Ok(Value::List(items));
+            }
+        }
+    }
+
+    fn enter(&mut self, depth: usize) -> Result<(), ParseError> {
+        if depth > MAX_DEPTH {
+            return Err(ParseError::TooDeep { at: self.at });
+        }
+        self.at += 1;
+        Ok(())
+    }
+
+    fn closes(&mut self, close: u8) -> Result<bool, ParseError> {
+        self.skip_space();
+        if self.peek()? == close {
+            self.at += 1;
+            return Ok(true);
+        }
+        Ok(false)
+    }
+
+    /// After a member or an item: `true` at the closing bracket, `false` after a comma.
+    fn ends_sequence(&mut self, close: u8) -> Result<bool, ParseError> {
+        self.skip_space();
+        let byte = self.peek()?;
+        self.at += 1;
+        if byte == close {
+            return Ok(true);
+        }
+        if byte == b',' {
+            return Ok(false);
+        }
+        Err(ParseError::Unexpected { at: self.at - 1 })
+    }
+
+    fn word(&mut self, word: &str, value: Value) -> Result<Value, ParseError> {
+        let end = self.at + word.len();
+        if end > self.bytes.len() {
+            return Err(ParseError::UnexpectedEnd);
+        }
+        if &self.bytes[self.at..end] != word.as_bytes() {
+            return Err(ParseError::Unexpected { at: self.at });
+        }
+        self.at = end;
+        Ok(value)
+    }
+
+    fn number(&mut self) -> Result<String, ParseError> {
+        let start = self.at;
+        self.eat(b'-');
+        if !self.eat(b'0') {
+            self.digits(start)?;
+        }
+        if self.eat(b'.') {
+            self.digits(start)?;
+        }
+        if self.eat(b'e') || self.eat(b'E') {
+            if !self.eat(b'+') {
+                self.eat(b'-');
+            }
+            self.digits(start)?;
+        }
+        Ok(self.slice(start))
+    }
+
+    fn digits(&mut self, start: usize) -> Result<(), ParseError> {
+        let first = self.at;
+        while self.at < self.bytes.len() && self.bytes[self.at].is_ascii_digit() {
+            self.at += 1;
+        }
+        if self.at == first {
+            return Err(ParseError::BadNumber { at: start });
+        }
+        Ok(())
+    }
+
+    fn text(&mut self) -> Result<String, ParseError> {
+        self.at += 1;
+        let mut text = String::new();
+        loop {
+            let start = self.at;
+            while self.at < self.bytes.len() && !matches!(self.bytes[self.at], b'"' | b'\\' | 0..=0x1f) {
+                self.at += 1;
+            }
+            text.push_str(&self.text[start..self.at]);
+            match self.peek()? {
+                b'"' => {
+                    self.at += 1;
+                    return Ok(text);
+                }
+                b'\\' => text.push(self.escape()?),
+                _ => return Err(ParseError::ControlInText { at: self.at }),
+            }
+        }
+    }
+
+    fn escape(&mut self) -> Result<char, ParseError> {
+        let at = self.at;
+        self.at += 1;
+        let byte = self.peek()?;
+        self.at += 1;
+        match byte {
+            b'"' => Ok('"'),
+            b'\\' => Ok('\\'),
+            b'/' => Ok('/'),
+            b'b' => Ok('\u{8}'),
+            b'f' => Ok('\u{c}'),
+            b'n' => Ok('\n'),
+            b'r' => Ok('\r'),
+            b't' => Ok('\t'),
+            b'u' => self.code_point(at),
+            _ => Err(ParseError::BadEscape { at }),
+        }
+    }
+
+    /// A `\u` escape, joining a UTF-16 surrogate pair and refusing a lone surrogate.
+    fn code_point(&mut self, at: usize) -> Result<char, ParseError> {
+        let first = self.hex_quad(at)?;
+        if !(HIGH_SURROGATE_FIRST..SURROGATE_END).contains(&first) {
+            return char::from_u32(first).ok_or(ParseError::BadEscape { at });
+        }
+        if first >= LOW_SURROGATE_FIRST || !(self.eat(b'\\') && self.eat(b'u')) {
+            return Err(ParseError::BadEscape { at });
+        }
+        let second = self.hex_quad(at)?;
+        if !(LOW_SURROGATE_FIRST..SURROGATE_END).contains(&second) {
+            return Err(ParseError::BadEscape { at });
+        }
+        let joined = SURROGATE_BASE
+            + ((first - HIGH_SURROGATE_FIRST) << SURROGATE_BITS)
+            + (second - LOW_SURROGATE_FIRST);
+        char::from_u32(joined).ok_or(ParseError::BadEscape { at })
+    }
+
+    fn hex_quad(&mut self, at: usize) -> Result<u32, ParseError> {
+        let mut number = 0;
+        for _ in 0..4 {
+            let digit = (self.peek()? as char).to_digit(16).ok_or(ParseError::BadEscape { at })?;
+            number = number * 16 + digit;
+            self.at += 1;
+        }
+        Ok(number)
+    }
+
+    fn skip_space(&mut self) {
+        while self.at < self.bytes.len() && matches!(self.bytes[self.at], b' ' | b'\t' | b'\n' | b'\r') {
+            self.at += 1;
+        }
+    }
+
+    fn peek(&self) -> Result<u8, ParseError> {
+        self.bytes.get(self.at).copied().ok_or(ParseError::UnexpectedEnd)
+    }
+
+    fn eat(&mut self, byte: u8) -> bool {
+        if self.bytes.get(self.at) == Some(&byte) {
+            self.at += 1;
+            return true;
+        }
+        false
+    }
+
+    fn expect(&mut self, byte: u8) -> Result<(), ParseError> {
+        if self.eat(byte) {
+            return Ok(());
+        }
+        if self.at == self.bytes.len() {
+            return Err(ParseError::UnexpectedEnd);
+        }
+        Err(ParseError::Unexpected { at: self.at })
+    }
+
+    /// The text from `start` to here. Every cut falls on an ASCII byte, so it is whole UTF-8.
+    fn slice(&self, start: usize) -> String {
+        self.text[start..self.at].to_string()
+    }
+}
