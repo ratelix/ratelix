@@ -1,0 +1,57 @@
+-- SPDX-License-Identifier: Apache-2.0
+
+-- Where a reader finds each field, and when it refuses one.
+
+from RattleGenerated.Prelude use
+    Bool, Err, List, None, Ok, Option, Result, Some, cond, drop, eqb, false, leb, length, ltb, take, true, ℕ, ◌*◌,
+    ◌+◌, ◌^◌
+from Rattle.abi.specs.Words use address_of, number_of
+from Rattle.abi.types use BoolNotClean, DecodeError, OutOfRange, TooLarge, TooShort
+
+abbrev pub ok_or : {A : Type 0} → Option A → DecodeError → Result A DecodeError
+ok_or (Some it) _ = Ok it
+ok_or None problem = Err problem
+
+abbrev pub and_then : {A B : Type 0} → Result A DecodeError → (A → Result B DecodeError) → Result B DecodeError
+and_then (Ok it) next = next it
+and_then (Err problem) _ = Err problem
+
+abbrev pub selector_of : List ℕ → Result (List ℕ) DecodeError
+selector_of input = cond (leb 4 (length input)) (Ok (take 4 input)) (Err TooShort)
+
+abbrev pub after_selector : List ℕ → Result (List ℕ) DecodeError
+after_selector input = cond (leb 4 (length input)) (Ok (drop 4 input)) (Err TooShort)
+
+-- Field `index`'s word, if the input reaches its end.
+abbrev pub read_word : List ℕ → ℕ → Result (List ℕ) DecodeError
+read_word input index =
+    cond (leb (32 * index + 32) (length input)) (Ok (take 32 (drop (32 * index) input))) (Err TooShort)
+
+abbrev pub read_address : List ℕ → ℕ → Result (List ℕ) DecodeError
+read_address input index = and_then (read_word input index) address_of
+
+abbrev pub read_number : List ℕ → ℕ → Result ℕ DecodeError
+read_number input index = and_then (read_word input index) (λ word. Ok (number_of word))
+
+abbrev pub read_amount : List ℕ → ℕ → Result ℕ DecodeError
+read_amount input index =
+    and_then (read_number input index) (λ n. cond (ltb n (2 ^ 128)) (Ok n) (Err TooLarge))
+
+abbrev pub bool_of : List ℕ → Result Bool DecodeError
+bool_of word =
+    cond (eqb (number_of word) 0) (Ok false) (cond (eqb (number_of word) 1) (Ok true) (Err BoolNotClean))
+
+abbrev pub read_bool : List ℕ → ℕ → Result Bool DecodeError
+read_bool input index = and_then (read_word input index) bool_of
+
+abbrev pub position_in : List ℕ → List ℕ → Result ℕ DecodeError
+position_in input word = cond (leb (number_of word) (length input)) (Ok (number_of word)) (Err OutOfRange)
+
+-- A dynamic field: its word is an offset, where a length word and then that many bytes have to fit the input.
+abbrev pub read_bytes : List ℕ → ℕ → Result (List ℕ) DecodeError
+read_bytes input index = and_then (read_number input index) (λ offset.
+    cond (leb (offset + 32) (length input))
+        (cond (leb (offset + 32 + number_of (take 32 (drop offset input))) (length input))
+            (Ok (take (number_of (take 32 (drop offset input))) (drop (offset + 32) input)))
+            (Err OutOfRange))
+        (Err OutOfRange))

@@ -1,0 +1,153 @@
+// SPDX-License-Identifier: Apache-2.0
+
+//! Reading a call's arguments or another contract's return data. Field `i` of the head is the `i`-th word; a dynamic
+//! field's word is an offset from the start of the arguments, where its length word and its bytes follow.
+
+use core::marker::Model;
+use crate::DecodeError;
+use crate::selectors::Selector;
+use crate::word::{Address, U256, Word};
+
+/// The arguments of one call, read by field index. A clause sees the list of their bytes.
+#[derive(Clone, Copy)]
+pub struct Reader<'a> {
+    arguments: &'a [u8],
+}
+
+impl<'a> Model for Reader<'a> {
+    ghost Value = { List ℕ };
+    ghost Reader = { λ arguments. arguments.now };
+}
+
+/// The selector that starts a call's input, or `TooShort` if the input is shorter than 4 bytes.
+pub fn selector_of(calldata: &[u8]) -> Result<Selector, DecodeError>
+    ensures { result ≡ specs.selector_of calldata.now }
+{
+    if calldata.len() < 4 {
+        return Err(DecodeError::TooShort);
+    }
+    Ok([calldata[0], calldata[1], calldata[2], calldata[3]])
+}
+
+impl<'a> Reader<'a> {
+    /// Reads what follows the selector of a call's input.
+    pub fn of_call(calldata: &'a [u8]) -> Result<Reader<'a>, DecodeError>
+        ensures { result ≡ specs.after_selector calldata.now }
+    {
+        if calldata.len() < 4 {
+            return Err(DecodeError::TooShort);
+        }
+        Ok(Reader { arguments: &calldata[4..] })
+    }
+
+    /// Reads data that has no selector, such as what a call returned.
+    #[inline]
+    pub fn of_data(data: &'a [u8]) -> Reader<'a>
+        ensures { result ≡ data.now }
+    {
+        Reader { arguments: data }
+    }
+
+    /// Field `index`'s word as it stands.
+    pub fn word(&self, index: usize) -> Result<Word, DecodeError>
+        ensures { result ≡ specs.read_word self.now index }
+    {
+        let start = match index.checked_mul(32) {
+            Some(start) => start,
+            None => return Err(DecodeError::TooShort),
+        };
+        if start > self.arguments.len() || self.arguments.len() - start < 32 {
+            return Err(DecodeError::TooShort);
+        }
+        let mut word = [0u8; 32];
+        for i in 0..32 {
+            word[i] = self.arguments[start + i];
+        }
+        Ok(word)
+    }
+
+    /// Field `index` as a `bytes32`.
+    #[inline]
+    pub fn bytes32(&self, index: usize) -> Result<Word, DecodeError>
+        ensures { result ≡ specs.read_word self.now index }
+    {
+        self.word(index)
+    }
+
+    /// Field `index` as an `address`.
+    pub fn address(&self, index: usize) -> Result<Address, DecodeError>
+        ensures { result ≡ specs.read_address self.now index }
+    {
+        let word = self.word(index)?;
+        Address::from_word(&word)
+    }
+
+    /// Field `index` as a `uint256`.
+    pub fn uint256(&self, index: usize) -> Result<U256, DecodeError>
+        ensures { result ≡ specs.read_number self.now index }
+    {
+        let word = self.word(index)?;
+        Ok(U256::from_word(word))
+    }
+
+    /// Field `index` as a `uint256` that has to be below 2^128, or `TooLarge`.
+    pub fn amount(&self, index: usize) -> Result<u128, DecodeError>
+        ensures { result ≡ specs.read_amount self.now index }
+    {
+        match self.uint256(index)?.to_u128() {
+            Some(amount) => Ok(amount),
+            None => Err(DecodeError::TooLarge),
+        }
+    }
+
+    /// Field `index` as a `bool`: its word has to be 0 or 1, or `BoolNotClean`.
+    pub fn boolean(&self, index: usize) -> Result<bool, DecodeError>
+        ensures { result ≡ specs.read_bool self.now index }
+    {
+        let word = self.word(index)?;
+        for i in 0..31 {
+            if word[i] != 0 {
+                return Err(DecodeError::BoolNotClean);
+            }
+        }
+        match word[31] {
+            0 => Ok(false),
+            1 => Ok(true),
+            _ => Err(DecodeError::BoolNotClean),
+        }
+    }
+
+    /// Field `index` as dynamic `bytes`: the bytes its offset and length name, all inside the arguments.
+    pub fn bytes(&self, index: usize) -> Result<&'a [u8], DecodeError>
+        ensures { result ≡ specs.read_bytes self.now index }
+    {
+        let offset_word = self.word(index)?;
+        let offset = self.position(&offset_word)?;
+        let length_word = match Reader::of_data(&self.arguments[offset..]).word(0) {
+            Ok(word) => word,
+            Err(_) => return Err(DecodeError::OutOfRange),
+        };
+        let size = self.position(&length_word)?;
+        let start = offset + 32;
+        if self.arguments.len() - start < size {
+            return Err(DecodeError::OutOfRange);
+        }
+        Ok(&self.arguments[start..start + size])
+    }
+
+    /// The number a word holds, if it is at most the arguments' length, or `OutOfRange`.
+    fn position(&self, word: &Word) -> Result<usize, DecodeError>
+        ensures { result ≡ specs.position_in self.now word.now }
+    {
+        for i in 0..24 {
+            if word[i] != 0 {
+                return Err(DecodeError::OutOfRange);
+            }
+        }
+        let low = u64::from_be_bytes([word[24], word[25], word[26], word[27], word[28], word[29], word[30], word[31]]);
+        if low > self.arguments.len() as u64 {
+            return Err(DecodeError::OutOfRange);
+        }
+        Ok(low as usize)
+    }
+}
