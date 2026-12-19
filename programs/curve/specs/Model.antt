@@ -207,8 +207,9 @@ abbrev pub BelowThreshold : Terms → Type 0
 BelowThreshold terms =
     (book : Book) → Reachable terms book → book.closed ≡ false → book.raised_wei < terms.threshold_wei
 
--- (2 of 3): that buy moves every wei raised to the pair fixed at `init`, sends the LP tokens to the dead address and
--- closes the curve; the buyer chooses none of it. The token's `PoolShut` keeps anyone from pricing the pair before.
+-- (2 of 3): the buy that reaches the threshold moves every wei raised to the pair fixed at `init`, sends the LP
+-- tokens to the dead address and closes the curve; the buyer chooses none of it. The token's `PoolShut` keeps anyone
+-- from pricing the pair before.
 abbrev pub GraduatesWhole : Terms → Type 0
 GraduatesWhole terms =
     (book : Book) → Reachable terms book → (call : Step) (outcome : Outcome) → step terms book call ≡ Some outcome

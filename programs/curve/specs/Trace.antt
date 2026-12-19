@@ -23,7 +23,7 @@ pays_only _ [] = true
 pays_only allowed (call ∷ rest) =
     (not (sends_value call) || is_among (sent_word call 0) allowed) && pays_only allowed rest
 
--- Promise, in system calls: every call that carries BNB goes to one of `allowed`.
+-- Promise, in system calls: every call that carries BNB goes to one of the addresses the entry names.
 abbrev pub PaysOnly : List (List ℕ) → List Exchange → Type 0
 PaysOnly allowed calls = pays_only allowed calls ≡ true
 

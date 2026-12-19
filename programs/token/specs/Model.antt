@@ -133,7 +133,7 @@ NoHoneypotFrom terms =
     → (book.pool_open ≡ true) ⊎ (to ≢ terms.pool)
     → (later : Book) × (step terms book (transfer_from spender owner to amount) ≡ Some later)
 
--- Promise, the pool is shut until graduation: while it is shut, every transfer to it is refused.
+-- Promise, the pool is shut until graduation: while the pool is shut, every transfer to it is refused.
 abbrev pub PoolShut : Terms → Type 0
 PoolShut terms =
     (book : Book) → book.pool_open ≡ false → (sender spender amount : ℕ)

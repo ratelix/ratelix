@@ -1,0 +1,7 @@
+[
+ {
+  "id": "CountsByOne",
+  "sentence": "The stored count goes up by exactly one per increment. In one call to the contract, the count is never written, or it is written once, to one more than the single value read from it before. Every other slot is left alone (the contract has no other slot).",
+  "status": "stated"
+ }
+]

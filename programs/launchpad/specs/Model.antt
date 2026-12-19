@@ -133,9 +133,8 @@ abbrev pub is_accepted : Option (List Launch × Deployed) → Bool
 is_accepted (Some _) = true
 is_accepted None = false
 
--- Promise, no owner: No address has a privilege: a launch is accepted or refused alike whoever sends it, and no
--- call changes the terms fixed at init. The factory keeps nothing but its launches, so the second half holds by the
--- model's shape.
+-- Promise, no owner: no address has a privilege: a launch is accepted or refused alike whoever sends it, and no
+-- call changes the terms fixed at init.
 abbrev pub NoOwner : Chain → Terms → Type 0
 NoOwner chain terms =
     (launches : List Launch) → Reachable chain terms launches
@@ -143,7 +142,7 @@ NoOwner chain terms =
     → is_accepted (step chain terms launches (launch one name symbol salt paid_wei min_tokens))
       ≡ is_accepted (step chain terms launches (launch other name symbol salt paid_wei min_tokens))
 
--- Promise, the same terms: Every curve a launch deploys is answered the terms fixed at init, with only its own
+-- Promise, the same terms: every curve a launch deploys is answered the terms fixed at init, with only its own
 -- token's address in place, and every token the PancakeSwap V2 and WBNB fixed there.
 abbrev pub SameTerms : Chain → Terms → Type 0
 SameTerms chain terms =
@@ -155,7 +154,7 @@ SameTerms chain terms =
       × (deployed.token_arguments.pair_code_hash ≡ terms.pair_code_hash)
       × (deployed.token_arguments.curve ≡ deployed.launch.curve)
 
--- Promise, the held code: Every launch's token and curve are deployed from exactly the init code given to init, at
+-- Promise, the held code: every launch's token and curve are deployed from exactly the init code given to init, at
 -- the addresses that code and the creator's salt give.
 abbrev pub HeldCode : Chain → Terms → Type 0
 HeldCode chain terms =

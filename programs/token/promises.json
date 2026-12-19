@@ -1,0 +1,27 @@
+[
+ {
+  "id": "FixedSupply",
+  "sentence": "After any calls, the balances add up to exactly 10^9 tokens, summed over any list of distinct addresses that includes every holder. No call mints or burns.",
+  "status": "stated"
+ },
+ {
+  "id": "NoHoneypot",
+  "sentence": "Given enough gas, a holder can always send up to their balance to any address, except to the pool before graduation.",
+  "status": "stated"
+ },
+ {
+  "id": "NoHoneypotFrom",
+  "sentence": "The same through an allowance: a spender can always move what both the balance and the allowance cover.",
+  "status": "stated"
+ },
+ {
+  "id": "PoolShut",
+  "sentence": "While the pool is shut, every transfer to it is refused.",
+  "status": "stated"
+ },
+ {
+  "id": "OpensOnce",
+  "sentence": "Only the curve opens the pool, and once open it never shuts.",
+  "status": "stated"
+ }
+]

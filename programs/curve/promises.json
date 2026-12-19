@@ -1,0 +1,52 @@
+[
+ {
+  "id": "FeeExact",
+  "sentence": "Each buy and each sale adds exactly 1% of the BNB it trades, rounded down, to what the fee address is owed, and a claim pays exactly what is owed, to the fee address only. No call changes the rate or the fee address.",
+  "status": "stated"
+ },
+ {
+  "id": "Solvent",
+  "sentence": "While it trades, the BNB it keeps for buy-backs is at least what buying back every token it has sold would pay, in one sale, before the fee.",
+  "status": "stated"
+ },
+ {
+  "id": "KeepsBooks",
+  "sentence": "On every call, the BNB kept for buy-backs and fees plus the BNB paid in equals what is kept after plus what is sent out, so the curve's balance covers both.",
+  "status": "stated"
+ },
+ {
+  "id": "PaysOnlyAllowed",
+  "sentence": "BNB leaves the curve only to a seller, to the fee address, or at graduation into WBNB that goes straight to the pair in the same call.",
+  "status": "stated"
+ },
+ {
+  "id": "BelowThreshold",
+  "sentence": "A curve still trading is below its threshold, so it graduates in the very buy that reaches it, whoever makes that buy.",
+  "status": "stated"
+ },
+ {
+  "id": "GraduatesWhole",
+  "sentence": "The buy that reaches the threshold moves every wei raised to the pair fixed at `init`, sends the LP tokens to the dead address and closes the curve; the buyer chooses none of it. The token's `PoolShut` keeps anyone from pricing the pair before.",
+  "status": "stated"
+ },
+ {
+  "id": "ClosedForever",
+  "sentence": "After graduation the curve refuses every trade, forever.",
+  "status": "stated"
+ },
+ {
+  "id": "PaysOnly",
+  "sentence": "Every call that carries BNB goes to one of the addresses the entry names.",
+  "status": "stated"
+ },
+ {
+  "id": "LockedAtCalls",
+  "sentence": "Every outgoing call is made with the lock set, so a call back into the curve is refused.",
+  "status": "stated"
+ },
+ {
+  "id": "WholeAtCalls",
+  "sentence": "If a run starts from a reachable book, then at each outgoing call the book in storage is reachable too, so `Solvent` and `KeepsBooks` hold there, and the lock is set. A callee may re-enter, and the model forgets storage across the call, so nothing less would do.",
+  "status": "stated"
+ }
+]

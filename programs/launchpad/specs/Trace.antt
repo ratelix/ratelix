@@ -20,6 +20,6 @@ creates_only _ [] = true
 creates_only held (call ∷ rest) =
     (not (is_named "create2" call) || is_among (sent_at call 2) held) && creates_only held rest
 
--- Promise, in system calls: Every contract the factory creates is created from one of the codes it holds.
+-- Promise, in system calls: every contract the factory creates is created from one of the codes it holds.
 abbrev pub CreatesOnly : List (List ℕ) → List Exchange → Type 0
 CreatesOnly held calls = creates_only held calls ≡ true
