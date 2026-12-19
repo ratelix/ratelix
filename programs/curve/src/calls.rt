@@ -19,6 +19,11 @@ pub fn send_wei(to: Address, wei: u128) -> Result<(), Refusal>
                 ∪ call_named "returndatacopy" ∪ call_named "exit")
             this-clauses run
     }
+    always io { specs.Own (specs.CallingHeld (specs.call_request to (specs.word_of wei) []) io.old) io.log }
+    ensures io {
+        (answer : Result (List ℕ) (List ℕ))
+        × specs.CalledHeld (specs.call_request to (specs.word_of wei) []) io.old io.new answer
+    }
 {
     call(to, wei, &[]).map_err(|_| Refusal::CallFailed)?;
     Ok(())
@@ -43,6 +48,13 @@ pub fn open_pool(token: Address) -> Result<(), Refusal>
             (λ _ _. call_named "tstore" ∪ call_named "call" ∪ call_named "returndatasize"
                 ∪ call_named "returndatacopy" ∪ call_named "exit")
             this-clauses run
+    }
+    always io {
+        specs.Own (specs.CallingHeld (specs.call_request token (specs.word_of 0) specs.open_pool_input) io.old) io.log
+    }
+    ensures io {
+        (answer : Result (List ℕ) (List ℕ))
+        × specs.CalledHeld (specs.call_request token (specs.word_of 0) specs.open_pool_input) io.old io.new answer
     }
 {
     call(token, NO_VALUE, &Writer::new(0).finish_call(OPEN_POOL)).map_err(|_| Refusal::CallFailed)?;

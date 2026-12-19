@@ -1,0 +1,234 @@
+-- Copyright 2026 The Ratelix Authors
+-- SPDX-License-Identifier: Apache-2.0
+
+-- How an outgoing call made through `bsc::call` keeps `PaysOnly` and `LockedAtCalls`, at each of its system calls
+-- and once it is done: it holds the lock throughout, and pays only the address it is sent to.
+
+from Prim.Native.Nat use ℕ
+from RatelixBsc.Trace use request_named, request_word
+from RattleDenotation.Platform use Exchange, SystemRequest
+from RattleGenerated.Prelude use Result
+from native.Bool use eqb
+from std.Bool use Bool, cond, false, not, true, ◌&&◌, ◌||◌
+from std.List use List, [], append_assoc, ◌++◌, ◌∷◌
+from std.Logic use inl, inr
+from std.Path use ap, ap₂, refl, subst, sym, ◌∙◌, ◌≡◌
+from Rattle.bsc.specs use CalledHeld, CallingHeld, IsCall, copy_request, lock_cleared, lock_set, size_request
+from Rattle.curve.specs.Trace use
+    LockedAtCalls, PaysOnly, is_among, is_outgoing, lock_slot, locked_at_calls, pays_only, sets_lock
+
+abbrev pays_request : List (List ℕ) → SystemRequest → Bool
+pays_request allowed asked =
+    not (request_named "call" asked && not (eqb (request_word asked 1) 0)) || is_among (request_word asked 0) allowed
+
+abbrev outgoing_request : SystemRequest → Bool
+outgoing_request asked = request_named "call" asked || request_named "staticcall" asked
+
+abbrev lock_request_sets : SystemRequest → Bool → Bool
+lock_request_sets asked held =
+    cond (request_named "tstore" asked && eqb (request_word asked 0) lock_slot) (not (eqb (request_word asked 1) 0)) held
+
+-- ---- PaysOnly
+
+pub pays_only-append : (allowed : List (List ℕ)) (earlier later : List Exchange)
+    → pays_only allowed (earlier ++ later) ≡ (pays_only allowed earlier && pays_only allowed later)
+pays_only-append _ [] _ = refl
+pays_only-append allowed (call ∷ rest) later = grind_qf (pays_only-append allowed rest later)
+
+-- Calls that each pay only allowed addresses, after calls that did, still do.
+pub pays_past : (allowed : List (List ℕ)) (calls more : List Exchange)
+    → PaysOnly allowed calls → PaysOnly allowed more → PaysOnly allowed (calls ++ more)
+pays_past allowed calls more paid also = pays_only-append allowed calls more ∙ ap₂ ◌&&◌ paid also
+
+-- Whether a call pays only allowed addresses depends on its request alone.
+pub pays_one : (allowed : List (List ℕ)) (asked : SystemRequest) (call : Exchange)
+    → IsCall asked call → pays_request allowed asked ≡ true → PaysOnly allowed [ call ]
+pays_one allowed asked call is_call fine =
+    ap (λ (request : SystemRequest). pays_request allowed request && true) is_call
+    ∙ ap (λ (test : Bool). test && true) fine
+
+-- All five system calls of an outgoing call whose request pays only allowed addresses.
+pays_whole : (allowed : List (List ℕ)) (asked : SystemRequest) (size_read : ℕ) (before now : List Exchange)
+    → pays_request allowed asked ≡ true → PaysOnly allowed before
+    → (held made released size copy : Exchange)
+    → IsCall lock_set held → IsCall asked made → IsCall lock_cleared released → IsCall size_request size
+    → IsCall (copy_request size_read) copy
+    → (before ++ [ held, made, released ]) ++ [ size, copy ] ≡ now
+    → PaysOnly allowed now
+pays_whole allowed asked _ before now fine paid held made released size copy held_is made_is released_is size_is
+    copy_is now_is =
+    let block : PaysOnly allowed [ held, made, released, size, copy ] =
+      pays_past allowed [ held ] [ made, released, size, copy ] (pays_one allowed _ held held_is refl)
+        (pays_past allowed [ made ] [ released, size, copy ] (pays_one allowed asked made made_is fine)
+          (pays_past allowed [ released ] [ size, copy ] (pays_one allowed _ released released_is refl)
+            (pays_past allowed [ size ] [ copy ] (pays_one allowed _ size size_is refl)
+              (pays_one allowed _ copy copy_is refl)))) in
+    subst (PaysOnly allowed) (sym (append_assoc before [ held, made, released ] [ size, copy ]) ∙ now_is)
+      (pays_past allowed before [ held, made, released, size, copy ] paid block)
+
+-- At each system call of an outgoing call whose request pays only allowed addresses, the calls still do.
+pub pays_calling : (allowed : List (List ℕ)) (asked : SystemRequest) (before now : List Exchange)
+    → pays_request allowed asked ≡ true → PaysOnly allowed before → CallingHeld asked before now
+    → PaysOnly allowed now
+pays_calling allowed asked before now _ paid (held, held_is, inl now_is) =
+    subst (PaysOnly allowed) now_is (pays_past allowed before [ held ] paid (pays_one allowed _ held held_is refl))
+pays_calling allowed asked before now fine paid (held, held_is, inr (made, made_is, inl now_is)) =
+    let block : PaysOnly allowed [ held, made ] =
+      pays_past allowed [ held ] [ made ] (pays_one allowed _ held held_is refl) (pays_one allowed asked made made_is fine) in
+    subst (PaysOnly allowed) now_is (pays_past allowed before [ held, made ] paid block)
+pays_calling allowed asked before now fine paid
+    (held, held_is, inr (made, made_is, inr (released, released_is, (size, size_is, inl now_is)))) =
+    let block : PaysOnly allowed [ held, made, released, size ] =
+      pays_past allowed [ held ] [ made, released, size ] (pays_one allowed _ held held_is refl)
+        (pays_past allowed [ made ] [ released, size ] (pays_one allowed asked made made_is fine)
+          (pays_past allowed [ released ] [ size ] (pays_one allowed _ released released_is refl)
+            (pays_one allowed _ size size_is refl))) in
+    subst (PaysOnly allowed) (sym (append_assoc before [ held, made, released ] [ size ]) ∙ now_is)
+      (pays_past allowed before [ held, made, released, size ] paid block)
+pays_calling allowed asked before now fine paid
+    (held, held_is, inr (made, made_is, inr (released, released_is, (size, size_is, inr (copy, copy_is, now_is))))) =
+    pays_whole allowed asked _ before now fine paid held made released size copy held_is made_is released_is size_is
+      copy_is now_is
+
+-- Once such a call is done, the calls still pay only allowed addresses.
+pub pays_called : {result : Result (List ℕ) (List ℕ)} (allowed : List (List ℕ)) (asked : SystemRequest)
+    (before after : List Exchange)
+    → pays_request allowed asked ≡ true → PaysOnly allowed before → CalledHeld asked before after result
+    → PaysOnly allowed after
+pays_called allowed asked before after fine paid
+    (held, held_is, made, made_is, _, released, released_is, _, _, _, (size, size_is, _, copy, copy_is, _, after_is), _) =
+    pays_whole allowed asked _ before after fine paid held made released size copy held_is made_is released_is size_is
+      copy_is after_is
+
+-- ---- LockedAtCalls
+
+abbrev pub lock_after : Bool → List Exchange → Bool
+lock_after held [] = held
+lock_after held (call ∷ rest) = lock_after (sets_lock call held) rest
+
+pub locked_at_calls-append : (held : Bool) (earlier later : List Exchange)
+    → locked_at_calls held (earlier ++ later)
+      ≡ (locked_at_calls held earlier && locked_at_calls (lock_after held earlier) later)
+locked_at_calls-append _ [] _ = refl
+locked_at_calls-append held (call ∷ rest) later = grind_qf (locked_at_calls-append (sets_lock call held) rest later)
+
+pub lock_after-append : (held : Bool) (earlier later : List Exchange)
+    → lock_after held (earlier ++ later) ≡ lock_after (lock_after held earlier) later
+lock_after-append _ [] _ = refl
+lock_after-append held (call ∷ rest) later = lock_after-append (sets_lock call held) rest later
+
+-- The calls so far met the lock, and left it clear.
+abbrev pub Settled : List Exchange → Type 0
+Settled calls = LockedAtCalls calls × (lock_after false calls ≡ false)
+
+pub settled_start : Settled []
+settled_start = (refl, refl)
+
+-- Calls that meet the lock from clear, after calls that left it clear, meet it.
+pub locked_past : (calls more : List Exchange)
+    → Settled calls → locked_at_calls false more ≡ true → LockedAtCalls (calls ++ more)
+locked_past calls more settled locked =
+    locked_at_calls-append false calls more
+    ∙ ap₂ ◌&&◌ settled.0 (ap (λ (held : Bool). locked_at_calls held more) settled.1 ∙ locked)
+
+pub settled_past : (calls more : List Exchange)
+    → Settled calls → locked_at_calls false more ≡ true → lock_after false more ≡ false → Settled (calls ++ more)
+settled_past calls more settled locked clear =
+    (locked_past calls more settled locked,
+      lock_after-append false calls more ∙ ap (λ (held : Bool). lock_after held more) settled.1 ∙ clear)
+
+-- A call that is no outgoing call and leaves the lock as it was keeps the calls settled.
+pub settled_quiet : (asked : SystemRequest) (calls : List Exchange) (call : Exchange)
+    → IsCall asked call → outgoing_request asked ≡ false → ((held : Bool) → lock_request_sets asked held ≡ held)
+    → Settled calls → Settled (calls ++ [ call ])
+settled_quiet asked calls call is_call quiet keeps settled =
+    let away : is_outgoing call ≡ false = ap outgoing_request is_call ∙ quiet in
+    let same : sets_lock call false ≡ false =
+      ap (λ (request : SystemRequest). lock_request_sets request false) is_call ∙ keeps false in
+    settled_past calls [ call ] settled (grind_qf (away, same)) same
+
+-- What each system call of an outgoing call does to the lock, from its request: the first sets it, the call itself
+-- leaves it, the third clears it, and reading back leaves it.
+abbrev LockSteps : (held made released size copy : Exchange) → Type 0
+LockSteps held made released size copy =
+    (is_outgoing held ≡ false) × (sets_lock held false ≡ true)
+    × ((held_now : Bool) → sets_lock made held_now ≡ held_now)
+    × (is_outgoing released ≡ false) × (sets_lock released true ≡ false)
+    × (is_outgoing size ≡ false) × (sets_lock size false ≡ false)
+    × (is_outgoing copy ≡ false) × (sets_lock copy false ≡ false)
+
+lock_steps : (asked : SystemRequest) (size_read : ℕ) (held made released size copy : Exchange)
+    → ((held_now : Bool) → lock_request_sets asked held_now ≡ held_now)
+    → IsCall lock_set held → IsCall asked made → IsCall lock_cleared released → IsCall size_request size
+    → IsCall (copy_request size_read) copy
+    → LockSteps held made released size copy
+lock_steps asked _ held made released size copy aside held_is made_is released_is size_is copy_is =
+    (ap outgoing_request held_is,
+      ap (λ (request : SystemRequest). lock_request_sets request false) held_is,
+      (λ held_now. ap (λ (request : SystemRequest). lock_request_sets request held_now) made_is ∙ aside held_now),
+      ap outgoing_request released_is,
+      ap (λ (request : SystemRequest). lock_request_sets request true) released_is,
+      ap outgoing_request size_is,
+      ap (λ (request : SystemRequest). lock_request_sets request false) size_is,
+      ap outgoing_request copy_is,
+      ap (λ (request : SystemRequest). lock_request_sets request false) copy_is)
+
+-- All five system calls of an outgoing call meet the lock and leave it clear.
+locks_whole : (asked : SystemRequest) (size_read : ℕ) (before now : List Exchange)
+    → ((held_now : Bool) → lock_request_sets asked held_now ≡ held_now) → Settled before
+    → (held made released size copy : Exchange)
+    → IsCall lock_set held → IsCall asked made → IsCall lock_cleared released → IsCall size_request size
+    → IsCall (copy_request size_read) copy
+    → (before ++ [ held, made, released ]) ++ [ size, copy ] ≡ now
+    → Settled now
+locks_whole asked size_read before now aside settled held made released size copy held_is made_is released_is size_is
+    copy_is now_is =
+    let steps = lock_steps asked size_read held made released size copy aside held_is made_is released_is size_is
+      copy_is in
+    let made_keeps = steps.2 true in
+    subst Settled (sym (append_assoc before [ held, made, released ] [ size, copy ]) ∙ now_is)
+      (settled_past before [ held, made, released, size, copy ] settled
+        (grind_qf (steps.0, steps.1, made_keeps, steps.3, steps.4, steps.5, steps.6, steps.7, steps.8))
+        (grind_qf (steps.1, made_keeps, steps.4, steps.6, steps.8)))
+
+-- At each system call of an outgoing call through `bsc::call`, the lock is held, so the calls meet it.
+pub locked_calling : (asked : SystemRequest) (before now : List Exchange)
+    → ((held_now : Bool) → lock_request_sets asked held_now ≡ held_now) → Settled before
+    → CallingHeld asked before now → LockedAtCalls now
+locked_calling asked before now _ settled (held, held_is, inl now_is) =
+    let away : is_outgoing held ≡ false = ap outgoing_request held_is in
+    subst LockedAtCalls now_is (locked_past before [ held ] settled (grind_qf (away)))
+locked_calling asked before now aside settled (held, held_is, inr (made, made_is, inl now_is)) =
+    let away : is_outgoing held ≡ false = ap outgoing_request held_is in
+    let sets : sets_lock held false ≡ true = ap (λ (request : SystemRequest). lock_request_sets request false) held_is in
+    let keeps : sets_lock made true ≡ true =
+      ap (λ (request : SystemRequest). lock_request_sets request true) made_is ∙ aside true in
+    subst LockedAtCalls now_is (locked_past before [ held, made ] settled (grind_qf (away, sets, keeps)))
+locked_calling asked before now aside settled
+    (held, held_is, inr (made, made_is, inr (released, released_is, (size, size_is, inl now_is)))) =
+    let away : is_outgoing held ≡ false = ap outgoing_request held_is in
+    let sets : sets_lock held false ≡ true = ap (λ (request : SystemRequest). lock_request_sets request false) held_is in
+    let keeps : sets_lock made true ≡ true =
+      ap (λ (request : SystemRequest). lock_request_sets request true) made_is ∙ aside true in
+    let released_away : is_outgoing released ≡ false = ap outgoing_request released_is in
+    let clears : sets_lock released true ≡ false =
+      ap (λ (request : SystemRequest). lock_request_sets request true) released_is in
+    let size_away : is_outgoing size ≡ false = ap outgoing_request size_is in
+    let size_keeps : sets_lock size false ≡ false =
+      ap (λ (request : SystemRequest). lock_request_sets request false) size_is in
+    subst LockedAtCalls (sym (append_assoc before [ held, made, released ] [ size ]) ∙ now_is)
+      (locked_past before [ held, made, released, size ] settled
+        (grind_qf (away, sets, keeps, released_away, clears, size_away, size_keeps)))
+locked_calling asked before now aside settled
+    (held, held_is, inr (made, made_is, inr (released, released_is, (size, size_is, inr (copy, copy_is, now_is))))) =
+    (locks_whole asked _ before now aside settled held made released size copy held_is made_is released_is size_is
+      copy_is now_is).0
+
+-- Once such a call is done, the calls met the lock and left it clear.
+pub settled_called : {result : Result (List ℕ) (List ℕ)} (asked : SystemRequest) (before after : List Exchange)
+    → ((held_now : Bool) → lock_request_sets asked held_now ≡ held_now) → Settled before
+    → CalledHeld asked before after result → Settled after
+settled_called asked before after aside settled
+    (held, held_is, made, made_is, _, released, released_is, _, _, _, (size, size_is, _, copy, copy_is, _, after_is), _) =
+    locks_whole asked _ before after aside settled held made released size copy held_is made_is released_is size_is
+      copy_is after_is

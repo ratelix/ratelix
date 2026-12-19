@@ -9,6 +9,7 @@ from RattleDenotation.Platform use Exchange
 from RattleGenerated.Prelude use Bool, cond, eqb, false, not, true, ◌&&◌, ◌++◌, ◌||◌, ◌≡◌
 from std.List use List, [], ◌∷◌
 from Rattle.curve.specs.Model use Book, Reachable, Terms
+from Rattle.abi.types use selectors-OPEN_POOL as open_pool_selector
 
 -- `call` sends the recipient, then the value, then the input.
 abbrev pub sends_value : Exchange → Bool
@@ -26,6 +27,10 @@ pays_only allowed (call ∷ rest) =
 -- Promise, in system calls: every call that carries BNB goes to one of the addresses the entry names.
 abbrev pub PaysOnly : List (List ℕ) → List Exchange → Type 0
 PaysOnly allowed calls = pays_only allowed calls ≡ true
+
+-- What `open_pool` sends the token: its selector and no arguments.
+abbrev pub open_pool_input : List ℕ
+open_pool_input = open_pool_selector
 
 abbrev pub is_outgoing : Exchange → Bool
 is_outgoing call = is_named "call" call || is_named "staticcall" call

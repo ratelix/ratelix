@@ -18,3 +18,4 @@ pub mod Threshold
 pub mod Books
 pub mod Graduation
 pub mod Payments
+pub mod Trace
