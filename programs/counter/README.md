@@ -23,7 +23,8 @@ Witness: `specs/Witness.antt` gives a run that reads 41 and writes 42 and meets 
 
 ## Open goals
 
-All are open; none is assumed.
+All are open; none is assumed. `proofs/README.md` says what stops `CountsByOne`, and shows a run of `increment`
+that breaks it.
 
 - The goals Rattle generates for `next` (its `ensures`), and for `always io` on `increment`, `read` and `main`.
   They rest on the `io` clauses of `library/bsc`'s `Slot::get`, `Slot::set` and `event::emit`, which are not yet
@@ -33,7 +34,8 @@ All are open; none is assumed.
 - Every function that reaches the library's storage, event or call functions is `#[unconfined]`, as they are, with a
   `limited_to` naming the system calls it may make. The goals of each limit are open, and an unconfined `main` adds
   nothing to Rattle's theorem about a program: the promises rest on the clauses and specs above.
-- Mutants (a twin that adds two, one that writes another slot) are not yet written.
+- One twin, in `twins/`, stores the count twice. A twin that writes another slot would still prove, since the
+  statement says nothing of other slots.
 
 ## Tests
 

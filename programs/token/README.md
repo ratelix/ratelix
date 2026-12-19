@@ -46,7 +46,7 @@ holders; the same transfer to the pool is refused; the curve opens the pool and 
 
 ## Open goals
 
-All are open; none is assumed.
+None is checked; none is assumed. `proofs/README.md` lists the proofs written and what is still open.
 
 - `proofs/Goals.antt` states each as a type to inhabit, for every set of terms: `fixed-supply`, `no-honeypot`,
   `no-honeypot-from`, `pool-shut`, `opens-once`.
@@ -56,7 +56,8 @@ All are open; none is assumed.
 - Every function that reaches the library's storage, event or call functions is `#[unconfined]`, as they are, with a
   `limited_to` naming the system calls it may make. The goals of each limit are open, and an unconfined `main` adds
   nothing to Rattle's theorem about a program: the promises rest on the clauses and specs above.
-- Mutants (a twin that refuses some other address, one that mints in `transfer`) are not yet written.
+- Twins, in `twins/`: one that mints in `transfer`, and one that refuses to send a whole balance. The other
+  promises have none yet.
 
 ## Tests
 
