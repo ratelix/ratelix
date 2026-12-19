@@ -4,6 +4,7 @@ load("@rattle//bazel:rules.bzl", "rattle_library")
 
 rattle_library(
     name = "bsc",
+    logic = "//spec:logic",
     const_eval = True,
     deps = [
         "//library/abi",

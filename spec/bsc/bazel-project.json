@@ -1,0 +1,34 @@
+{
+  "name": "RatelixBsc",
+  "mounts": {
+    "RatelixEvm": "../evm",
+    "RattleAssertions": "../../logic/assertions",
+    "RattleContracts": "../../logic/contracts",
+    "RattleDenotation": "../../logic/semantics/denotation",
+    "RattleDescriptions": "../../logic/descriptions",
+    "RattleGenerated": "../../logic/generated",
+    "RattleGuarantees": "../../logic/guarantees",
+    "RattleIeee": "../../logic/semantics/ieee",
+    "RattleIntegers": "../../logic/semantics/integers",
+    "RattleLanguage": "../../logic/semantics/language",
+    "RattleLinuxInputs": "../../logic/linux/inputs",
+    "RattleMachine": "../../logic/semantics/machine",
+    "RattleMemory": "../../logic/semantics/memory",
+    "RattleOwnership": "../../logic/ownership",
+    "RattleSep": "../../logic/sep",
+    "RattleSpecs": "../../logic/specs",
+    "RattleStatements": "../../logic/statements",
+    "RattleTrees": "../../logic/semantics/trees",
+    "RattleTriples": "../../logic/triples",
+    "RattleTypeCheck": "../../logic/guarantees/typecheck",
+    "RattleTypes": "../../logic/types",
+    "native": "../../antt/lib/native",
+    "seplogic": "../../antt/port/seplogic",
+    "std": "../../antt/lib"
+  },
+  "native-extensions": [
+    "nat",
+    "char",
+    "string"
+  ]
+}

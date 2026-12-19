@@ -5,6 +5,7 @@ load("@rattle//bazel:rules.bzl", "rattle_library")
 
 rattle_library(
     name = "curve",
+    logic = "//spec:logic",
     deps = [
         "//library/abi",
         "//library/bsc",

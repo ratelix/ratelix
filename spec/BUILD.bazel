@@ -1,0 +1,14 @@
+# Copyright 2026 The Ratelix Authors
+# SPDX-License-Identifier: Apache-2.0
+
+load("@rattle//bazel:proofs.bzl", "rattle_logic")
+
+# Rattle's logic with the model of BNB Smart Chain, for every crate whose specs or proofs import it.
+rattle_logic(
+    name = "logic",
+    libraries = {
+        "//spec/evm": "RatelixEvm",
+        "//spec/bsc": "RatelixBsc",
+    },
+    visibility = ["//visibility:public"],
+)

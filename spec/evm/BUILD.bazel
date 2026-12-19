@@ -1,0 +1,9 @@
+# Copyright 2026 The Ratelix Authors
+# SPDX-License-Identifier: Apache-2.0
+
+load("@rattle//bazel:antt.bzl", "antt_library")
+
+antt_library(
+    name = "evm",
+    project = "bazel-project.json",
+)

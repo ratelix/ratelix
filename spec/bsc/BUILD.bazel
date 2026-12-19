@@ -1,0 +1,32 @@
+# Copyright 2026 The Ratelix Authors
+# SPDX-License-Identifier: Apache-2.0
+
+load("@rattle//bazel:antt.bzl", "antt_library")
+
+antt_library(
+    name = "bsc",
+    project = "bazel-project.json",
+    deps = [
+        "//spec/evm",
+        "@rattle//logic/assertions",
+        "@rattle//logic/contracts",
+        "@rattle//logic/descriptions",
+        "@rattle//logic/generated",
+        "@rattle//logic/guarantees",
+        "@rattle//logic/guarantees/typecheck",
+        "@rattle//logic/linux/inputs",
+        "@rattle//logic/ownership",
+        "@rattle//logic/semantics/denotation",
+        "@rattle//logic/semantics/ieee",
+        "@rattle//logic/semantics/integers",
+        "@rattle//logic/semantics/language",
+        "@rattle//logic/semantics/machine",
+        "@rattle//logic/semantics/memory",
+        "@rattle//logic/semantics/trees",
+        "@rattle//logic/sep",
+        "@rattle//logic/specs",
+        "@rattle//logic/statements",
+        "@rattle//logic/triples",
+        "@rattle//logic/types",
+    ],
+)
