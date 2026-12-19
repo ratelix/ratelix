@@ -7,6 +7,10 @@
 
 <p align="center"><b>Proved, not promised.</b></p>
 
+<p align="center">
+  <a href="https://github.com/ratelix/ratelix/actions/workflows/checks.yml"><img src="https://github.com/ratelix/ratelix/actions/workflows/checks.yml/badge.svg?branch=master" alt="Checks"></a>
+</p>
+
 Ratelix is an open-source toolkit for writing BNB Smart Chain contracts in [Rattle](https://github.com/anthropics/rattle)
 and proving what they promise. A guarantee such as "the supply never changes", "any holder can sell" or "the curve can
 always pay its buyers back" is written next to the code, checked by a proof assistant, and the contract is compiled to
