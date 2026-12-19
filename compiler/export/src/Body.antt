@@ -1,0 +1,137 @@
+-- SPDX-License-Identifier: Apache-2.0
+
+-- A function's statements as steps. Rattle's own step from MIR (`Simple`, `Operands`, the frame's plan and the
+-- layout of calls) gives every command and word; only the control around them is written here.
+
+from Prim.Native.Nat use suc, zero, ℕ
+from Rattle.assembler.specs.Instructions use Bits64
+from RattleDenotation.Context use Context, concrete
+from RattleDenotation.Tables use late_method
+from RattleLanguage.Options use bind, only_if, traverse
+from RattleLanguage.Syntax use
+    Arms, Body, FunctionRef, Intrinsic, Local, Operand, Rvalue, Statement, Ty, abort, arm, assign,
+    block, call, exit, intrinsic, label, loop, map_pages, otherwise, return, skip, switch,
+    system_call, unmap_pages, unreachable, with_storage, with_witness, ◌⨾◌
+from RattleLanguage.Types use Concrete
+from RattleLemmas.Text use codes
+from RattleMini.Control use bits_of, is_one_of, storage_at
+from RattleMini.Frames use Home, Plan, result_depth
+from RattleMini.Item use Places
+from RattleMini.Numbers use Number
+from RattleMini.Objects use alignment, object, size
+use RattleMini.Operands
+use RattleMini.Simple
+from RattleMini.Statements.Calls use Passed, a_number, address_at, as_word, is_word, lay, word_at
+from RattleMini.Words use Word, below, load, number, store
+from RatelixExport.Encode use
+    abort_step, block_step, call_step, end, exit_step, grow_step, if_step, loop_step, return_nothing,
+    return_word, run, system_step
+from native.Bool use leb, ltb
+from std.Bool use Bool, false, true, ◌&&◌
+from std.List use List, [], ◌++◌, ◌∷◌
+from std.Option use Option, none, some
+
+pub passed_word : Passed → Word
+passed_word (word_at depth) = load Bits64 (below depth)
+passed_word (address_at depth) = below depth
+passed_word (a_number n) = number n
+
+pub ended : Option (List ℕ) → Option (List ℕ)
+ended steps = bind steps λ it. some (it ++ end)
+
+-- An empty home takes no result.
+pub zero_into : Home → List ℕ
+zero_into home = elim home.size [
+  | zero ↦ []
+  | suc _ ↦ run (store Bits64 (below home.depth) (number 0))
+]
+
+mod _ (places : Places) (context : Context) (plan : Plan) (result : Concrete) where
+  pub call_steps : Local → FunctionRef → List Operand → (top : ℕ) → Option (List ℕ)
+  call_steps to name arguments top = do
+    home ← plan.home to
+    target ← Operands.callee_code context plan places name
+    laid ← lay context plan places arguments top
+    some (run laid.command ++ call_step target laid.passed home)
+
+  -- Pages come from the backend's heap and are never given back.
+  pub intrinsic_steps : Intrinsic → List Operand → Home → Option (List ℕ)
+  intrinsic_steps map_pages [ bytes ] home =
+      bind (as_word context plan bytes) λ size. some (grow_step size home)
+  intrinsic_steps unmap_pages [ _, _ ] home = some (zero_into home)
+  intrinsic_steps (system_call name) operands home =
+      bind (traverse (as_word context plan) operands)
+        λ passed. some (system_step (codes name) passed home)
+  intrinsic_steps _ _ _ = none
+
+  pub assign_steps : Local → Rvalue → Option (List ℕ)
+  assign_steps to rvalue = elim (Simple.simple context plan places (assign to rvalue)) [
+    | some command ↦ some (run command)
+    | none ↦ elim rvalue [
+      | intrinsic name operands ↦ bind (plan.home to) λ home. intrinsic_steps name operands home
+      | _ ↦ none
+    ]
+  ]
+
+  -- The steps that set the pointer, and the depth that the storage reaches.
+  pub storage_steps : Local → Ty → (top : ℕ) → Option (List ℕ × ℕ)
+  storage_steps pointer ty top = do
+    home ← plan.home pointer
+    own ← concrete context ty
+    bytes ← size context.declarations own
+    align ← alignment context.declarations own
+    let at = storage_at context top bytes align
+    only_if (leb at.0 plan.limit && ltb 0 align) (run (store Bits64 (below home.depth) at.1), at.0)
+
+  pub return_steps : Operand → Option (List ℕ)
+  return_steps a = elim (is_word result) [
+    | true ↦ bind (as_word context plan a) λ it. some (return_word (passed_word it))
+    | false ↦
+        bind (Operands.write context plan places a (object (load Bits64 (below result_depth)) result))
+          λ writes. some (run writes ++ return_nothing)
+  ]
+
+  mutual
+    pub statement_steps : Statement → (top : ℕ) → Option (List ℕ)
+    statement_steps (assign to rvalue) _ = assign_steps to rvalue
+    statement_steps (call to name arguments) top = call_steps to name arguments top
+    statement_steps (with_storage pointer ty body) top = do
+      begun ← storage_steps pointer ty top
+      inner ← body_steps body begun.1
+      some (begun.0 ++ inner)
+    statement_steps (with_witness _ _ _ _ _) _ = some abort_step
+    statement_steps (Statement.cond condition on_true on_false) top = do
+      test ← Operands.read context plan places condition
+      first ← ended (body_steps on_true top)
+      second ← ended (body_steps on_false top)
+      some (if_step test.low first second)
+    statement_steps (switch a arms) top =
+        bind (bits_of places context plan result a) λ bits. arms_steps arms bits.0 bits.1 top
+    statement_steps (block body) top = bind (ended (body_steps body top)) λ it. some (block_step it)
+    statement_steps (loop body) top = bind (ended (body_steps body top)) λ it. some (loop_step it)
+    statement_steps (exit depth) _ = some (exit_step depth)
+    statement_steps (return a) _ = return_steps a
+    statement_steps (label _) _ = some []
+    statement_steps (abort _) _ = some abort_step
+    statement_steps unreachable _ = some []
+    statement_steps statement _ =
+        bind (Simple.simple context plan places statement) λ command. some (run command)
+
+    -- A method found only at run time needs a witness this target can't hold.
+    pub body_steps : Body → (top : ℕ) → Option (List ℕ)
+    body_steps skip _ = some []
+    body_steps (first ⨾ rest) top = elim (late_method first) [
+      | some _ ↦ some abort_step
+      | none ↦ do
+        own ← statement_steps first top
+        later ← body_steps rest top
+        some (own ++ later)
+    ]
+
+    -- The first arm whose keys hold the bits, as Rattle's own backend tests them.
+    pub arms_steps : Arms → (is_long : Bool) → Number → (top : ℕ) → Option (List ℕ)
+    arms_steps (otherwise body) _ _ top = body_steps body top
+    arms_steps (arm keys body rest) is_long bits top = do
+      first ← ended (body_steps body top)
+      later ← ended (arms_steps rest is_long bits top)
+      some (if_step (is_one_of is_long bits keys) first later)

@@ -1,0 +1,69 @@
+-- SPDX-License-Identifier: Apache-2.0
+
+-- One record of the words format for each item the program needs.
+
+from Prim.Native.Nat use suc, zero, ℕ
+from RattleDenotation.Context use concrete
+from RattleDenotation.Denotation use context_of
+from RattleLanguage.Options use all, bind, is_some, only_if
+from RattleLanguage.Syntax use StaticId
+from RattleLanguage.Value use Callee
+from RattleMini.Control use plan_for
+from RattleMini.Data use descriptor_datum, static_datum, table_datum
+from RattleMini.Frames use Plan
+from RattleMini.Item use Item, descriptor_item, function_item, static_item, table_item
+from RattleMini.Linker.Directory use hash
+from RattleMini.Objects use size
+from RattleMini.Program use anywhere, is_among
+from RattleMini.Source use Source
+from RatelixExport.Body use body_steps, ended
+from RatelixExport.Encode use abort_step, datum_record, end, home_code
+from native.List use length
+from std.List use List, [], ◌++◌, ◌∷◌
+from std.Option use Option, none, some
+
+pub homes_from : Plan → (index count : ℕ) → Option (List ℕ)
+homes_from _ _ zero = some []
+homes_from plan index (suc count) = do
+  home ← plan.home index
+  later ← homes_from plan (suc index) count
+  some (home_code home ++ later)
+
+-- A function that can't be taken aborts if it is called.
+pub stub : List ℕ
+stub = 0 ∷ (0 ∷ (abort_step ++ end))
+
+mod _ (source : Source) (ids : List StaticId) where
+  pub frame_and_body : Callee → Option (List ℕ)
+  frame_and_body callee = do
+    f ← source.functions callee.id
+    context ← context_of source.declarations f callee.generic_args
+    _ ← only_if (all is_some context.environment) tt
+    result ← concrete context f.result
+    _ ← size source.declarations result
+    plan ← plan_for context f
+    homes ← homes_from plan 0 (length f.parameters)
+    body ← ended (body_steps anywhere context plan result f.body plan.homes_end)
+    some (plan.size ∷ (length f.parameters ∷ (homes ++ body)))
+
+  pub function_record : Callee → List ℕ
+  function_record callee = 0 ∷ (hash (function_item callee) ∷ elim (frame_and_body callee) [
+    | some it ↦ it
+    | none ↦ stub
+  ])
+
+  pub static_record : StaticId → Option (List ℕ)
+  static_record id = do
+    _ ← only_if (is_among ids id) tt
+    it ← source.statics id
+    datum ← static_datum source.declarations (is_among ids) anywhere it
+    some (datum_record (static_item id) datum)
+
+  pub record_of : Item → Option (List ℕ)
+  record_of (function_item callee) = some (function_record callee)
+  record_of (descriptor_item callee) =
+      some (datum_record (descriptor_item callee) (descriptor_datum callee))
+  record_of (table_item it) =
+      bind (table_datum source.declarations it) λ datum. some (datum_record (table_item it) datum)
+  record_of (static_item id) = static_record id
+  record_of _ = none

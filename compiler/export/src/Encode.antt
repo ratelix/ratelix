@@ -1,0 +1,161 @@
+-- SPDX-License-Identifier: Apache-2.0
+
+-- Rattle's words, commands, frames and data as the numbers of the words format, in prefix order.
+
+from Prim.Native.Nat use ℕ
+from Rattle.assembler.specs.Instructions use Bits16, Bits32, Bits64, Bits8, Width
+from RattleMini.Chunks use Chunk, Datum
+from RattleMini.Frames use Home
+from RattleMini.Item use
+    Item, descriptor_item, function_item, local_item, routine_item, static_item, table_item
+from RattleMini.Linker.Directory use hash
+from RattleMini.Statements.Calls use Passed, a_number, address_at, is_word, word_at
+from RattleMini.Words use Binary, Command, Half, Unary, Word
+from native.List use length
+from std.Bool use Bool, false, true
+from std.List use List, [], ◌++◌, ◌∷◌
+
+pub flag : Bool → ℕ
+flag true = 1
+flag false = 0
+
+pub width_code : Width → ℕ
+width_code Bits8 = 0
+width_code Bits16 = 1
+width_code Bits32 = 2
+width_code Bits64 = 3
+
+-- Routines are the backend's own, so no record names one.
+pub kind_of : Item → ℕ
+kind_of (function_item _) = 0
+kind_of (descriptor_item _) = 1
+kind_of (table_item _) = 2
+kind_of (static_item _) = 3
+kind_of (local_item _) = 4
+kind_of (routine_item _) = 5
+
+pub item_code : Item → List ℕ
+item_code it = [ kind_of it, hash it ]
+
+pub half_code : Half → ℕ
+half_code Half.low = 0
+half_code Half.high = 1
+
+pub unary_code : Unary → List ℕ
+unary_code (Unary.zero_extend width) = [ 0, width_code width ]
+unary_code (Unary.sign_extend_from width) = [ 1, width_code width ]
+unary_code Unary.leading_zeros = [ 2 ]
+unary_code Unary.trailing_zeros = [ 3 ]
+unary_code Unary.count_ones = [ 4 ]
+
+pub binary_code : Binary → ℕ
+binary_code Binary.add = 0
+binary_code Binary.subtract = 1
+binary_code Binary.multiply = 2
+binary_code Binary.multiply_high = 3
+binary_code Binary.divide = 4
+binary_code Binary.remainder = 5
+binary_code Binary.and = 6
+binary_code Binary.or = 7
+binary_code Binary.xor = 8
+binary_code Binary.shift_left = 9
+binary_code Binary.shift_right = 10
+binary_code Binary.shift_right_signed = 11
+binary_code Binary.is_equal = 12
+binary_code Binary.is_below = 13
+binary_code Binary.is_less = 14
+
+pub word_code : Word → List ℕ
+word_code (Word.number n) = [ 0, n ]
+word_code (Word.below offset) = [ 1, offset ]
+word_code (Word.above offset) = [ 2, offset ]
+word_code (Word.address_of it) = 3 ∷ item_code it
+word_code Word.thread_pointer = [ 4 ]
+word_code (Word.load width address) = 5 ∷ (width_code width ∷ word_code address)
+word_code (Word.unary op a) = 6 ∷ (unary_code op ++ word_code a)
+word_code (Word.binary op a b) = 7 ∷ (binary_code op ∷ (word_code a ++ word_code b))
+word_code (Word.choose test a b) = 8 ∷ (word_code test ++ (word_code a ++ word_code b))
+word_code (Word.long_quotient half a b c d) =
+    9 ∷ (half_code half ∷ (word_code a ++ (word_code b ++ (word_code c ++ word_code d))))
+word_code (Word.long_remainder half a b c d) =
+    10 ∷ (half_code half ∷ (word_code a ++ (word_code b ++ (word_code c ++ word_code d))))
+word_code (Word.compare_bytes a b count) = 11 ∷ (word_code a ++ (word_code b ++ word_code count))
+
+pub command_code : Command → List ℕ
+command_code Command.skip = [ 0 ]
+command_code (Command.then first rest) = 1 ∷ (command_code first ++ command_code rest)
+command_code (Command.branch test a b) = 2 ∷ (word_code test ++ (command_code a ++ command_code b))
+command_code (Command.store width to value) = 3 ∷ (width_code width ∷ (word_code to ++ word_code value))
+command_code (Command.store_long to low high) = 4 ∷ (word_code to ++ (word_code low ++ word_code high))
+command_code (Command.copy size to from) = 5 ∷ (size ∷ (word_code to ++ word_code from))
+command_code (Command.move_bytes to from count) =
+    6 ∷ (word_code to ++ (word_code from ++ word_code count))
+command_code (Command.fill_bytes to byte count) =
+    7 ∷ (word_code to ++ (word_code byte ++ word_code count))
+command_code (Command.spread to size count) = 8 ∷ (word_code to ++ [ size, count ])
+
+pub passed_code : Passed → List ℕ
+passed_code (word_at depth) = [ 0, depth ]
+passed_code (address_at depth) = [ 1, depth ]
+passed_code (a_number n) = [ 2, n ]
+
+pub passed_items : List Passed → List ℕ
+passed_items [] = []
+passed_items (first ∷ rest) = passed_code first ++ passed_items rest
+
+pub passed_list : List Passed → List ℕ
+passed_list all = length all ∷ passed_items all
+
+pub home_code : Home → List ℕ
+home_code home = [ home.depth, home.size, flag (is_word home.type) ]
+
+-- Ends a body.
+pub end : List ℕ
+end = [ 0 ]
+
+pub run : Command → List ℕ
+run command = 1 ∷ command_code command
+
+pub if_step : (test : Word) (if_nonzero if_zero : List ℕ) → List ℕ
+if_step test a b = 2 ∷ (word_code test ++ (a ++ b))
+
+pub block_step : List ℕ → List ℕ
+block_step body = 3 ∷ body
+
+pub loop_step : List ℕ → List ℕ
+loop_step body = 4 ∷ body
+
+pub exit_step : (depth : ℕ) → List ℕ
+exit_step depth = [ 5, depth ]
+
+pub call_step : (target : Word) → List Passed → Home → List ℕ
+call_step target passed home = 6 ∷ (word_code target ++ (passed_list passed ++ home_code home))
+
+pub system_step : (name : List ℕ) → List Passed → Home → List ℕ
+system_step name passed home = 7 ∷ (length name ∷ (name ++ (passed_list passed ++ home_code home)))
+
+pub grow_step : (size : Passed) → Home → List ℕ
+grow_step size home = 8 ∷ (passed_code size ++ home_code home)
+
+pub return_word : Word → List ℕ
+return_word value = 9 ∷ (1 ∷ word_code value)
+
+pub return_nothing : List ℕ
+return_nothing = [ 9, 0 ]
+
+pub abort_step : List ℕ
+abort_step = [ 10 ]
+
+pub chunk_code : Chunk → List ℕ
+chunk_code (Chunk.literal bytes) = 0 ∷ (length bytes ∷ bytes)
+chunk_code (Chunk.zeros size) = [ 1, size ]
+chunk_code (Chunk.pointer it addend) = 2 ∷ (item_code it ++ [ addend ])
+
+pub chunks_code : List Chunk → List ℕ
+chunks_code [] = []
+chunks_code (first ∷ rest) = chunk_code first ++ chunks_code rest
+
+pub datum_record : Item → Datum → List ℕ
+datum_record it datum =
+    1 ∷ (item_code it
+      ++ (datum.align ∷ (flag datum.is_writable ∷ (length datum.chunks ∷ chunks_code datum.chunks))))

@@ -1,0 +1,17 @@
+// SPDX-License-Identifier: Apache-2.0
+
+//! The program Rattle's front end compiles for one contract. `main` takes a pointer to each entry, so both are
+//! compiled with everything they call; the backend starts from `run` for the runtime code and `start` for the init code.
+
+fn main() -> u8 {
+    let entries: [fn(&[u8]); 2] = [run, start];
+    entries.len() as u8
+}
+
+pub fn run(input: &[u8]) {
+    bsc::entry::answer(CONTRACT::main(input))
+}
+
+pub fn start(input: &[u8]) {
+    bsc::entry::answer_init(CONTRACT::init(input))
+}

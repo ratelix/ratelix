@@ -1,0 +1,4 @@
+{
+  "name": "RatelixExport",
+  "native-extensions": ["nat", "char", "string"]
+}
