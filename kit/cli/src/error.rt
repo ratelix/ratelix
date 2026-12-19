@@ -5,6 +5,8 @@
 
 use abi::DecodeError;
 use hex::HexError;
+use rlp::RlpError;
+use rpc::RpcError;
 use std::fmt::{self, Display, Formatter};
 
 use crate::command::USAGE;
@@ -25,12 +27,20 @@ pub enum CliError {
     Abi(DecodeError),
     SelectorMismatch,
     NotText,
+    NotATransaction(RlpError),
     File { path: String, cause: std::io::Error },
+    Rpc(RpcError),
 }
 
 impl From<DecodeError> for CliError {
     fn from(cause: DecodeError) -> CliError {
         CliError::Abi(cause)
+    }
+}
+
+impl From<RpcError> for CliError {
+    fn from(cause: RpcError) -> CliError {
+        CliError::Rpc(cause)
     }
 }
 
@@ -58,7 +68,11 @@ impl Display for CliError {
             CliError::Abi(cause) => write!(out, "the data is not valid ABI: {}", abi_reason(*cause)),
             CliError::SelectorMismatch => write!(out, "the data does not start with the signature's selector"),
             CliError::NotText => write!(out, "a string in the data is not UTF-8"),
+            CliError::NotATransaction(cause) => {
+                write!(out, "the signed transaction is not one RLP list: {}", rlp_reason(*cause))
+            }
             CliError::File { path, cause } => write!(out, "{path}: {cause}"),
+            CliError::Rpc(cause) => write!(out, "the node: {}", rpc_reason(cause)),
         }
     }
 }
@@ -78,5 +92,26 @@ fn abi_reason(cause: DecodeError) -> &'static str {
         DecodeError::BoolNotClean => "a bool word is neither 0 nor 1",
         DecodeError::TooLarge => "a number is too large for its type",
         DecodeError::OutOfRange => "an offset or a length points outside the data",
+    }
+}
+
+fn rlp_reason(cause: RlpError) -> &'static str {
+    match cause {
+        RlpError::TooShort => "it ends before an item does",
+        RlpError::NotCanonical => "an item is not in its shortest form",
+        RlpError::TrailingBytes => "bytes follow the transaction",
+        RlpError::WrongKind => "it is a byte string, not a list",
+        RlpError::TooLarge => "a number is too large",
+    }
+}
+
+fn rpc_reason(cause: &RpcError) -> String {
+    match cause {
+        RpcError::BadUrl => "the URL is not http://host[:port][/path]".to_string(),
+        RpcError::Unreachable => "no address of the host accepted a connection".to_string(),
+        RpcError::Timeout => "no answer before the deadline".to_string(),
+        RpcError::Node { code, message, data: Some(data) } => format!("error {code}: {message} ({data})"),
+        RpcError::Node { code, message, data: None } => format!("error {code}: {message}"),
+        other => format!("{other:?}"),
     }
 }

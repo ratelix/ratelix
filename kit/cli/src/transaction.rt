@@ -1,10 +1,11 @@
 // Copyright 2026 The Ratelix Authors
 // SPDX-License-Identifier: Apache-2.0
 
-//! Legacy transactions with EIP-155 replay protection, in the unsigned form a signer outside `rbsc` hashes and
-//! signs.
+//! Legacy transactions with EIP-155 replay protection: the unsigned form a signer outside `rbsc` hashes and signs,
+//! and the check that what comes back signed is a transaction before it is sent.
 
 use abi::Address;
+use rlp::{Item, RlpError};
 
 use crate::arguments::Arguments;
 use crate::error::CliError;
@@ -20,6 +21,7 @@ const OPTIONS: [&str; 5] = [CHAIN, NONCE, GAS_PRICE, GAS, VALUE];
 const MAINNET_ID: u64 = 56;
 const TESTNET_ID: u64 = 97;
 const UNSIGNED_R_AND_S: u128 = 0;
+const LAST_TRANSACTION_TYPE: u8 = 0x7f;
 
 /// BNB Smart Chain and its testnet, the two chains a transaction may name.
 #[derive(Clone, Copy)]
@@ -97,4 +99,32 @@ fn unsigned(to: Option<Address>, data: &[u8], fields: &Fields) -> Vec<u8> {
         rlp::encode_integer(UNSIGNED_R_AND_S),
         rlp::encode_integer(UNSIGNED_R_AND_S),
     ])
+}
+
+/// What a signer returned, checked to be one RLP list, or an EIP-2718 type byte and then one.
+pub struct SignedTransaction {
+    bytes: Vec<u8>,
+}
+
+impl SignedTransaction {
+    pub fn parse(bytes: Vec<u8>) -> Result<SignedTransaction, CliError> {
+        let body = match bytes.first() {
+            Some(&kind) if kind <= LAST_TRANSACTION_TYPE => &bytes[1..],
+            _ => &bytes[..],
+        };
+        check_list(body)?;
+        Ok(SignedTransaction { bytes })
+    }
+
+    pub fn bytes(&self) -> &[u8] {
+        &self.bytes
+    }
+}
+
+fn check_list(body: &[u8]) -> Result<(), CliError> {
+    match rlp::decode(body) {
+        Ok(Item::List(_)) => Ok(()),
+        Ok(Item::Bytes(_)) => Err(CliError::NotATransaction(RlpError::WrongKind)),
+        Err(cause) => Err(CliError::NotATransaction(cause)),
+    }
 }

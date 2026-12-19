@@ -1,0 +1,51 @@
+// Copyright 2026 The Ratelix Authors
+// SPDX-License-Identifier: Apache-2.0
+
+//! The commands that ask a node over JSON-RPC.
+
+use abi::Address;
+use json::Value;
+use rpc::{Block, Client, Log};
+
+use crate::error::CliError;
+use crate::literal::address_text;
+use crate::transaction::SignedTransaction;
+
+/// Broadcasts a signed transaction and gives its hash.
+pub fn send(url: &str, signed: &SignedTransaction) -> Result<String, CliError> {
+    let hash = Client::new(url)?.send_raw(&hex::encode(signed.bytes()))?;
+    Ok(hex::encode(&hash))
+}
+
+/// What calling `to` with `data` returns in the latest block, with no transaction.
+pub fn call(url: &str, to: Address, data: &[u8]) -> Result<String, CliError> {
+    let answer = Client::new(url)?.eth_call(&address_text(to), &hex::encode(data), Block::Latest)?;
+    Ok(hex::encode(&answer))
+}
+
+/// Every log that `address` emitted from block `from` to the latest, one JSON object per line.
+pub fn logs(url: &str, address: Address, from: u64) -> Result<String, CliError> {
+    let client = Client::new(url)?;
+    let latest = client.block_number()?;
+    let logs = client.get_logs(Some(address_text(address).as_str()), &[], from, latest)?;
+    Ok(logs.iter().map(log_line).collect::<Vec<_>>().join("\n"))
+}
+
+fn log_line(log: &Log) -> String {
+    let topics = log.topics.iter().map(|topic| Value::Text(hex::encode(topic))).collect();
+    let members = vec![
+        member("block", Value::Number(log.block.to_string())),
+        member("index", Value::Number(log.index.to_string())),
+        member("tx", Value::Text(hex::encode(&log.tx))),
+        member("topics", Value::List(topics)),
+        member("data", Value::Text(hex::encode(&log.data))),
+        member("removed", Value::Bool(log.removed)),
+    ];
+    let mut line = String::new();
+    Value::Object(members).write(&mut line);
+    line
+}
+
+fn member(name: &str, value: Value) -> (String, Value) {
+    (name.to_string(), value)
+}

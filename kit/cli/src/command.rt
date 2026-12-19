@@ -9,9 +9,9 @@ use crate::arguments::Arguments;
 use crate::error::CliError;
 use crate::predict::{self, Launch};
 use crate::signature::Signature;
-use crate::transaction::{self, Fields};
+use crate::transaction::{self, Fields, SignedTransaction};
 use crate::values::{self, AbiValue};
-use crate::literal;
+use crate::{literal, node};
 
 pub const USAGE: &str = "usage:
   rbsc help
@@ -21,8 +21,13 @@ pub const USAGE: &str = "usage:
   rbsc abi decode <signature> <0x-data>
   rbsc predict <factory> <creator> <salt> --token-code <file> --curve-code <file>
   rbsc tx deploy <code-file> --chain <56|97> --nonce <n> --gas-price <wei> --gas <g> [--value <wei>]
-  rbsc tx call <to> <0x-data> --chain <56|97> --nonce <n> --gas-price <wei> --gas <g> [--value <wei>]";
+  rbsc tx call <to> <0x-data> --chain <56|97> --nonce <n> --gas-price <wei> --gas <g> [--value <wei>]
+  rbsc send <0x-signed-transaction> --rpc <http://host:port/path>
+  rbsc call <to> <0x-data> --rpc <url>
+  rbsc logs <address> --from <block> --rpc <url>";
 
+const RPC: &str = "rpc";
+const FROM: &str = "from";
 const TOKEN_CODE: &str = "token-code";
 const CURVE_CODE: &str = "curve-code";
 
@@ -35,6 +40,9 @@ pub enum Command {
     Predict(Launch),
     TxDeploy { code_file: String, fields: Fields },
     TxCall { to: Address, data: Vec<u8>, fields: Fields },
+    Send { signed: SignedTransaction, url: String },
+    Call { to: Address, data: Vec<u8>, url: String },
+    Logs { address: Address, from: u64, url: String },
 }
 
 impl Command {
@@ -49,6 +57,9 @@ impl Command {
             ["predict", factory, creator, salt] => parse_predict(&arguments, factory, creator, salt),
             ["tx", "deploy", code_file] => parse_tx_deploy(&arguments, code_file),
             ["tx", "call", to, data] => parse_tx_call(&arguments, to, data),
+            ["send", signed] => parse_send(&arguments, signed),
+            ["call", to, data] => parse_call(&arguments, to, data),
+            ["logs", address] => parse_logs(&arguments, address),
             _ => Err(CliError::Usage),
         }
     }
@@ -63,6 +74,9 @@ impl Command {
             Command::Predict(launch) => predict::predict(&launch),
             Command::TxDeploy { code_file, fields } => transaction::deploy(&code_file, &fields),
             Command::TxCall { to, data, fields } => Ok(transaction::call(to, &data, &fields)),
+            Command::Send { signed, url } => node::send(&url, &signed),
+            Command::Call { to, data, url } => node::call(&url, to, &data),
+            Command::Logs { address, from, url } => node::logs(&url, address, from),
         }
     }
 }
@@ -114,5 +128,29 @@ fn parse_tx_call(arguments: &Arguments<'_>, to: &str, data: &str) -> Result<Comm
         to: literal::address("the recipient", to)?,
         data: literal::bytes("the data", data)?,
         fields: Fields::parse(arguments)?,
+    })
+}
+
+fn parse_send(arguments: &Arguments<'_>, signed: &str) -> Result<Command, CliError> {
+    arguments.allow_only(&[RPC])?;
+    let bytes = literal::bytes("the signed transaction", signed)?;
+    Ok(Command::Send { signed: SignedTransaction::parse(bytes)?, url: arguments.required(RPC)?.to_string() })
+}
+
+fn parse_call(arguments: &Arguments<'_>, to: &str, data: &str) -> Result<Command, CliError> {
+    arguments.allow_only(&[RPC])?;
+    Ok(Command::Call {
+        to: literal::address("the contract", to)?,
+        data: literal::bytes("the data", data)?,
+        url: arguments.required(RPC)?.to_string(),
+    })
+}
+
+fn parse_logs(arguments: &Arguments<'_>, address: &str) -> Result<Command, CliError> {
+    arguments.allow_only(&[FROM, RPC])?;
+    Ok(Command::Logs {
+        address: literal::address("the address", address)?,
+        from: literal::number(FROM, arguments.required(FROM)?)?,
+        url: arguments.required(RPC)?.to_string(),
     })
 }

@@ -12,6 +12,7 @@ mod decimal;
 mod error;
 mod files;
 mod literal;
+mod node;
 mod predict;
 mod signature;
 mod transaction;

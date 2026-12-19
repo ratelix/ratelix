@@ -9,6 +9,7 @@ rattle_binary(
         "//kit/hex",
         "//kit/keccak",
         "//kit/rlp",
+        "//kit/rpc",
         "//library/abi",
         "@rattle//library/std",
     ],
