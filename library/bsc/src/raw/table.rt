@@ -1,0 +1,92 @@
+// SPDX-License-Identifier: Apache-2.0
+
+//! The call table: one declaration for each system call a contract may make, with its arguments in the table's order.
+//! Words are 32 bytes, most significant first; addresses are 20 bytes. Every call returns an `isize`.
+
+#[system_call = "sload"]
+pub unsafe fn sload(key: *const [u8; 32], out: *mut [u8; 32]) -> isize;
+
+#[system_call = "sstore"]
+pub unsafe fn sstore(key: *const [u8; 32], value: *const [u8; 32]) -> isize;
+
+#[system_call = "tload"]
+pub unsafe fn tload(key: *const [u8; 32], out: *mut [u8; 32]) -> isize;
+
+#[system_call = "tstore"]
+pub unsafe fn tstore(key: *const [u8; 32], value: *const [u8; 32]) -> isize;
+
+#[system_call = "log"]
+pub unsafe fn log(topics: *const [u8; 32], topic_count: usize, data: *const u8, data_size: usize) -> isize;
+
+#[system_call = "call"]
+pub unsafe fn call(
+    to: *const [u8; 20],
+    value: *const [u8; 32],
+    input: *const u8,
+    input_size: usize,
+    out: *mut u8,
+    out_size: usize,
+) -> isize;
+
+#[system_call = "staticcall"]
+pub unsafe fn staticcall(to: *const [u8; 20], input: *const u8, input_size: usize, out: *mut u8, out_size: usize) -> isize;
+
+#[system_call = "returndatasize"]
+pub unsafe fn returndatasize() -> isize;
+
+#[system_call = "returndatacopy"]
+pub unsafe fn returndatacopy(out: *mut u8, offset: usize, size: usize) -> isize;
+
+#[system_call = "create2"]
+pub unsafe fn create2(
+    value: *const [u8; 32],
+    salt: *const [u8; 32],
+    code: *const u8,
+    code_size: usize,
+    out: *mut [u8; 20],
+) -> isize;
+
+#[system_call = "balance"]
+pub unsafe fn balance(who: *const [u8; 20], out: *mut [u8; 32]) -> isize;
+
+#[system_call = "selfbalance"]
+pub unsafe fn selfbalance(out: *mut [u8; 32]) -> isize;
+
+#[system_call = "keccak"]
+pub unsafe fn keccak(data: *const u8, data_size: usize, out: *mut [u8; 32]) -> isize;
+
+#[system_call = "caller"]
+pub unsafe fn caller(out: *mut [u8; 20]) -> isize;
+
+#[system_call = "address"]
+pub unsafe fn address(out: *mut [u8; 20]) -> isize;
+
+#[system_call = "callvalue"]
+pub unsafe fn callvalue(out: *mut [u8; 32]) -> isize;
+
+#[system_call = "timestamp"]
+pub unsafe fn timestamp() -> isize;
+
+#[system_call = "number"]
+pub unsafe fn number() -> isize;
+
+#[system_call = "chainid"]
+pub unsafe fn chainid() -> isize;
+
+#[system_call = "gas"]
+pub unsafe fn gas() -> isize;
+
+#[system_call = "u256"]
+pub unsafe fn u256(
+    op: usize,
+    a: *const [u8; 32],
+    b: *const [u8; 32],
+    c: *const [u8; 32],
+    out: *mut [u8; 32],
+) -> isize;
+
+#[system_call = "return"]
+pub unsafe fn finish(data: *const u8, data_size: usize) -> isize;
+
+#[system_call = "revert"]
+pub unsafe fn revert(data: *const u8, data_size: usize) -> isize;

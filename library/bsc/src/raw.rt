@@ -1,0 +1,6 @@
+// SPDX-License-Identifier: Apache-2.0
+
+//! The crate's only `unsafe` code: the call table, and a safe wrapper for each call that the rest of the crate makes.
+//! Each wrapper passes pointers to its own buffers or its arguments, and returns what the call wrote.
+
+mod table;

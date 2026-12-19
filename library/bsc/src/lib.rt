@@ -1,0 +1,5 @@
+// SPDX-License-Identifier: Apache-2.0
+
+//! The crate a BNB Smart Chain contract is written against. Only `raw` holds `unsafe` code.
+
+mod raw;
