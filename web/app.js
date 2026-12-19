@@ -310,7 +310,6 @@ function parseConfig(raw) {
   return {
     chainId: parseCount(raw.chainId),
     factory: parseAddress(raw.factory),
-    wbnb: parseAddress(raw.wbnb),
     explorer: parseWebUrl(raw.explorer),
   };
 }
