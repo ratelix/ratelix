@@ -1,0 +1,55 @@
+// SPDX-License-Identifier: Apache-2.0
+
+//! The functions and data one entry can reach. Runtime code and init code each hold only their own.
+
+use crate::uses::{of_datum, of_function, Use};
+use crate::words::{Target, Words};
+
+#[derive(Drop)]
+pub struct Reach {
+    pub functions: Vec<bool>,
+    pub places: Vec<bool>,
+    /// Functions whose code offset is taken, so a call through a pointer may reach them.
+    pub addressed: Vec<bool>,
+}
+
+pub fn reach(words: &Words, entry: u32) -> Reach {
+    let mut reach = Reach {
+        functions: vec![false; words.functions.len()],
+        places: vec![false; words.data.len()],
+        addressed: vec![false; words.functions.len()],
+    };
+    let mut pending = vec![Target::Code(entry)];
+    while let Some(target) = pending.pop() {
+        if !mark(&mut reach, target) {
+            continue;
+        }
+        let uses = match target {
+            Target::Code(f) => of_function(&words.functions[f as usize]),
+            Target::Place(p) => of_datum(&words.data[p as usize]),
+        };
+        for it in uses {
+            match it {
+                Use::Calls(f) => pending.push(Target::Code(f)),
+                Use::Points(Target::Code(f)) => {
+                    reach.addressed[f as usize] = true;
+                    pending.push(Target::Code(f));
+                }
+                Use::Points(place) => pending.push(place),
+                Use::CallsAny => {}
+            }
+        }
+    }
+    reach
+}
+
+/// Marks the target, and says whether it was unmarked.
+fn mark(reach: &mut Reach, target: Target) -> bool {
+    let seen = match target {
+        Target::Code(f) => &mut reach.functions[f as usize],
+        Target::Place(p) => &mut reach.places[p as usize],
+    };
+    let is_new = !*seen;
+    *seen = true;
+    is_new
+}

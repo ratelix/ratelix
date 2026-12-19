@@ -2,8 +2,6 @@
 
 //! The numbers of one record, read from the front.
 
-use alloc::vec::Vec;
-
 use crate::error::{DriverError, Malformed};
 
 #[derive(Drop)]

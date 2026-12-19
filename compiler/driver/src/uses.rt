@@ -1,0 +1,118 @@
+// SPDX-License-Identifier: Apache-2.0
+
+//! What a function or a datum refers to: the functions it calls, and the items whose address it takes.
+
+use select::{Command, Function, Item, Step, Word};
+
+use crate::words::{Chunk, Datum, Target};
+
+#[derive(Clone, Copy)]
+pub enum Use {
+    Calls(u32),
+    /// A call through a pointer, which may reach any function whose code offset is taken.
+    CallsAny,
+    /// A function's code offset or a place's address, taken.
+    Points(Target),
+}
+
+pub fn of_function(f: &Function) -> Vec<Use> {
+    let mut uses = Vec::new();
+    in_steps(&f.body, &mut uses);
+    uses
+}
+
+pub fn of_datum(datum: &Datum) -> Vec<Use> {
+    let mut uses = Vec::new();
+    for chunk in datum.chunks.iter() {
+        if let Chunk::Pointer(target, _) = chunk {
+            uses.push(Use::Points(*target));
+        }
+    }
+    uses
+}
+
+fn in_steps(steps: &Vec<Step>, uses: &mut Vec<Use>) {
+    for step in steps.iter() {
+        in_step(step, uses);
+    }
+}
+
+fn in_step(step: &Step, uses: &mut Vec<Use>) {
+    match step {
+        Step::Run(c) => in_command(c, uses),
+        Step::If(test, a, b) => {
+            in_word(test, uses);
+            in_steps(a, uses);
+            in_steps(b, uses);
+        }
+        Step::Block(body) => in_steps(body, uses),
+        Step::Loop(body) => in_steps(body, uses),
+        Step::Switch(value, arms, otherwise) => {
+            in_word(value, uses);
+            for arm in arms.iter() {
+                in_steps(&arm.body, uses);
+            }
+            in_steps(otherwise, uses);
+        }
+        Step::Call(call) => match &call.target {
+            Word::AddressOf(Item::Function(f)) => uses.push(Use::Calls(*f)),
+            target => {
+                in_word(target, uses);
+                uses.push(Use::CallsAny);
+            }
+        },
+        Step::Return(Some(value)) => in_word(value, uses),
+        _ => {}
+    }
+}
+
+fn in_command(c: &Command, uses: &mut Vec<Use>) {
+    match c {
+        Command::Skip => {}
+        Command::Then(a, b) => {
+            in_command(a, uses);
+            in_command(b, uses);
+        }
+        Command::Branch(test, a, b) => {
+            in_word(test, uses);
+            in_command(a, uses);
+            in_command(b, uses);
+        }
+        Command::Store(_, to, value) => in_words(&[to, value], uses),
+        Command::StoreLong(to, low, high) => in_words(&[to, low, high], uses),
+        Command::Copy(_, to, from) => in_words(&[to, from], uses),
+        Command::MoveBytes(to, from, count) => in_words(&[to, from, count], uses),
+        Command::FillBytes(to, byte, count) => in_words(&[to, byte, count], uses),
+        Command::Spread(to, _, _) => in_word(to, uses),
+    }
+}
+
+fn in_words(words: &[&Word], uses: &mut Vec<Use>) {
+    for w in words.iter() {
+        in_word(w, uses);
+    }
+}
+
+fn in_word(w: &Word, uses: &mut Vec<Use>) {
+    match w {
+        Word::AddressOf(item) => {
+            if let Some(target) = Target::of(*item) {
+                uses.push(Use::Points(target));
+            }
+        }
+        Word::Load(_, a) => in_word(a, uses),
+        Word::Unary(_, a) => in_word(a, uses),
+        Word::Binary(_, a, b) => in_boxed(&[a, b], uses),
+        Word::Choose(test, a, b) => in_boxed(&[test, a, b], uses),
+        Word::LongQuotient(_, a, b, c, d) => in_boxed(&[a, b, c, d], uses),
+        Word::LongRemainder(_, a, b, c, d) => in_boxed(&[a, b, c, d], uses),
+        Word::CompareBytes(a, b, count) => in_boxed(&[a, b, count], uses),
+        _ => {}
+    }
+}
+
+fn in_boxed(words: &[&Box<Word>], uses: &mut Vec<Use>) {
+    for w in words.iter() {
+        in_word(w, uses);
+    }
+}

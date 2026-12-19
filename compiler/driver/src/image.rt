@@ -1,0 +1,84 @@
+// SPDX-License-Identifier: Apache-2.0
+
+//! The image of the data an entry reaches, each datum at its alignment, its pointers filled in once the image's
+//! length, and so its words address, is known.
+
+use link::{Descriptor, Image};
+use select::{BYTE_BITS, VALUE_BYTES};
+
+use crate::error::DriverError;
+use crate::reach::Reach;
+use crate::words::{Chunk, Datum, Target, Words};
+
+pub fn image(words: &Words, reach: &Reach) -> Result<Image, DriverError> {
+    let mut bytes = Vec::new();
+    let mut places = vec![0u32; words.data.len()];
+    for (p, datum) in words.data.iter().enumerate() {
+        if reach.places[p] {
+            pad_to(&mut bytes, datum.align);
+            places[p] = bytes.len() as u32;
+            lay(&mut bytes, datum);
+        }
+    }
+    let mut image = Image { bytes, places, descriptors: Vec::new() };
+    for (p, datum) in words.data.iter().enumerate() {
+        if reach.places[p] {
+            fill_pointers(&mut image, p as u32, datum)?;
+        }
+    }
+    Ok(image)
+}
+
+fn pad_to(bytes: &mut Vec<u8>, align: u64) {
+    let unit = if align == 0 { 1 } else { align as usize };
+    while bytes.len() % unit != 0 {
+        bytes.push(0);
+    }
+}
+
+fn size_of(chunk: &Chunk) -> usize {
+    match chunk {
+        Chunk::Literal(bytes) => bytes.len(),
+        Chunk::Zeros(size) => *size as usize,
+        Chunk::Pointer(_, _) => VALUE_BYTES as usize,
+    }
+}
+
+fn lay(bytes: &mut Vec<u8>, datum: &Datum) {
+    for chunk in datum.chunks.iter() {
+        match chunk {
+            Chunk::Literal(literal) => bytes.extend(literal.iter().copied()),
+            other => bytes.resize(bytes.len() + size_of(other), 0),
+        }
+    }
+}
+
+/// A function's code offset is known only to the linker, which writes it at the start of its place.
+fn fill_pointers(image: &mut Image, place: u32, datum: &Datum) -> Result<(), DriverError> {
+    let start = image.places[place as usize] as usize;
+    let mut at = start;
+    for chunk in datum.chunks.iter() {
+        match chunk {
+            Chunk::Pointer(Target::Code(function), _) => {
+                if at != start {
+                    return Err(DriverError::FunctionPointerInside(place));
+                }
+                image.descriptors.push(Descriptor { place, function: *function });
+            }
+            Chunk::Pointer(Target::Place(target), addend) => {
+                let address = image.address_of(*target).map_err(DriverError::Link)? as u64 + *addend;
+                write_value(&mut image.bytes, at, address);
+            }
+            _ => {}
+        }
+        at += size_of(chunk);
+    }
+    Ok(())
+}
+
+/// Little-endian, since the image is in words order.
+fn write_value(bytes: &mut Vec<u8>, at: usize, value: u64) {
+    for i in 0..VALUE_BYTES as usize {
+        bytes[at + i] = (value >> (BYTE_BITS as usize * i)) as u8;
+    }
+}

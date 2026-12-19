@@ -1,0 +1,16 @@
+// SPDX-License-Identifier: Apache-2.0
+
+const DIGITS: &[u8; 16] = b"0123456789abcdef";
+const NIBBLE_BITS: u32 = 4;
+const LOW_NIBBLE: u8 = 0x0f;
+
+/// Lowercase hexadecimal with no prefix, and a newline.
+pub fn encode(bytes: &[u8]) -> String {
+    let mut text = String::new();
+    for byte in bytes.iter() {
+        text.push(DIGITS[(*byte >> NIBBLE_BITS) as usize] as char);
+        text.push(DIGITS[(*byte & LOW_NIBBLE) as usize] as char);
+    }
+    text.push('\n');
+    text
+}

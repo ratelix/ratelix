@@ -1,0 +1,71 @@
+// SPDX-License-Identifier: Apache-2.0
+
+//! A words file to a linked contract: what the backend needs from a driver, for the runtime code and the init code.
+
+use link::{link, Contract, Program};
+use select::{function, Function};
+
+use crate::error::DriverError;
+use crate::frames::frame_bytes;
+use crate::image::image;
+use crate::parse::parse;
+use crate::reach::reach;
+use crate::words::Words;
+
+/// `&[u8]` is Rattle's `RefSlice`, `start` and then `len`, 8 bytes each (`rattle/library/core/src/slice.rt` at the
+/// pinned commit). The linker writes the input in that order, so an entry takes one such value, by address.
+const SLICE_BYTES: u32 = 16;
+
+/// How large one program came out, before linking.
+#[derive(Clone, Copy)]
+pub struct Shape {
+    pub functions: usize,
+    pub image_bytes: usize,
+    pub frame_bytes: u64,
+}
+
+#[derive(Drop)]
+pub struct Built {
+    pub contract: Contract,
+    pub runtime: Shape,
+    pub init: Shape,
+}
+
+pub fn build(text: &str) -> Result<Built, DriverError> {
+    let words = parse(text)?;
+    let runtime = program(&words, words.runtime_entry)?;
+    let init = program(&words, words.init_entry)?;
+    let shapes = (shape(&runtime), shape(&init));
+    let contract = link(runtime, init).map_err(DriverError::Link)?;
+    Ok(Built { contract, runtime: shapes.0, init: shapes.1 })
+}
+
+fn program(words: &Words, entry: u32) -> Result<Program, DriverError> {
+    check_entry(&words.functions[entry as usize])?;
+    let reached = reach(words, entry);
+    let frame_bytes = frame_bytes(words, &reached, entry)?;
+    let image = image(words, &reached)?;
+    let mut functions = Vec::new();
+    for (f, each) in words.functions.iter().enumerate() {
+        if reached.functions[f] {
+            functions.push(function(each).map_err(DriverError::Select)?);
+        }
+    }
+    Ok(Program { functions, entry, image, frame_bytes })
+}
+
+fn check_entry(f: &Function) -> Result<(), DriverError> {
+    let takes_slice = f.parameters.len() == 1 && f.parameters[0].size == SLICE_BYTES && !f.parameters[0].is_word;
+    if !takes_slice {
+        return Err(DriverError::EntryShape(f.index));
+    }
+    Ok(())
+}
+
+fn shape(program: &Program) -> Shape {
+    Shape {
+        functions: program.functions.len(),
+        image_bytes: program.image.bytes.len(),
+        frame_bytes: program.frame_bytes,
+    }
+}

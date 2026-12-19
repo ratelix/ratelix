@@ -1,0 +1,65 @@
+// SPDX-License-Identifier: Apache-2.0
+
+//! The frame region an entry needs: its deepest chain of calls, each frame with its header room. Frames sit in
+//! one fixed region, so a function that may call itself is refused.
+
+use select::HEADER_ROOM;
+
+use crate::error::DriverError;
+use crate::reach::Reach;
+use crate::uses::{of_function, Use};
+use crate::words::Words;
+
+#[derive(Clone, Copy)]
+enum Depth {
+    Unknown,
+    /// On the chain being measured, so reaching it again is recursion.
+    Open,
+    Known(u64),
+}
+
+pub fn frame_bytes(words: &Words, reach: &Reach, entry: u32) -> Result<u64, DriverError> {
+    let mut depths = vec![Depth::Unknown; words.functions.len()];
+    depth_of(words, reach, entry, &mut depths)
+}
+
+fn depth_of(words: &Words, reach: &Reach, f: u32, depths: &mut Vec<Depth>) -> Result<u64, DriverError> {
+    match depths[f as usize] {
+        Depth::Known(bytes) => return Ok(bytes),
+        Depth::Open => return Err(DriverError::Recursion(f)),
+        Depth::Unknown => {}
+    }
+    depths[f as usize] = Depth::Open;
+    let mut deepest = 0;
+    for callee in callees(words, reach, f) {
+        let bytes = depth_of(words, reach, callee, depths)?;
+        if bytes > deepest {
+            deepest = bytes;
+        }
+    }
+    let own = words.functions[f as usize].frame_size as u64 + HEADER_ROOM + deepest;
+    depths[f as usize] = Depth::Known(own);
+    Ok(own)
+}
+
+fn callees(words: &Words, reach: &Reach, f: u32) -> Vec<u32> {
+    let mut found = Vec::new();
+    for it in of_function(&words.functions[f as usize]) {
+        match it {
+            Use::Calls(g) => found.push(g),
+            Use::CallsAny => found.extend(addressed(reach)),
+            Use::Points(_) => {}
+        }
+    }
+    found
+}
+
+fn addressed(reach: &Reach) -> Vec<u32> {
+    let mut found = Vec::new();
+    for (g, is_addressed) in reach.addressed.iter().enumerate() {
+        if *is_addressed {
+            found.push(g as u32);
+        }
+    }
+    found
+}

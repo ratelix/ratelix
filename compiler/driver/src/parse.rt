@@ -2,14 +2,12 @@
 
 //! The words file, parsed once into the backend's own types.
 
-use alloc::boxed::Box;
-use alloc::vec::Vec;
 use select::{Binary, Call, Command, Function, Half, Home, Item, Passed, Row, Step, Unary, Width, Word};
 
 use crate::cursor::Cursor;
 use crate::error::DriverError;
 use crate::keys::Keys;
-use crate::words::{Chunk, Datum, Words};
+use crate::words::{Chunk, Datum, Target, Words};
 
 pub const HEADER: &str = "ratelix-words 1";
 
@@ -65,7 +63,10 @@ pub fn parse(text: &str) -> Result<Words, DriverError> {
     let mut entries = Vec::new();
     for mut c in records {
         match c.next()? {
-            FUNCTION_RECORD => functions.push(function(&mut c, &keys, functions.len() as u32)?),
+            FUNCTION_RECORD => {
+                let index = functions.len() as u32;
+                functions.push(function(&mut c, &keys, index)?);
+            }
             DATUM_RECORD => data.push(datum(&mut c, &keys)?),
             ENTRY_RECORD => entries.push(entry(&mut c, &keys)?),
             other => return Err(c.unknown(other)),
@@ -79,8 +80,8 @@ pub fn parse(text: &str) -> Result<Words, DriverError> {
     Ok(Words { functions, data, runtime_entry, init_entry })
 }
 
-/// Every line after the header that holds numbers, counted from 1.
-fn records(lines: core::str::Lines<'_>) -> Result<Vec<Cursor>, DriverError> {
+/// Every line after the header that holds numbers, each knowing its line number.
+fn records(lines: std::str::Lines<'_>) -> Result<Vec<Cursor>, DriverError> {
     let mut records = Vec::new();
     let mut line = 1;
     for text in lines {
@@ -114,20 +115,21 @@ fn function(c: &mut Cursor, keys: &Keys, index: u32) -> Result<Function, DriverE
 fn datum(c: &mut Cursor, keys: &Keys) -> Result<Datum, DriverError> {
     item(c, keys)?;
     let align = c.next()?;
-    let is_writable = c.flag()?;
+    // Every datum is copied into memory when a call starts, so whether it may be written changes nothing.
+    c.flag()?;
     let count = c.next()?;
     let mut chunks = Vec::new();
     for _ in 0..count {
         chunks.push(chunk(c, keys)?);
     }
-    Ok(Datum { align, is_writable, chunks })
+    Ok(Datum { align, chunks })
 }
 
 fn chunk(c: &mut Cursor, keys: &Keys) -> Result<Chunk, DriverError> {
     let chunk = match c.next()? {
         0 => Chunk::Literal(c.bytes()?),
         1 => Chunk::Zeros(c.next()?),
-        2 => Chunk::Pointer(item(c, keys)?, c.next()?),
+        2 => Chunk::Pointer(target(c, keys)?, c.next()?),
         other => return Err(c.unknown(other)),
     };
     Ok(chunk)
@@ -144,6 +146,16 @@ fn item(c: &mut Cursor, keys: &Keys) -> Result<Item, DriverError> {
         ItemKind::Local => Item::Local(keys.place(key)?),
     };
     Ok(item)
+}
+
+fn target(c: &mut Cursor, keys: &Keys) -> Result<Target, DriverError> {
+    let kind = c.choice(&ITEM_KINDS)?;
+    let key = c.next()?;
+    let target = match kind {
+        ItemKind::Function => Target::Code(keys.function(key)?),
+        _ => Target::Place(keys.place(key)?),
+    };
+    Ok(target)
 }
 
 fn unary(c: &mut Cursor) -> Result<Unary, DriverError> {
@@ -276,7 +288,7 @@ fn returned(c: &mut Cursor, keys: &Keys) -> Result<Option<Word>, DriverError> {
 
 fn row(c: &mut Cursor) -> Result<Row, DriverError> {
     let name = c.bytes()?;
-    let found = match core::str::from_utf8(&name) {
+    let found = match std::str::from_utf8(&name) {
         Ok(text) => Row::from_name(text),
         Err(_) => None,
     };

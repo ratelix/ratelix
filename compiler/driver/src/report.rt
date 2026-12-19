@@ -1,0 +1,22 @@
+// SPDX-License-Identifier: Apache-2.0
+
+//! The size report: each part's bytes against BSC's limit, and what went into it.
+
+use link::{MAX_INIT_BYTES, MAX_RUNTIME_BYTES};
+
+use crate::build::{Built, Shape};
+
+pub fn report(name: &str, built: &Built) -> String {
+    format!(
+        "{{\n  \"name\": \"{name}\",\n  \"runtime\": {},\n  \"init\": {}\n}}\n",
+        part(built.contract.runtime.len(), MAX_RUNTIME_BYTES, built.runtime),
+        part(built.contract.init.len(), MAX_INIT_BYTES, built.init),
+    )
+}
+
+fn part(bytes: usize, limit: usize, shape: Shape) -> String {
+    format!(
+        "{{ \"bytes\": {bytes}, \"limit\": {limit}, \"functions\": {}, \"imageBytes\": {}, \"frameBytes\": {} }}",
+        shape.functions, shape.image_bytes, shape.frame_bytes,
+    )
+}

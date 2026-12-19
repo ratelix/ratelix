@@ -1,0 +1,63 @@
+// SPDX-License-Identifier: Apache-2.0
+
+//! `ratelixc WORDS FOLDER NAME`: links a contract's words file into `NAME.runtime.hex`, `NAME.init.hex` and
+//! `NAME.sizes.json` in FOLDER.
+
+#![targets("x86_64-linux")]
+
+mod build;
+mod cursor;
+mod error;
+mod frames;
+mod hex;
+mod image;
+mod keys;
+mod parse;
+mod reach;
+mod report;
+mod uses;
+mod words;
+
+use std::process::ExitCode;
+
+const USAGE: &str = "usage: ratelixc WORDS FOLDER NAME";
+
+#[unconfined]
+fn main() -> ExitCode {
+    let arguments: Vec<String> = std::env::args().skip(1).collect();
+    match run(&arguments) {
+        Ok(()) => ExitCode::SUCCESS,
+        Err(why) => {
+            eprintln!("{why}");
+            ExitCode::FAILURE
+        }
+    }
+}
+
+#[unconfined]
+fn run(arguments: &[String]) -> Result<(), String> {
+    if arguments.len() != 3 {
+        return Err(String::from(USAGE));
+    }
+    let (path, folder, name) = (&arguments[0], &arguments[1], &arguments[2]);
+    let text = match std::fs::read_to_string(path.as_str()) {
+        Ok(text) => text,
+        Err(_) => return Err(format!("error: can't read {path}")),
+    };
+    let built = match build::build(&text) {
+        Ok(built) => built,
+        Err(why) => return Err(format!("error: {why:?}")),
+    };
+    write(folder, name, "runtime.hex", hex::encode(&built.contract.runtime))?;
+    write(folder, name, "init.hex", hex::encode(&built.contract.init))?;
+    write(folder, name, "sizes.json", report::report(name, &built))
+}
+
+#[unconfined]
+fn write(folder: &str, name: &str, suffix: &str, contents: String) -> Result<(), String> {
+    let path = format!("{folder}/{name}.{suffix}");
+    match std::fs::write(path.as_str(), contents.as_bytes()) {
+        Ok(()) => Ok(()),
+        Err(_) => Err(format!("error: can't write {path}")),
+    }
+}

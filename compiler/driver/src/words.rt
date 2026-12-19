@@ -2,22 +2,40 @@
 
 //! A contract's program as the words file gives it: every function and datum, numbered in the file's order.
 
-use alloc::vec::Vec;
 use select::{Function, Item};
+
+/// What a pointer in the image points to.
+#[derive(Clone, Copy)]
+pub enum Target {
+    /// A function's code offset.
+    Code(u32),
+    /// The words address of an image place.
+    Place(u32),
+}
+
+impl Target {
+    /// Routines are the backend's own and have no place, so nothing points to them.
+    pub fn of(item: Item) -> Option<Target> {
+        match item {
+            Item::Function(f) => Some(Target::Code(f)),
+            Item::Descriptor(p) | Item::Table(p) | Item::Static(p) | Item::Local(p) => Some(Target::Place(p)),
+            Item::Routine(_) => None,
+        }
+    }
+}
 
 /// Bytes of an image, with the places they point to.
 #[derive(Drop)]
 pub enum Chunk {
     Literal(Vec<u8>),
     Zeros(u64),
-    /// 8 bytes: the item's words address plus the addend, or a function's code offset.
-    Pointer(Item, u64),
+    /// 8 bytes: a function's code offset, or a place's words address plus the addend.
+    Pointer(Target, u64),
 }
 
 #[derive(Drop)]
 pub struct Datum {
     pub align: u64,
-    pub is_writable: bool,
     pub chunks: Vec<Chunk>,
 }
 
