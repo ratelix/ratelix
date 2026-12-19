@@ -1,0 +1,20 @@
+after_sell names the tokens sold back sold_back; nothing else changes.
+keeps_books must still prove.
+
+--- a/programs/curve/specs/Model.antt
++++ b/programs/curve/specs/Model.antt
+@@ -113,10 +113,10 @@ abbrev pub seller_gets : Terms → Book → (tokens : ℕ) → ℕ
+ seller_gets terms book tokens = gross_of terms book tokens - fee_of (gross_of terms book tokens)
+ 
+ abbrev pub after_sell : Terms → Book → (tokens : ℕ) → Book
+-after_sell terms book tokens = record book {
+-  raised_wei = book.raised_wei - gross_of terms book tokens;
+-  sold = book.sold - tokens;
+-  fees_owed_wei = book.fees_owed_wei + fee_of (gross_of terms book tokens);
++after_sell terms book sold_back = record book {
++  raised_wei = book.raised_wei - gross_of terms book sold_back;
++  sold = book.sold - sold_back;
++  fees_owed_wei = book.fees_owed_wei + fee_of (gross_of terms book sold_back);
+ }
+ 
+ abbrev pub sell_accepted : Terms → Book → (tokens min_wei : ℕ) → Bool

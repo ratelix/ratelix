@@ -12,6 +12,9 @@ Evidence level E0: AnTT has not checked any file here. Each proof is about the m
 | `GraduatesWhole` | `graduates-whole` | `Graduation.antt`, `graduates_whole` | `../twins/GraduatesWhole.patch`: LP tokens go to the fee address |
 | `PaysOnlyAllowed` | `pays-only-allowed` | `Payments.antt`, `pays_only_allowed` | `../twins/PaysOnlyAllowed.patch`: graduation pays the pair directly |
 
+Beside each twin, `../twins/NAME.innocent.patch` renames a local or reorders a record's fields in the same
+definition, and must still prove.
+
 `Outcomes.antt` gives the outcome of each accepted call and `accepted_as`, which the proofs share. `Rounding.antt`
 holds the facts about `div_up` they rest on, and `div_up_by_remainder`: rounded up, a quotient is the floor plus one
 exactly when something remains, which is how `product_over_up` computes it. Its generated `returns` goal needs that
@@ -27,7 +30,6 @@ reserve before (`div_up_within`). Buying back all that was sold then pays at mos
 
 - The promises of `specs/Trace.antt`, `PaysOnly`, `LockedAtCalls` and `WholeAtCalls`, are not attempted yet.
 - The refinement from `src/` to `step`.
-- The innocent edits beside each twin, which must still prove.
 
 Steps the checker may refuse: `omega` over products of two unknowns, which these proofs give it as facts and expect
 it to read as atoms (`div_up_covers`, `bought_kept`, `sold_kept`, `covers_buy_back`). If it does not, each such step

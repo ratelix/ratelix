@@ -1,0 +1,18 @@
+buy_accepted names what was paid wei_in; nothing else changes.
+closed_forever must still prove.
+
+--- a/programs/curve/specs/Model.antt
++++ b/programs/curve/specs/Model.antt
+@@ -102,9 +102,9 @@ after_buy terms book paid_wei = record book {
+ }
+ 
+ abbrev pub buy_accepted : Terms → Book → (paid_wei min_tokens : ℕ) → Bool
+-buy_accepted terms book paid_wei min_tokens =
+-    not book.closed && ltb 0 (bought terms book paid_wei) && leb min_tokens (bought terms book paid_wei)
+-    && leb (book.sold + bought terms book paid_wei) terms.sale_tokens
++buy_accepted terms book wei_in min_tokens =
++    not book.closed && ltb 0 (bought terms book wei_in) && leb min_tokens (bought terms book wei_in)
++    && leb (book.sold + bought terms book wei_in) terms.sale_tokens
+ 
+ abbrev pub gross_of : Terms → Book → (tokens : ℕ) → ℕ
+ gross_of terms book tokens = wei_out_of (wei_reserve terms book) (token_reserve terms book) tokens

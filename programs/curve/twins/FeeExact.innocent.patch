@@ -1,0 +1,15 @@
+A sale's record update names sold before raised_wei; the book it gives is the same.
+fee_exact must still prove.
+
+--- a/programs/curve/specs/Model.antt
++++ b/programs/curve/specs/Model.antt
+@@ -114,8 +114,8 @@ seller_gets terms book tokens = gross_of terms book tokens - fee_of (gross_of te
+ 
+ abbrev pub after_sell : Terms → Book → (tokens : ℕ) → Book
+ after_sell terms book tokens = record book {
+-  raised_wei = book.raised_wei - gross_of terms book tokens;
+   sold = book.sold - tokens;
++  raised_wei = book.raised_wei - gross_of terms book tokens;
+   fees_owed_wei = book.fees_owed_wei + fee_of (gross_of terms book tokens);
+ }
+ 

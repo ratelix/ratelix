@@ -1,0 +1,20 @@
+graduating names the book it closes last; nothing else changes.
+pays_only_allowed must still prove.
+
+--- a/programs/curve/specs/Model.antt
++++ b/programs/curve/specs/Model.antt
+@@ -82,10 +82,10 @@ abbrev pub trading : Book → List Payment → Outcome
+ trading book payments = record { book = book; payments = payments; to_pair_wei = 0; lp_to = 0; graduated = false }
+ 
+ abbrev pub graduating : Terms → Book → Outcome
+-graduating terms book = record {
+-  book = record book { raised_wei = 0; closed = true };
+-  payments = [ record { to = terms.wbnb; wei = book.raised_wei } ];
+-  to_pair_wei = book.raised_wei;
++graduating terms last = record {
++  book = record last { raised_wei = 0; closed = true };
++  payments = [ record { to = terms.wbnb; wei = last.raised_wei } ];
++  to_pair_wei = last.raised_wei;
+   lp_to = dead;
+   graduated = true;
+ }

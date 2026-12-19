@@ -1,0 +1,15 @@
+Graduation's outcome names lp_to before to_pair_wei; the outcome is the same.
+graduates_whole must still prove.
+
+--- a/programs/curve/specs/Model.antt
++++ b/programs/curve/specs/Model.antt
+@@ -85,8 +85,8 @@ abbrev pub graduating : Terms → Book → Outcome
+ graduating terms book = record {
+   book = record book { raised_wei = 0; closed = true };
+   payments = [ record { to = terms.wbnb; wei = book.raised_wei } ];
+-  to_pair_wei = book.raised_wei;
+   lp_to = dead;
++  to_pair_wei = book.raised_wei;
+   graduated = true;
+ }
+ 

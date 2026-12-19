@@ -1,0 +1,22 @@
+step's buy clause names what was paid wei_in; nothing else changes.
+below_threshold must still prove.
+
+--- a/programs/curve/specs/Model.antt
++++ b/programs/curve/specs/Model.antt
+@@ -125,11 +125,11 @@ sell_accepted terms book tokens min_wei =
+     && leb (gross_of terms book tokens) book.raised_wei
+ 
+ abbrev pub step : Terms → Book → Step → Option Outcome
+-step terms book (buy _ paid_wei min_tokens) =
+-    cond (buy_accepted terms book paid_wei min_tokens)
+-        (Some (cond (leb terms.threshold_wei (after_buy terms book paid_wei).raised_wei)
+-            (graduating terms (after_buy terms book paid_wei))
+-            (trading (after_buy terms book paid_wei) [])))
++step terms book (buy _ wei_in min_tokens) =
++    cond (buy_accepted terms book wei_in min_tokens)
++        (Some (cond (leb terms.threshold_wei (after_buy terms book wei_in).raised_wei)
++            (graduating terms (after_buy terms book wei_in))
++            (trading (after_buy terms book wei_in) [])))
+         None
+ step terms book (sell seller tokens min_wei) =
+     cond (sell_accepted terms book tokens min_wei)

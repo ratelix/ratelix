@@ -1,0 +1,14 @@
+tokens_out_of names the BNB paid in wei_in; nothing else changes.
+curve_is_solvent must still prove.
+
+--- a/programs/curve/specs/Model.antt
++++ b/programs/curve/specs/Model.antt
+@@ -20,7 +20,7 @@ div_up a d = (a + (d - 1)) / d
+ 
+ -- Rounding the new token reserve up rounds the buyer's tokens down.
+ abbrev pub tokens_out_of : (wei tokens net_wei : ℕ) → ℕ
+-tokens_out_of wei tokens net_wei = tokens - div_up (wei * tokens) (wei + net_wei)
++tokens_out_of wei tokens wei_in = tokens - div_up (wei * tokens) (wei + wei_in)
+ 
+ -- Rounding the new BNB reserve up rounds the seller's BNB down.
+ abbrev pub wei_out_of : (wei tokens tokens_in : ℕ) → ℕ

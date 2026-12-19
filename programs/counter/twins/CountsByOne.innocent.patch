@@ -1,0 +1,23 @@
+increment names the new count incremented; nothing else changes.
+Every always io goal of increment must still prove.
+
+--- a/programs/counter/src/lib.rt
++++ b/programs/counter/src/lib.rt
+@@ -74,13 +74,13 @@ fn increment() -> Result<Vec<u8>, Vec<u8>>
+             this-clauses run
+     }
+ {
+-    let later = match next(count_slot().get()) {
+-        Some(later) => later,
++    let incremented = match next(count_slot().get()) {
++        Some(incremented) => incremented,
+         None => return Err(OVERFLOW.to_vec()),
+     };
+-    count_slot().set(later);
++    count_slot().set(incremented);
+     let mut data = Writer::new(1);
+-    data.amount(later);
++    data.amount(incremented);
+     event::emit(&[INCREMENTED], &data.finish());
+     Ok(Vec::new())
+ }
