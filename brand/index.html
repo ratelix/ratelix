@@ -1,0 +1,99 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Ratelix brand</title>
+<link rel="icon" href="favicon.svg">
+<style>
+  :root { --gold:#F0B90B; --obsidian:#0B0E11; --graphite:#1E2329; --steel:#2B3139; --ash:#848E9C; --fog:#EAECEF; --white:#FFFFFF; --proved:#0ECB81; --broken:#F6465D; }
+  * { box-sizing: border-box; }
+  body { margin:0; background:var(--obsidian); color:var(--white); font:16px/1.5 Inter, "Helvetica Neue", Arial, sans-serif; }
+  main { max-width:1120px; margin:0 auto; padding:56px 32px 80px; }
+  header { display:flex; align-items:center; justify-content:space-between; gap:24px; padding-bottom:40px; border-bottom:1px solid var(--steel); }
+  header img { height:56px; }
+  header p { margin:0; color:var(--ash); font-family:"Space Grotesk", Inter, sans-serif; letter-spacing:.04em; }
+  h2 { font:600 13px/1 "Space Grotesk", Inter, sans-serif; letter-spacing:.14em; text-transform:uppercase; color:var(--ash); margin:56px 0 20px; }
+  .grid { display:grid; gap:16px; }
+  .g4 { grid-template-columns:repeat(4,1fr); } .g2 { grid-template-columns:repeat(2,1fr); }
+  .tile { border-radius:12px; padding:28px; display:flex; flex-direction:column; align-items:center; justify-content:center; gap:14px; min-height:200px; }
+  .tile img { max-width:100%; }
+  .tile span { font:12px/1 "JetBrains Mono", ui-monospace, monospace; color:var(--ash); }
+  .dark { background:var(--graphite); } .light { background:var(--fog); } .white { background:var(--white); }
+  .light span, .white span { color:#5E6673; }
+  .mark { width:120px; height:120px; }
+  .wide img { height:64px; }
+  .swatch { border-radius:12px; overflow:hidden; border:1px solid var(--steel); }
+  .swatch div { height:96px; }
+  .swatch p { margin:0; padding:12px 14px; background:var(--graphite); font-size:14px; }
+  .swatch code { display:block; font:12px/1.6 "JetBrains Mono", ui-monospace, monospace; color:var(--ash); }
+  .type p { margin:0 0 8px; }
+  .h { font:600 40px/1.1 "Space Grotesk", Inter, sans-serif; }
+  .m { font:15px/1.4 "JetBrains Mono", ui-monospace, monospace; color:var(--ash); }
+  .card { background:var(--graphite); border:1px solid var(--steel); border-radius:12px; padding:20px 22px; max-width:420px; }
+  .card h3 { margin:0 0 12px; font:600 15px/1.2 "Space Grotesk", Inter, sans-serif; }
+  .row { display:flex; justify-content:space-between; font:13px/2 "JetBrains Mono", ui-monospace, monospace; border-top:1px solid var(--steel); }
+  .ok { color:var(--proved); }
+  .social img { width:100%; border-radius:12px; border:1px solid var(--steel); }
+  footer { margin-top:64px; color:var(--ash); font-size:13px; }
+</style>
+</head>
+<body>
+<main>
+  <header>
+    <img src="ratelix-lockup-white.svg" alt="Ratelix">
+    <p>Proved, not promised.</p>
+  </header>
+
+  <h2>Mark</h2>
+  <div class="grid g4">
+    <div class="tile light"><img class="mark" src="ratelix-mark.svg" alt="Primary mark"><span>ratelix-mark.svg</span></div>
+    <div class="tile dark"><img class="mark" src="ratelix-mark-line.svg" alt="Line mark"><span>ratelix-mark-line.svg</span></div>
+    <div class="tile white"><img class="mark" src="ratelix-mark-mono-black.svg" alt="Mono black mark"><span>ratelix-mark-mono-black.svg</span></div>
+    <div class="tile dark"><img class="mark" src="ratelix-mark-mono-white.svg" alt="Mono white mark"><span>ratelix-mark-mono-white.svg</span></div>
+  </div>
+
+  <h2>Lockups</h2>
+  <div class="grid g2">
+    <div class="tile light wide"><img src="ratelix-lockup.svg" alt="Lockup for light backgrounds"><span>ratelix-lockup.svg</span></div>
+    <div class="tile dark wide"><img src="ratelix-lockup-white.svg" alt="Lockup for dark backgrounds"><span>ratelix-lockup-white.svg</span></div>
+  </div>
+
+  <h2>Colour</h2>
+  <div class="grid g4">
+    <div class="swatch"><div style="background:#F0B90B"></div><p>Gold<code>#F0B90B</code></p></div>
+    <div class="swatch"><div style="background:#0B0E11"></div><p>Obsidian<code>#0B0E11</code></p></div>
+    <div class="swatch"><div style="background:#1E2329"></div><p>Graphite<code>#1E2329</code></p></div>
+    <div class="swatch"><div style="background:#2B3139"></div><p>Steel<code>#2B3139</code></p></div>
+    <div class="swatch"><div style="background:#848E9C"></div><p>Ash<code>#848E9C</code></p></div>
+    <div class="swatch"><div style="background:#EAECEF"></div><p>Fog<code>#EAECEF</code></p></div>
+    <div class="swatch"><div style="background:#0ECB81"></div><p>Proved<code>#0ECB81</code></p></div>
+    <div class="swatch"><div style="background:#F6465D"></div><p>Broken<code>#F6465D</code></p></div>
+  </div>
+
+  <h2>Type and a proof card</h2>
+  <div class="grid g2">
+    <div class="type">
+      <p class="h">Proved, not promised.</p>
+      <p>Inter for reading. Space Grotesk for headings. JetBrains Mono for numbers and addresses.</p>
+      <p class="m">0x71 · 9,000 gas · 1,000,000,000 supply</p>
+    </div>
+    <div class="card">
+      <h3>Proof card · example token</h3>
+      <div class="row"><span>Fixed supply</span><span class="ok">proved</span></div>
+      <div class="row"><span>Not a honeypot</span><span class="ok">proved</span></div>
+      <div class="row"><span>Fee 1%, forever</span><span class="ok">proved</span></div>
+      <div class="row"><span>Curve solvent</span><span class="ok">proved</span></div>
+    </div>
+  </div>
+
+  <h2>Social</h2>
+  <div class="grid social">
+    <img src="x-banner.svg" alt="X banner">
+    <div class="grid g2"><img src="og-card.svg" alt="Link preview card"><img src="x-avatar.svg" alt="X avatar" style="max-width:300px"></div>
+  </div>
+
+  <footer>Built for BNB Smart Chain. Not affiliated with BNB Chain or Binance. Guidelines: BRAND.md.</footer>
+</main>
+</body>
+</html>
