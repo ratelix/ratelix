@@ -34,6 +34,84 @@ example because it does not know the fork, writes no trace, explains why, and ex
 name, version and source commit. If a stored trace changes after one of the judges is upgraded, that record shows the
 cause.
 
+## Inputs
+
+A case is what the judges are given: a starting state and one or more runs. It is a JSON file named `*.json`, and
+`verify/`'s `judge` command reads it. It uses the same values, written the same way, as the trace: amounts and counts
+are decimal strings, and addresses, words and bytes are lowercase hex strings with `0x`.
+
+The file is one object with exactly three members, in any order:
+
+- `version`: `"1"`, the edition of this page.
+- `state`: the pre-state, a list of accounts. Each account has exactly the members of a `before` line except `event`:
+  `address`, `wei`, `nonce`, `code` and `slots`. No address is listed twice, no slot is listed twice, and no slot holds
+  zero. The sender of every run is in it.
+- `runs`: a list of at least one run. Each has exactly the members of the `run` line except `event` and `version`:
+  `fork`, `chain`, `block`, `time`, `sender`, `op`, `target`, `wei`, `input` and `gas`. For a creation, `target` is the
+  address the sender's nonce gives the new contract; a judge that finds another address there stops.
+
+A member the list does not name, or one that is missing, makes the whole file invalid.
+
+The first run starts from `state`. Each later run starts from the state the run before it left, as its judge left it,
+with two adjustments that keep the judges comparable: accounts left empty are dropped, and the sender's nonce is the
+one it started the run with, plus one after a creation. A case whose runs all agree is written as their traces, one
+after another, in the order of `runs`.
+
+This case calls a counter twice; its code adds one to slot 0:
+
+```json
+{
+  "version": "1",
+  "state": [
+    {
+      "address": "0x000000000000000000000000000000000000c0de",
+      "wei": "0",
+      "nonce": "1",
+      "code": "0x5f546001015f5500",
+      "slots": [
+        {
+          "key": "0x0000000000000000000000000000000000000000000000000000000000000000",
+          "word": "0x0000000000000000000000000000000000000000000000000000000000000001"
+        }
+      ]
+    },
+    {
+      "address": "0x00000000000000000000000000000000000a11ce",
+      "wei": "1000000000000000000",
+      "nonce": "0",
+      "code": "0x",
+      "slots": []
+    }
+  ],
+  "runs": [
+    {
+      "fork": "hooke",
+      "chain": "97",
+      "block": "1",
+      "time": "1800000000",
+      "sender": "0x00000000000000000000000000000000000a11ce",
+      "op": "call",
+      "target": "0x000000000000000000000000000000000000c0de",
+      "wei": "0",
+      "input": "0x",
+      "gas": "100000"
+    },
+    {
+      "fork": "hooke",
+      "chain": "97",
+      "block": "2",
+      "time": "1800000001",
+      "sender": "0x00000000000000000000000000000000000a11ce",
+      "op": "call",
+      "target": "0x000000000000000000000000000000000000c0de",
+      "wei": "0",
+      "input": "0x",
+      "gas": "100000"
+    }
+  ]
+}
+```
+
 ## Line kinds
 
 Each line of a trace holds one event, and the lines come in the order of this table.

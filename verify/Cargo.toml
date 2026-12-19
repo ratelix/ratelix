@@ -1,0 +1,36 @@
+[workspace]
+resolver = "2"
+members = ["runner", "reth", "geth", "cli"]
+
+[workspace.package]
+version = "0.1.0"
+edition = "2024"
+license = "Apache-2.0"
+publish = false
+
+[workspace.dependencies]
+runner = { path = "runner" }
+reth-judge = { path = "reth" }
+geth-judge = { path = "geth" }
+reth_bsc = { git = "https://github.com/bnb-chain/reth-bsc", rev = "287abd0dab34405869de8159277fe3038e5013d5", default-features = false }
+revm = { version = "=43.0.3", features = ["optional_block_gas_limit"] }
+alloy-evm = { version = "=0.39.0", default-features = false }
+serde_json = "=1.0.157"
+
+[patch.crates-io]
+reth-rpc-traits = { git = "https://github.com/bnb-chain/reth-core", rev = "0f56d4ee395c4e86dd0d18f3d72324ec9d4ed3fb" }
+reth-primitives-traits = { git = "https://github.com/bnb-chain/reth-core", rev = "0f56d4ee395c4e86dd0d18f3d72324ec9d4ed3fb" }
+reth-codecs = { git = "https://github.com/bnb-chain/reth-core", rev = "0f56d4ee395c4e86dd0d18f3d72324ec9d4ed3fb" }
+reth-codecs-derive = { git = "https://github.com/bnb-chain/reth-core", rev = "0f56d4ee395c4e86dd0d18f3d72324ec9d4ed3fb" }
+reth-zstd-compressors = { git = "https://github.com/bnb-chain/reth-core", rev = "0f56d4ee395c4e86dd0d18f3d72324ec9d4ed3fb" }
+
+[workspace.lints.rust]
+unsafe_code = "forbid"
+warnings = "deny"
+
+[workspace.lints.clippy]
+pedantic = { level = "deny", priority = -1 }
+missing_errors_doc = "allow"
+missing_panics_doc = "allow"
+must_use_candidate = "allow"
+module_name_repetitions = "allow"
