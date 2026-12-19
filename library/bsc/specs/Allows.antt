@@ -1,0 +1,12 @@
+-- SPDX-License-Identifier: Apache-2.0
+
+-- `global` gives each of its functions this allowance, so the allocator behind them needs it too.
+mod Allows {𝓁} where
+from Prim.Native.String use String
+from RattleDescriptions.Mode {𝓁} use Allowance, fallible_allocations
+from std.List use List, [], ◌∷◌
+
+abbrev pub allowances : List (String × Allowance)
+allowances = [
+  ("raw::heap", fallible_allocations),
+]

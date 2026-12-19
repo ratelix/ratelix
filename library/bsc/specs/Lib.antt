@@ -2,10 +2,13 @@
 
 -- What `bsc`'s contracts say. A clause names each definition as `specs.NAME`.
 
+pub mod Allows
 pub mod Calls
+pub mod Heap
 pub mod Token
 
 pub use Rattle.abi.specs as abi
 pub use Rattle.core.specs.Numbers.Int as int
 pub from Rattle.bsc.specs.Calls use *
+pub from Rattle.bsc.specs.Heap use *
 pub from Rattle.bsc.specs.Token use *

@@ -1,9 +1,11 @@
 // SPDX-License-Identifier: Apache-2.0
 
-//! The crate's only `unsafe` code: the call table, and a safe wrapper for each call the rest of the crate makes.
+//! The crate's only `unsafe` code: the call table, a safe wrapper for each call the rest of the crate makes, and the
+//! allocator.
 
 mod compute;
 mod context;
+mod heap;
 mod outside;
 mod state;
 mod stop;
@@ -11,6 +13,7 @@ mod table;
 
 pub use compute::{keccak, u256};
 pub use context::{balance, call_value, caller, chain_id, number, self_balance, this, timestamp};
+pub use heap::Heap;
 pub use outside::{call, create2, log, return_data, static_call};
 pub use state::{sload, sstore, tload, tstore};
 pub use stop::finish;

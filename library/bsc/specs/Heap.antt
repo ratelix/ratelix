@@ -1,0 +1,40 @@
+-- SPDX-License-Identifier: Apache-2.0
+
+-- What the contract's allocator owns, and what each block it gives holds.
+
+from Prim.Native.Nat use ℕ
+use Rattle.bsc.types as types
+from Rattle.core.specs.Unsafe.Allocator.Static use Backing, ledger_type, static_heap
+from Rattle.core.specs.Unsafe.Allocator.Words use HeapModel
+from Rattle.core.specs.Unsafe.Span use IsSpan
+from Rattle.core.specs.Unsafe.Zeroed use zeros_at
+from RattleLanguage.Syntax use StaticId
+from RattleLanguage.Types use Declarations
+from RattleLanguage.Value use Pointer
+from RattleOwnership.Formula use Definition, Formula, feither, ftrue
+from RattleOwnership.Formula.Binders use fgiven, ftruth
+from RattleOwnership.Name use Name
+pub from RattleOwnership.Place.Alignments use IsAlignment
+from std.Path use ◌≡◌
+
+abbrev pub heap_ledger : StaticId
+heap_ledger = types.raw-heap-LEDGER-id
+
+abbrev pub heap_model : HeapModel
+heap_model = static_heap heap_ledger
+
+abbrev pub HeapExtra {𝓁} : Name {𝓁}
+HeapExtra = types.raw-heap-Ledger-name
+
+-- Nothing is ever taken back.
+abbrev pub never_backed {𝓁} : Backing {𝓁}
+never_backed _ _ _ = ftrue
+
+abbrev pub heap_ledger_definition {𝓁} : Definition {𝓁}
+heap_ledger_definition = ledger_type heap_ledger never_backed
+
+mod _ {𝓁} ⦃D : Declarations⦄ where
+  -- Null, or `size` zeros that start at a multiple of `align`.
+  abbrev pub maybe_block : Pointer → (size align : ℕ) → Formula {𝓁}
+  maybe_block p size align =
+      feither (ftruth (p.address ≡ 0)) (fgiven (IsSpan p size align) (zeros_at p size))

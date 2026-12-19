@@ -1,7 +1,7 @@
 # bsc
 
 The crate a BNB Smart Chain contract is written against. Its only `unsafe` code is in `src/raw/`: the call table's
-declarations and one safe wrapper for each call the crate makes. A call that answers -1 and fills nothing is never
+declarations, one safe wrapper for each call the crate makes, and `Heap`, the allocator. A call that answers -1 and fills nothing is never
 taken for success: the wrapper reverts, and `call` and `static_call` count it as failure.
 
 | Module | What it gives a contract |
@@ -20,3 +20,7 @@ taken for success: the wrapper reverts, and `call` and `static_call` count it as
 
 `abi` is re-exported, with `Address`, `U256` and `Word`, and so is `keccak`. Keccak is a parameter of the model, so a promise that tells
 hashed storage keys apart holds only when no two of them collide.
+
+`Heap` is every contract's global allocator. Each block is fresh memory at the backend's heap end, grown by just the
+block and its alignment, so a call pays only for the memory it uses. It never frees, since a call's memory ends with
+the call. Past the heap's limit it gives null, and so `AllocError`, rather than wrapping or reverting.
