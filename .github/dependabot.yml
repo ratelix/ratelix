@@ -1,0 +1,22 @@
+version: 2
+updates:
+  - package-ecosystem: github-actions
+    directory: /
+    schedule:
+      interval: weekly
+    commit-message:
+      prefix: build(workflows)
+
+  - package-ecosystem: cargo
+    directory: /tools
+    schedule:
+      interval: weekly
+    commit-message:
+      prefix: build(tools)
+
+  - package-ecosystem: cargo
+    directory: /verify
+    schedule:
+      interval: weekly
+    commit-message:
+      prefix: build(verify)
