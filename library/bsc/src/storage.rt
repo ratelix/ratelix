@@ -91,11 +91,7 @@ impl StorageValue for Address {
     }
 
     fn from_word(word: Word) -> Address {
-        let mut bytes = [0u8; 20];
-        for i in 0..20 {
-            bytes[i] = word[12 + i];
-        }
-        Address::from_bytes(bytes)
+        Address::from_word_end(&word)
     }
 }
 
