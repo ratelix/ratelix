@@ -6,15 +6,15 @@ from RattleGenerated.Prelude use Some
 from native.Bool use leb, leb-eq-true_iff, ltb, ltb-eq-true_iff
 from native.Nat use le_of_mul-le-mul_left, mul-le-mul_left, mul_comm
 from std.Bool use Bool, and-eq-true_iff, cond, false, not, true, true≢false, ◌&&◌
-from std.List use List, []
 from std.Logic use inl, inr, ◌⊎◌
 from std.Path use ap, refl, subst, sym, ◌∙◌, ◌≡◌
 from Rattle.curve.specs.Model use
     Book, Outcome, Reachable, Step, Terms, after, after_buy, after_sell, at_init, bought, buy, buy_accepted,
-    claim_fees, div_up, fee_of, graduating, gross_of, opening, sell, sell_accepted, step, token_reserve, trading,
+    claim_fees, div_up, fee_of, gross_of, opening, sell, sell_accepted, step, token_reserve,
     wei_reserve
 from Rattle.curve.crate.proofs.Rounding use div_up_covers, div_up_within
-from Rattle.curve.crate.proofs.Outcomes use accepted_as, book_of, bought_outcome, claimed_outcome, sold_outcome
+from Rattle.curve.crate.proofs.Outcomes use
+    accepted_as, book_of, bought_outcome, bought_with, claimed_outcome, sold_outcome
 from Rattle.curve.crate.proofs.Goals use solvent
 
 -- The product of the reserves never falls below where it started, and no more is sold than is for sale.
@@ -99,10 +99,7 @@ sold_kept terms book tokens_in min_wei balanced accepted =
 -- A buy that graduates closes the curve; one that does not leaves it kept.
 bought_balanced : (terms : Terms) (book : Book) (paid_wei : ℕ) (graduates : Bool)
     → Kept terms (after_buy terms book paid_wei)
-    → Balanced terms (book_of
-        (cond graduates
-          (graduating terms (after_buy terms book paid_wei))
-          (trading (after_buy terms book paid_wei) [])))
+    → Balanced terms (book_of (bought_with terms book paid_wei graduates))
 bought_balanced _ _ _ true _ = inl refl
 bought_balanced _ _ _ false kept = inr kept
 

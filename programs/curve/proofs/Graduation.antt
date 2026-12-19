@@ -5,11 +5,9 @@ from Prim.Native.Nat use ℕ, ◌+◌, ◌-◌
 from RattleGenerated.Prelude use Some
 from native.Bool use leb, ltb
 from std.Bool use Bool, cond, false, false≢true, true
-from std.List use List, []
 from std.Path use ap, refl, subst, ◌∙◌, ◌≡◌
 from Rattle.curve.specs.Model use
-    Book, Outcome, Terms, after_buy, buy, buy_accepted, claim_fees, dead, fee_of, graduating, sell, sell_accepted,
-    trading
+    Book, Outcome, Terms, after_buy, buy, buy_accepted, claim_fees, dead, fee_of, sell, sell_accepted
 from Rattle.curve.crate.proofs.Outcomes use accepted_as, bought_outcome, bought_with, claimed_outcome, sold_outcome
 from Rattle.curve.crate.proofs.Goals use graduates-whole
 
