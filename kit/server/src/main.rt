@@ -71,13 +71,8 @@ fn start() -> Result<(), StartError> {
     let listener = TcpListener::bind(config.listen.as_str()).map_err(|error| StartError::Listen(error.kind()))?;
     let store = Arc::new(Mutex::new(Store::new()));
     let interface = Interface::new();
-    let indexer = Indexer {
-        client: Client::new(&config.rpc_url).map_err(StartError::Rpc)?,
-        interface,
-        factory: config.factory,
-        next_block: config.start_block,
-        store: store.clone(),
-    };
+    let indexer_client = Client::new(&config.rpc_url).map_err(StartError::Rpc)?;
+    let indexer = Indexer::new(indexer_client, interface, config.factory, config.start_block, store.clone());
     let app = App {
         client: Client::new(&config.rpc_url).map_err(StartError::Rpc)?,
         promises: promises::load().map_err(StartError::Promises)?,

@@ -37,10 +37,10 @@ wei per whole token (10^18 base units), rounded down, and saturates at 2^128 - 1
 
 ## How it works
 
-- **Indexing.** One thread asks for logs in ranges of 2,000 blocks, up to 3 blocks behind the head, first the factory's
-  `Launched` and then every `Bought`, `Sold` and `Graduated`, keeping those from known curves. A range is applied
-  whole or retried whole. A launch's supply is read once with `totalSupply()`. Raised BNB and tokens sold follow the
-  curve's own bookkeeping, so reserves and price come from memory.
+- **Indexing.** One thread asks for logs in ranges of up to 2,000 blocks, up to 3 blocks behind the head: first the
+  factory's `Launched`, then every `Bought`, `Sold` and `Graduated`, keeping those from known curves. A range the node
+  refuses is halved; a range is applied whole or retried whole. A launch's supply is read once with `totalSupply()`.
+  Raised BNB and tokens sold follow the curve's own bookkeeping, so reserves and price come from memory.
 - **Serving.** One thread accepts connections and answers one request on each. A request's head is at most 8 KiB and
   must arrive within 10 s. Only `GET` is served. Arguments are checked as the request is routed, so handlers take
   typed values.

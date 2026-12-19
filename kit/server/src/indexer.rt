@@ -11,8 +11,8 @@ use std::sync::{Arc, Mutex};
 use std::thread;
 use std::time::Duration;
 
-/// Public nodes refuse `eth_getLogs` over wide ranges.
-const BLOCKS_PER_QUERY: u64 = 2_000;
+/// Public nodes refuse `eth_getLogs` over wide ranges or with many results, so a refused range is halved.
+const MAX_BLOCKS_PER_QUERY: u64 = 2_000;
 /// Blocks this close to the head may still be replaced, so they wait.
 const CONFIRMATIONS: u64 = 3;
 const IDLE: Duration = Duration::from_secs(3);
@@ -20,24 +20,36 @@ const RETRY: Duration = Duration::from_secs(10);
 
 /// Follows the factory and its curves from a start block, and puts what they emit into the store.
 pub struct Indexer {
-    pub client: Client,
-    pub interface: Interface,
-    pub factory: Address,
-    pub next_block: u64,
-    pub store: Arc<Mutex<Store>>,
+    client: Client,
+    interface: Interface,
+    factory: Address,
+    next_block: u64,
+    blocks_per_query: u64,
+    store: Arc<Mutex<Store>>,
 }
 
 enum Progress {
     Advanced,
+    Narrowed,
     CaughtUp,
 }
 
 impl Indexer {
+    pub fn new(
+        client: Client,
+        interface: Interface,
+        factory: Address,
+        start_block: u64,
+        store: Arc<Mutex<Store>>,
+    ) -> Indexer {
+        Indexer { client, interface, factory, next_block: start_block, blocks_per_query: MAX_BLOCKS_PER_QUERY, store }
+    }
+
     /// Polls forever. A failed range is retried whole, so the store never holds half of one.
     pub fn run(mut self) {
         loop {
             match self.step() {
-                Ok(Progress::Advanced) => {}
+                Ok(Progress::Advanced | Progress::Narrowed) => {}
                 Ok(Progress::CaughtUp) => thread::sleep(IDLE),
                 Err(error) => {
                     eprintln!("indexer: blocks from {} failed: {:?}", self.next_block, error);
@@ -52,10 +64,18 @@ impl Indexer {
         if self.next_block > settled {
             return Ok(Progress::CaughtUp);
         }
-        let last = settled.min(self.next_block.saturating_add(BLOCKS_PER_QUERY - 1));
-        let batch = self.fetch(self.next_block, last)?;
+        let last = settled.min(self.next_block.saturating_add(self.blocks_per_query - 1));
+        let batch = match self.fetch(self.next_block, last) {
+            Ok(batch) => batch,
+            Err(RpcError::Node { .. }) if self.blocks_per_query > 1 => {
+                self.blocks_per_query /= 2;
+                return Ok(Progress::Narrowed);
+            }
+            Err(error) => return Err(error),
+        };
         self.store.lock().apply(batch);
         self.next_block = last + 1;
+        self.blocks_per_query = self.blocks_per_query.saturating_mul(2).min(MAX_BLOCKS_PER_QUERY);
         Ok(Progress::Advanced)
     }
 
