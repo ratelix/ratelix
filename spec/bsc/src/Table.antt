@@ -1,0 +1,48 @@
+from Prim.Native.String use String
+from RatelixBsc.Rows use
+    address_row, balance_row, call_row, caller_row, callvalue_row, chainid_row, create2_row, exit_row,
+    gas_row, keccak_row, log_row, number_row, output_row, returndatacopy_row, returndatasize_row,
+    selfbalance_row, sload_row, sstore_row, staticcall_row, timestamp_row, tload_row, tstore_row,
+    u256_row
+from RatelixBsc.Trace use same_name
+from RatelixEvm.Keccak use Keccak256
+from RattleDenotation.Platform use SystemCall
+from RattleLanguage.Options use bind, find
+from RattleStatements.Linking.Bare {0} use silent_report
+from std.List use List, [], ◌∷◌
+from std.Option use Option, some
+
+mod _ (keccak_256 : Keccak256) where
+  -- A name missing here is no call at all, so DELEGATECALL, CALLCODE, SELFDESTRUCT and CREATE are
+  -- out of reach. A panic's report has nowhere to show on chain.
+  abbrev pub bsc_rows : List (String × SystemCall)
+  bsc_rows = [
+    ("sload", sload_row),
+    ("sstore", sstore_row),
+    ("tload", tload_row),
+    ("tstore", tstore_row),
+    ("log", log_row),
+    ("call", call_row),
+    ("staticcall", staticcall_row),
+    ("returndatasize", returndatasize_row),
+    ("returndatacopy", returndatacopy_row),
+    ("create2", create2_row keccak_256),
+    ("balance", balance_row),
+    ("selfbalance", selfbalance_row),
+    ("keccak", keccak_row keccak_256),
+    ("caller", caller_row),
+    ("address", address_row),
+    ("callvalue", callvalue_row),
+    ("timestamp", timestamp_row),
+    ("number", number_row),
+    ("chainid", chainid_row),
+    ("gas", gas_row),
+    ("u256", u256_row),
+    ("output", output_row),
+    ("exit", exit_row),
+    ("report", silent_report),
+  ]
+
+  abbrev pub bsc_calls : (name : String) → Option SystemCall
+  bsc_calls name =
+      bind (find (λ (row : String × SystemCall). same_name row.0 name) bsc_rows) λ row. some row.1
