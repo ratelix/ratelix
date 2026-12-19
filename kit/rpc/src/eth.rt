@@ -1,0 +1,141 @@
+// Copyright 2026 The Ratelix Authors
+// SPDX-License-Identifier: Apache-2.0
+
+use crate::{Client, RpcError};
+use abi::{ADDRESS_BYTES, Address, WORD_BYTES, Word};
+use json::Value;
+
+const QUANTITY_PREFIX: &str = "0x";
+const MAX_QUANTITY_DIGITS: usize = 16;
+
+/// The state a read sees.
+#[derive(Clone, Copy, PartialEq, Eq, Debug)]
+pub enum Block {
+    Latest,
+    At(u64),
+}
+
+/// One event log as the node reported it.
+#[derive(Clone)]
+pub struct Log {
+    pub address: Address,
+    pub topics: Vec<Word>,
+    pub data: Vec<u8>,
+    pub block: u64,
+    pub index: u64,
+    pub tx: Word,
+    pub removed: bool,
+}
+
+impl Client {
+    /// `eth_call`: what calling `to` with `data_hex` returns at `block`, with no transaction.
+    #[unconfined]
+    pub fn eth_call(&self, to: &str, data_hex: &str, block: Block) -> Result<Vec<u8>, RpcError> {
+        let call = object(vec![("to", text(to)), ("data", text(data_hex))]);
+        let result = self.request("eth_call", Value::List(vec![call, block_tag(block)]))?;
+        bytes_of(&result, "eth_call result is not hex")
+    }
+
+    /// `eth_getLogs` over blocks `from` to `to`, both included. `topics[i]` lists the values allowed at position
+    /// `i`, and an empty list allows any.
+    #[unconfined]
+    pub fn get_logs(
+        &self,
+        address: Option<&str>,
+        topics: &[Vec<String>],
+        from: u64,
+        to: u64,
+    ) -> Result<Vec<Log>, RpcError> {
+        let mut filter = vec![("fromBlock", text(&quantity(from))), ("toBlock", text(&quantity(to)))];
+        if let Some(address) = address {
+            filter.push(("address", text(address)));
+        }
+        filter.push(("topics", Value::List(topics.iter().map(|allowed| topic_filter(allowed)).collect())));
+        let result = self.request("eth_getLogs", Value::List(vec![object(filter)]))?;
+        let Value::List(logs) = result else {
+            return Err(RpcError::BadReply("eth_getLogs result is not a list"));
+        };
+        logs.iter().map(log_of).collect()
+    }
+
+    /// `eth_blockNumber`: the number of the node's latest block.
+    #[unconfined]
+    pub fn block_number(&self) -> Result<u64, RpcError> {
+        quantity_of(&self.request("eth_blockNumber", Value::List(Vec::new()))?, "eth_blockNumber")
+    }
+
+    /// `eth_sendRawTransaction`: broadcasts a signed transaction and gives its hash.
+    #[unconfined]
+    pub fn send_raw(&self, signed_hex: &str) -> Result<Word, RpcError> {
+        let result = self.request("eth_sendRawTransaction", Value::List(vec![text(signed_hex)]))?;
+        word_of(&result, "transaction hash is not 32 bytes")
+    }
+}
+
+fn topic_filter(allowed: &[String]) -> Value {
+    match allowed {
+        [] => Value::Null,
+        [only] => text(only),
+        many => Value::List(many.iter().map(|topic| text(topic)).collect()),
+    }
+}
+
+fn log_of(log: &Value) -> Result<Log, RpcError> {
+    let field = |name: &'static str| log.get(name).ok_or(RpcError::BadReply("log lacks a field"));
+    let Value::List(topics) = field("topics")? else {
+        return Err(RpcError::BadReply("log topics are not a list"));
+    };
+    Ok(Log {
+        address: address_of(field("address")?)?,
+        topics: topics.iter().map(|topic| word_of(topic, "log topic is not 32 bytes")).collect::<Result<_, _>>()?,
+        data: bytes_of(field("data")?, "log data is not hex")?,
+        block: quantity_of(field("blockNumber")?, "log blockNumber")?,
+        index: quantity_of(field("logIndex")?, "log logIndex")?,
+        tx: word_of(field("transactionHash")?, "log transactionHash is not 32 bytes")?,
+        removed: matches!(log.get("removed"), Some(Value::Bool(true))),
+    })
+}
+
+fn block_tag(block: Block) -> Value {
+    match block {
+        Block::Latest => text("latest"),
+        Block::At(number) => text(&quantity(number)),
+    }
+}
+
+fn quantity(number: u64) -> String {
+    format!("{}{:x}", QUANTITY_PREFIX, number)
+}
+
+fn quantity_of(value: &Value, what: &'static str) -> Result<u64, RpcError> {
+    let digits = value.as_text().and_then(|text| text.strip_prefix(QUANTITY_PREFIX)).ok_or(RpcError::BadReply(what))?;
+    if digits.is_empty() || digits.len() > MAX_QUANTITY_DIGITS {
+        return Err(RpcError::BadReply(what));
+    }
+    u64::from_str_radix(digits, 16).map_err(|_| RpcError::BadReply(what))
+}
+
+fn bytes_of(value: &Value, what: &'static str) -> Result<Vec<u8>, RpcError> {
+    let text = value.as_text().ok_or(RpcError::BadReply(what))?;
+    hex::decode(text).map_err(|_| RpcError::BadReply(what))
+}
+
+fn word_of(value: &Value, what: &'static str) -> Result<Word, RpcError> {
+    let bytes = bytes_of(value, what)?;
+    <[u8; WORD_BYTES]>::try_from(bytes.as_slice()).map_err(|_| RpcError::BadReply(what))
+}
+
+fn address_of(value: &Value) -> Result<Address, RpcError> {
+    let what = "log address is not 20 bytes";
+    let bytes = bytes_of(value, what)?;
+    let fixed = <[u8; ADDRESS_BYTES]>::try_from(bytes.as_slice()).map_err(|_| RpcError::BadReply(what))?;
+    Ok(Address::from_bytes(fixed))
+}
+
+fn object(members: Vec<(&str, Value)>) -> Value {
+    Value::Object(members.into_iter().map(|(name, value)| (name.to_string(), value)).collect())
+}
+
+fn text(value: &str) -> Value {
+    Value::Text(value.to_string())
+}

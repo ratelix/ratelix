@@ -1,0 +1,66 @@
+// Copyright 2026 The Ratelix Authors
+// SPDX-License-Identifier: Apache-2.0
+
+use crate::RpcError;
+
+const SCHEME: &str = "http://";
+const DEFAULT_PORT: u16 = 80;
+
+/// Where requests go: a host, a port and a path that starts with `/`.
+pub struct Endpoint {
+    pub host: String,
+    pub port: u16,
+    pub path: String,
+}
+
+impl Endpoint {
+    /// Reads `http://host[:port][/path]`, with an IPv6 host in brackets. There is no TLS, so `https://` is refused.
+    pub fn parse(url: &str) -> Result<Endpoint, RpcError> {
+        let rest = url.strip_prefix(SCHEME).ok_or(RpcError::BadUrl)?;
+        let (authority, path) = match rest.find('/') {
+            Some(slash) => (&rest[..slash], &rest[slash..]),
+            None => (rest, "/"),
+        };
+        if path.bytes().any(|byte| byte <= b' ' || byte == 0x7f) {
+            return Err(RpcError::BadUrl);
+        }
+        let (host, port) = split_authority(authority)?;
+        if host.is_empty() || host.contains('@') {
+            return Err(RpcError::BadUrl);
+        }
+        Ok(Endpoint { host: host.to_string(), port, path: path.to_string() })
+    }
+
+    /// The `Host` header's value.
+    pub fn authority(&self) -> String {
+        let host = if self.host.contains(':') { format!("[{}]", self.host) } else { self.host.clone() };
+        if self.port == DEFAULT_PORT {
+            return host;
+        }
+        format!("{}:{}", host, self.port)
+    }
+}
+
+fn split_authority(authority: &str) -> Result<(&str, u16), RpcError> {
+    if let Some(bracketed) = authority.strip_prefix('[') {
+        let close = bracketed.find(']').ok_or(RpcError::BadUrl)?;
+        let after = &bracketed[close + 1..];
+        let port = match after.strip_prefix(':') {
+            Some(port) => parse_port(port)?,
+            None if after.is_empty() => DEFAULT_PORT,
+            None => return Err(RpcError::BadUrl),
+        };
+        return Ok((&bracketed[..close], port));
+    }
+    match authority.rsplit_once(':') {
+        Some((host, port)) => Ok((host, parse_port(port)?)),
+        None => Ok((authority, DEFAULT_PORT)),
+    }
+}
+
+fn parse_port(text: &str) -> Result<u16, RpcError> {
+    if text.is_empty() || !text.bytes().all(|byte| byte.is_ascii_digit()) {
+        return Err(RpcError::BadUrl);
+    }
+    text.parse().map_err(|_| RpcError::BadUrl)
+}

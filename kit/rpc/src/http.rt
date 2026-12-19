@@ -1,0 +1,215 @@
+// Copyright 2026 The Ratelix Authors
+// SPDX-License-Identifier: Apache-2.0
+
+use crate::RpcError;
+use crate::url::Endpoint;
+use std::io::{ErrorKind, Read, Write};
+use std::net::{TcpStream, ToSocketAddrs};
+use std::time::{Duration, Instant};
+
+const CONNECT_TIMEOUT: Duration = Duration::from_secs(5);
+const IO_TIMEOUT: Duration = Duration::from_secs(20);
+const DEADLINE: Duration = Duration::from_secs(60);
+const MAX_HEAD_BYTES: usize = 16 * 1024;
+const MAX_RESPONSE_BYTES: usize = 16 * 1024 * 1024;
+const READ_BYTES: usize = 16 * 1024;
+const HEAD_END: &[u8] = b"\r\n\r\n";
+const LINE_END: &[u8] = b"\r\n";
+const LAST_CHUNK: &[u8] = b"0\r\n\r\n";
+const MAX_CHUNK_SIZE_DIGITS: usize = 8;
+const SUCCESS: core::ops::Range<u16> = 200..300;
+
+/// Sends `body` as a JSON POST and gives the reply's body if its status is 2xx.
+#[unconfined]
+pub fn post(endpoint: &Endpoint, body: &str) -> Result<Vec<u8>, RpcError> {
+    let started = Instant::now();
+    let mut stream = connect(endpoint)?;
+    stream.write_all(request(endpoint, body).as_bytes()).map_err(io_error)?;
+    let (head, body) = read_reply(&mut stream, started)?;
+    if !SUCCESS.contains(&head.status) {
+        return Err(RpcError::Status(head.status));
+    }
+    Ok(body)
+}
+
+#[unconfined]
+fn connect(endpoint: &Endpoint) -> Result<TcpStream, RpcError> {
+    let addresses = (endpoint.host.as_str(), endpoint.port).to_socket_addrs().map_err(|_| RpcError::Unreachable)?;
+    for address in addresses {
+        if let Ok(stream) = TcpStream::connect_timeout(&address, CONNECT_TIMEOUT) {
+            stream.set_read_timeout(Some(IO_TIMEOUT)).map_err(io_error)?;
+            stream.set_write_timeout(Some(IO_TIMEOUT)).map_err(io_error)?;
+            return Ok(stream);
+        }
+    }
+    Err(RpcError::Unreachable)
+}
+
+fn request(endpoint: &Endpoint, body: &str) -> String {
+    format!(
+        "POST {} HTTP/1.1\r\nHost: {}\r\nContent-Type: application/json\r\nAccept: application/json\r\n\
+         Content-Length: {}\r\nConnection: close\r\n\r\n{}",
+        endpoint.path,
+        endpoint.authority(),
+        body.len(),
+        body
+    )
+}
+
+struct Head {
+    status: u16,
+    size: usize,
+    framing: Framing,
+}
+
+enum Framing {
+    Length(usize),
+    Chunked,
+    UntilClose,
+}
+
+#[unconfined]
+fn read_reply(stream: &mut TcpStream, started: Instant) -> Result<(Head, Vec<u8>), RpcError> {
+    let mut received = Vec::new();
+    let mut head = None;
+    let mut buffer = [0u8; READ_BYTES];
+    loop {
+        if head.is_none() {
+            head = read_head(&received)?;
+        }
+        if let Some(found) = &head {
+            if let Some(body) = complete_body(found, &received[found.size..])? {
+                return Ok((head.unwrap(), body));
+            }
+        }
+        if started.elapsed() > DEADLINE {
+            return Err(RpcError::Timeout);
+        }
+        let count = stream.read(&mut buffer).map_err(io_error)?;
+        if count == 0 {
+            return body_at_close(head, &received);
+        }
+        if received.len() + count > MAX_RESPONSE_BYTES {
+            return Err(RpcError::TooLarge);
+        }
+        received.extend_from_slice(&buffer[..count]);
+    }
+}
+
+fn body_at_close(head: Option<Head>, received: &[u8]) -> Result<(Head, Vec<u8>), RpcError> {
+    let head = head.ok_or(RpcError::BadHttp)?;
+    let body = &received[head.size..];
+    let whole = match head.framing {
+        Framing::UntilClose => Some(body.to_vec()),
+        Framing::Chunked => dechunk(body)?,
+        Framing::Length(_) => None,
+    };
+    whole.map(|body| (head, body)).ok_or(RpcError::BadHttp)
+}
+
+fn complete_body(head: &Head, body: &[u8]) -> Result<Option<Vec<u8>>, RpcError> {
+    match head.framing {
+        Framing::Length(length) if body.len() >= length => Ok(Some(body[..length].to_vec())),
+        Framing::Chunked if body.ends_with(LAST_CHUNK) => dechunk(body),
+        _ => Ok(None),
+    }
+}
+
+fn read_head(received: &[u8]) -> Result<Option<Head>, RpcError> {
+    let Some(end) = find(received, HEAD_END) else {
+        if received.len() > MAX_HEAD_BYTES {
+            return Err(RpcError::TooLarge);
+        }
+        return Ok(None);
+    };
+    let text = std::str::from_utf8(&received[..end]).map_err(|_| RpcError::BadHttp)?;
+    let mut lines = text.split("\r\n");
+    let status = status_of(lines.next().unwrap_or(""))?;
+    let mut framing = Framing::UntilClose;
+    for line in lines {
+        let (name, value) = line.split_once(':').ok_or(RpcError::BadHttp)?;
+        let value = value.trim();
+        if name.eq_ignore_ascii_case("transfer-encoding") && value.eq_ignore_ascii_case("chunked") {
+            framing = Framing::Chunked;
+        } else if name.eq_ignore_ascii_case("content-length") && !matches!(framing, Framing::Chunked) {
+            framing = Framing::Length(content_length(value)?);
+        }
+    }
+    Ok(Some(Head { status, size: end + HEAD_END.len(), framing }))
+}
+
+fn status_of(line: &str) -> Result<u16, RpcError> {
+    let mut parts = line.splitn(3, ' ');
+    let version = parts.next().unwrap_or("");
+    if version != "HTTP/1.1" && version != "HTTP/1.0" {
+        return Err(RpcError::BadHttp);
+    }
+    let code = parts.next().unwrap_or("");
+    if code.len() != 3 || !code.bytes().all(|byte| byte.is_ascii_digit()) {
+        return Err(RpcError::BadHttp);
+    }
+    code.parse().map_err(|_| RpcError::BadHttp)
+}
+
+fn content_length(value: &str) -> Result<usize, RpcError> {
+    if value.is_empty() || !value.bytes().all(|byte| byte.is_ascii_digit()) {
+        return Err(RpcError::BadHttp);
+    }
+    let length: usize = value.parse().map_err(|_| RpcError::TooLarge)?;
+    if length > MAX_RESPONSE_BYTES {
+        return Err(RpcError::TooLarge);
+    }
+    Ok(length)
+}
+
+/// The body of a chunked reply, or `None` while chunks are still arriving. Trailers are ignored.
+fn dechunk(body: &[u8]) -> Result<Option<Vec<u8>>, RpcError> {
+    let mut out = Vec::new();
+    let mut at = 0;
+    loop {
+        let Some(line) = find(&body[at..], LINE_END) else {
+            return Ok(None);
+        };
+        let size = chunk_size(&body[at..at + line])?;
+        at += line + LINE_END.len();
+        if size == 0 {
+            return Ok(Some(out));
+        }
+        let end = at + size;
+        if body.len() < end + LINE_END.len() {
+            return Ok(None);
+        }
+        if &body[end..end + LINE_END.len()] != LINE_END {
+            return Err(RpcError::BadHttp);
+        }
+        out.extend_from_slice(&body[at..end]);
+        at = end + LINE_END.len();
+    }
+}
+
+fn chunk_size(line: &[u8]) -> Result<usize, RpcError> {
+    let digits = match line.iter().position(|&byte| byte == b';') {
+        Some(extension) => &line[..extension],
+        None => line,
+    };
+    if digits.is_empty() || digits.len() > MAX_CHUNK_SIZE_DIGITS {
+        return Err(RpcError::BadHttp);
+    }
+    let mut size = 0usize;
+    for &byte in digits {
+        let digit = (byte as char).to_digit(16).ok_or(RpcError::BadHttp)?;
+        size = size * 16 + digit as usize;
+    }
+    Ok(size)
+}
+
+fn find(haystack: &[u8], needle: &[u8]) -> Option<usize> {
+    haystack.windows(needle.len()).position(|window| window == needle)
+}
+
+fn io_error(error: std::io::Error) -> RpcError {
+    match error.kind() {
+        ErrorKind::WouldBlock | ErrorKind::TimedOut => RpcError::Timeout,
+        kind => RpcError::Io(kind),
+    }
+}

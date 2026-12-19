@@ -1,0 +1,102 @@
+// Copyright 2026 The Ratelix Authors
+// SPDX-License-Identifier: Apache-2.0
+
+//! A JSON-RPC client for a BNB Smart Chain node over plain HTTP/1.1. Each request opens one connection, sends one
+//! POST and reads one bounded reply before a deadline.
+
+#![dialect(Rust)]
+
+mod eth;
+mod http;
+mod url;
+
+use json::{ParseError, Value};
+use std::io::ErrorKind;
+
+pub use eth::{Block, Log};
+
+const JSON_RPC_VERSION: &str = "2.0";
+const REQUEST_ID: &str = "1";
+
+/// Why a request got no usable answer.
+#[derive(Clone, PartialEq, Debug)]
+pub enum RpcError {
+    /// The URL is not `http://host[:port][/path]`.
+    BadUrl,
+    /// No address of the host accepted a connection.
+    Unreachable,
+    /// The connection failed after it was made.
+    Io(ErrorKind),
+    /// The node did not answer within the deadline.
+    Timeout,
+    /// The reply was larger than the client accepts.
+    TooLarge,
+    /// The reply was not HTTP/1.1 as the client reads it.
+    BadHttp,
+    /// The node answered with an HTTP status other than 2xx.
+    Status(u16),
+    /// The reply's body was not JSON.
+    BadJson(ParseError),
+    /// The node refused the request; `data` holds revert data for a failed `eth_call`.
+    Node { code: i64, message: String, data: Option<String> },
+    /// The reply was JSON but not the shape the method returns; the text names what was wrong.
+    BadReply(&'static str),
+}
+
+/// A node's JSON-RPC endpoint.
+pub struct Client {
+    endpoint: url::Endpoint,
+}
+
+impl Client {
+    /// A client for `http://host[:port][/path]`. Nothing is sent until the first request.
+    pub fn new(url: &str) -> Result<Client, RpcError> {
+        Ok(Client { endpoint: url::Endpoint::parse(url)? })
+    }
+
+    /// Calls `method` with `params` and gives its `result`, or the node's error.
+    #[unconfined]
+    pub fn request(&self, method: &str, params: Value) -> Result<Value, RpcError> {
+        let body = http::post(&self.endpoint, &envelope(method, params))?;
+        let text = String::from_utf8(body).map_err(|_| RpcError::BadReply("reply is not UTF-8"))?;
+        result_of(json::parse(&text).map_err(RpcError::BadJson)?)
+    }
+}
+
+fn envelope(method: &str, params: Value) -> String {
+    let request = Value::Object(vec![
+        ("jsonrpc".to_string(), Value::Text(JSON_RPC_VERSION.to_string())),
+        ("id".to_string(), Value::Number(REQUEST_ID.to_string())),
+        ("method".to_string(), Value::Text(method.to_string())),
+        ("params".to_string(), params),
+    ]);
+    let mut out = String::new();
+    request.write(&mut out);
+    out
+}
+
+fn result_of(reply: Value) -> Result<Value, RpcError> {
+    if let Some(error) = reply.get("error") {
+        return Err(node_error(error));
+    }
+    let Value::Object(members) = reply else {
+        return Err(RpcError::BadReply("reply is not an object"));
+    };
+    members
+        .into_iter()
+        .find(|(name, _)| name == "result")
+        .map(|(_, result)| result)
+        .ok_or(RpcError::BadReply("reply has neither result nor error"))
+}
+
+fn node_error(error: &Value) -> RpcError {
+    let code = match error.get("code") {
+        Some(Value::Number(text)) => text.parse().unwrap_or(0),
+        _ => 0,
+    };
+    RpcError::Node {
+        code,
+        message: error.get("message").and_then(Value::as_text).unwrap_or("").to_string(),
+        data: error.get("data").and_then(Value::as_text).map(str::to_string),
+    }
+}
