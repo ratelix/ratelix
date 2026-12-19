@@ -1,0 +1,136 @@
+// Copyright 2026 The Ratelix Authors
+// SPDX-License-Identifier: Apache-2.0
+
+use crate::launch::{Announced, Side, Trade};
+use abi::selectors::TOTAL_SUPPLY;
+use abi::{Address, DecodeError, Reader, SELECTOR_BYTES, Selector, Word, Writer};
+use rpc::Log;
+
+/// What a log from a curve says happened.
+pub enum CurveEvent {
+    Traded { curve: Address, trade: Trade },
+    Graduated { curve: Address, pair: Address },
+}
+
+/// What the server asks a curve to quote.
+#[derive(Clone, Copy)]
+pub enum Quote {
+    BuyWei(u128),
+    SellTokens(u128),
+}
+
+/// The topics and selectors of the factory and curve that the server reads, hashed once at start-up.
+#[derive(Clone, Copy)]
+pub struct Interface {
+    launched: Word,
+    bought: Word,
+    sold: Word,
+    graduated: Word,
+    quote_buy: Selector,
+    quote_sell: Selector,
+}
+
+impl Interface {
+    pub fn new() -> Interface {
+        Interface {
+            launched: keccak::keccak256(b"Launched(address,address,address,string,string)"),
+            bought: keccak::keccak256(b"Bought(address,uint256,uint256,uint256)"),
+            sold: keccak::keccak256(b"Sold(address,uint256,uint256,uint256)"),
+            graduated: keccak::keccak256(b"Graduated(address,uint256,uint256,uint256)"),
+            quote_buy: selector(b"quoteBuy(uint256)"),
+            quote_sell: selector(b"quoteSell(uint256)"),
+        }
+    }
+
+    /// The `eth_getLogs` topic filter for the factory's launches.
+    pub fn launch_filter(&self) -> Vec<Vec<String>> {
+        vec![vec![hex::encode(&self.launched)]]
+    }
+
+    /// The `eth_getLogs` topic filter for every curve's trades and graduation.
+    pub fn curve_filter(&self) -> Vec<Vec<String>> {
+        vec![[self.bought, self.sold, self.graduated].iter().map(|topic| hex::encode(topic)).collect()]
+    }
+
+    /// `Launched(address indexed token, address indexed curve, address indexed creator, string name, string symbol)`
+    pub fn announced(&self, log: &Log) -> Result<Option<Announced>, DecodeError> {
+        let [topic, token, curve, creator] = log.topics.as_slice() else {
+            return Ok(None);
+        };
+        if *topic != self.launched {
+            return Ok(None);
+        }
+        let fields = Reader::of_data(&log.data);
+        Ok(Some(Announced {
+            token: Address::from_word(token)?,
+            curve: Address::from_word(curve)?,
+            creator: Address::from_word(creator)?,
+            name: String::from_utf8_lossy(fields.bytes(0)?).into_owned(),
+            symbol: String::from_utf8_lossy(fields.bytes(1)?).into_owned(),
+            block: log.block,
+        }))
+    }
+
+    /// `Bought(address buyer, uint256 paidWei, uint256 tokens, uint256 feeWei)`,
+    /// `Sold(address seller, uint256 tokens, uint256 paidWei, uint256 feeWei)` and
+    /// `Graduated(address pair, uint256 tokens, uint256 wei, uint256 liquidity)`, none indexed.
+    pub fn curve_event(&self, log: &Log) -> Result<Option<CurveEvent>, DecodeError> {
+        let [topic] = log.topics.as_slice() else {
+            return Ok(None);
+        };
+        let fields = Reader::of_data(&log.data);
+        let curve = log.address;
+        if *topic == self.graduated {
+            return Ok(Some(CurveEvent::Graduated { curve, pair: fields.address(0)? }));
+        }
+        let side = if *topic == self.bought {
+            Side::Buy
+        } else if *topic == self.sold {
+            Side::Sell
+        } else {
+            return Ok(None);
+        };
+        let (wei, tokens) = match side {
+            Side::Buy => (fields.amount(1)?, fields.amount(2)?),
+            Side::Sell => (fields.amount(2)?, fields.amount(1)?),
+        };
+        let trade = Trade {
+            side,
+            trader: fields.address(0)?,
+            wei,
+            tokens,
+            fee_wei: fields.amount(3)?,
+            block: log.block,
+            tx: log.tx,
+        };
+        Ok(Some(CurveEvent::Traded { curve, trade }))
+    }
+
+    /// The input of `quoteBuy(uint256)` or `quoteSell(uint256)`.
+    pub fn quote_call(&self, quote: Quote) -> Vec<u8> {
+        let (selector, amount) = match quote {
+            Quote::BuyWei(wei) => (self.quote_buy, wei),
+            Quote::SellTokens(tokens) => (self.quote_sell, tokens),
+        };
+        let mut input = Writer::new(1);
+        input.amount(amount);
+        input.finish_call(selector)
+    }
+}
+
+/// The input of `totalSupply()`.
+pub fn total_supply_call() -> Vec<u8> {
+    Writer::new(0).finish_call(TOTAL_SUPPLY)
+}
+
+/// The single `uint256` a view returned, below 2^128.
+pub fn returned_amount(data: &[u8]) -> Result<u128, DecodeError> {
+    Reader::of_data(data).amount(0)
+}
+
+fn selector(signature: &[u8]) -> Selector {
+    let hash = keccak::keccak256(signature);
+    let mut selector = [0u8; SELECTOR_BYTES];
+    selector.copy_from_slice(&hash[..SELECTOR_BYTES]);
+    selector
+}

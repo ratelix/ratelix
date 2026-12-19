@@ -1,0 +1,92 @@
+// Copyright 2026 The Ratelix Authors
+// SPDX-License-Identifier: Apache-2.0
+
+use crate::amount;
+use crate::config::Terms;
+use abi::{Address, Word};
+use std::collections::VecDeque;
+
+const KEPT_TRADES: usize = 100;
+
+/// A launch as its `Launched` event announced it.
+pub struct Announced {
+    pub token: Address,
+    pub curve: Address,
+    pub creator: Address,
+    pub name: String,
+    pub symbol: String,
+    pub block: u64,
+}
+
+#[derive(Clone, Copy, PartialEq, Eq)]
+pub enum Side {
+    Buy,
+    Sell,
+}
+
+/// One trade on a curve. `wei` is what the buyer paid or the seller received; `fee_wei` is the curve's cut.
+#[derive(Clone, Copy)]
+pub struct Trade {
+    pub side: Side,
+    pub trader: Address,
+    pub wei: u128,
+    pub tokens: u128,
+    pub fee_wei: u128,
+    pub block: u64,
+    pub tx: Word,
+}
+
+/// A launch and what its curve's events have done to it since.
+pub struct Launch {
+    pub announced: Announced,
+    pub supply: u128,
+    pub raised_wei: u128,
+    pub sold_tokens: u128,
+    pub pair: Option<Address>,
+    pub trades: VecDeque<Trade>,
+}
+
+impl Launch {
+    pub fn new(announced: Announced, supply: u128) -> Launch {
+        Launch { announced, supply, raised_wei: 0, sold_tokens: 0, pair: None, trades: VecDeque::new() }
+    }
+
+    /// Books a trade as the curve does: a buy raises what was paid less the fee, and a sale takes back what the
+    /// seller got and the fee. Saturating, since an event the server cannot account for must not stop it.
+    pub fn record(&mut self, trade: Trade) {
+        match trade.side {
+            Side::Buy => {
+                self.raised_wei = self.raised_wei.saturating_add(trade.wei.saturating_sub(trade.fee_wei));
+                self.sold_tokens = self.sold_tokens.saturating_add(trade.tokens);
+            }
+            Side::Sell => {
+                self.raised_wei = self.raised_wei.saturating_sub(trade.wei.saturating_add(trade.fee_wei));
+                self.sold_tokens = self.sold_tokens.saturating_sub(trade.tokens);
+            }
+        }
+        self.trades.push_front(trade);
+        self.trades.truncate(KEPT_TRADES);
+    }
+
+    pub fn graduate(&mut self, pair: Address) {
+        self.pair = Some(pair);
+    }
+
+    pub fn is_graduated(&self) -> bool {
+        self.pair.is_some()
+    }
+
+    /// The curve's virtual reserves, as its `reserves()` view gives them.
+    pub fn reserves(&self, terms: &Terms) -> (u128, u128) {
+        (
+            terms.virtual_wei.saturating_add(self.raised_wei),
+            terms.virtual_tokens.saturating_sub(self.sold_tokens),
+        )
+    }
+
+    /// The curve's spot price of one whole token, in wei.
+    pub fn price(&self, terms: &Terms) -> Option<u128> {
+        let (wei, tokens) = self.reserves(terms);
+        amount::per_whole_token(wei, tokens)
+    }
+}

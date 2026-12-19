@@ -1,0 +1,95 @@
+// Copyright 2026 The Ratelix Authors
+// SPDX-License-Identifier: Apache-2.0
+
+use crate::address;
+use crate::contract::{self, CurveEvent, Interface};
+use crate::launch::Launch;
+use crate::store::{Batch, Store};
+use abi::Address;
+use rpc::{Block, Client, Log, RpcError};
+use std::sync::{Arc, Mutex};
+use std::thread;
+use std::time::Duration;
+
+/// Public nodes refuse `eth_getLogs` over wide ranges.
+const BLOCKS_PER_QUERY: u64 = 2_000;
+/// Blocks this close to the head may still be replaced, so they wait.
+const CONFIRMATIONS: u64 = 3;
+const IDLE: Duration = Duration::from_secs(3);
+const RETRY: Duration = Duration::from_secs(10);
+
+/// Follows the factory and its curves from a start block, and puts what they emit into the store.
+pub struct Indexer {
+    pub client: Client,
+    pub interface: Interface,
+    pub factory: Address,
+    pub next_block: u64,
+    pub store: Arc<Mutex<Store>>,
+}
+
+enum Progress {
+    Advanced,
+    CaughtUp,
+}
+
+impl Indexer {
+    /// Polls forever. A failed range is retried whole, so the store never holds half of one.
+    pub fn run(mut self) {
+        loop {
+            match self.step() {
+                Ok(Progress::Advanced) => {}
+                Ok(Progress::CaughtUp) => thread::sleep(IDLE),
+                Err(error) => {
+                    eprintln!("indexer: blocks from {} failed: {:?}", self.next_block, error);
+                    thread::sleep(RETRY);
+                }
+            }
+        }
+    }
+
+    fn step(&mut self) -> Result<Progress, RpcError> {
+        let settled = self.client.block_number()?.saturating_sub(CONFIRMATIONS);
+        if self.next_block > settled {
+            return Ok(Progress::CaughtUp);
+        }
+        let last = settled.min(self.next_block.saturating_add(BLOCKS_PER_QUERY - 1));
+        let batch = self.fetch(self.next_block, last)?;
+        self.store.lock().apply(batch);
+        self.next_block = last + 1;
+        Ok(Progress::Advanced)
+    }
+
+    fn fetch(&self, from: u64, to: u64) -> Result<Batch, RpcError> {
+        let factory = address::show(self.factory);
+        let launch_logs = self.client.get_logs(Some(&factory), &self.interface.launch_filter(), from, to)?;
+        let mut curve_logs = self.client.get_logs(None, &self.interface.curve_filter(), from, to)?;
+        curve_logs.sort_by_key(|log| (log.block, log.index));
+        let mut launches = Vec::new();
+        for announced in kept(&launch_logs, |log| self.interface.announced(log)) {
+            let supply = self.supply(announced.token)?;
+            launches.push(Launch::new(announced, supply));
+        }
+        let events: Vec<CurveEvent> = kept(&curve_logs, |log| self.interface.curve_event(log));
+        Ok(Batch { launches, events })
+    }
+
+    fn supply(&self, token: Address) -> Result<u128, RpcError> {
+        let input = hex::encode(&contract::total_supply_call());
+        let output = self.client.eth_call(&address::show(token), &input, Block::Latest)?;
+        contract::returned_amount(&output).map_err(|_| RpcError::BadReply("totalSupply is not an amount"))
+    }
+}
+
+/// What `decode` makes of each live log. A log that does not decode is reported and skipped, so one bad log
+/// cannot stall the index.
+fn kept<T>(logs: &[Log], decode: impl Fn(&Log) -> Result<Option<T>, abi::DecodeError>) -> Vec<T> {
+    let mut kept = Vec::new();
+    for log in logs.iter().filter(|log| !log.removed) {
+        match decode(log) {
+            Ok(Some(value)) => kept.push(value),
+            Ok(None) => {}
+            Err(_) => eprintln!("indexer: skipped a malformed log at block {} index {}", log.block, log.index),
+        }
+    }
+    kept
+}

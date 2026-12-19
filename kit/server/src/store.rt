@@ -1,0 +1,87 @@
+// Copyright 2026 The Ratelix Authors
+// SPDX-License-Identifier: Apache-2.0
+
+use crate::contract::CurveEvent;
+use crate::launch::Launch;
+use abi::{ADDRESS_BYTES, Address};
+use std::collections::BTreeMap;
+
+type Key = [u8; ADDRESS_BYTES];
+
+/// Every launch indexed so far, in the order they were launched, found by token or by curve.
+pub struct Store {
+    launches: Vec<Launch>,
+    by_token: BTreeMap<Key, usize>,
+    by_curve: BTreeMap<Key, usize>,
+}
+
+/// What one range of blocks added: its launches, then its curves' events in the order they happened.
+pub struct Batch {
+    pub launches: Vec<Launch>,
+    pub events: Vec<CurveEvent>,
+}
+
+impl Store {
+    pub fn new() -> Store {
+        Store { launches: Vec::new(), by_token: BTreeMap::new(), by_curve: BTreeMap::new() }
+    }
+
+    /// Adds a range's launches before its events, since a launch's first buy is in the transaction that announced it.
+    pub fn apply(&mut self, batch: Batch) {
+        for launch in batch.launches {
+            self.add(launch);
+        }
+        for event in batch.events {
+            self.record(event);
+        }
+    }
+
+    pub fn total(&self) -> usize {
+        self.launches.len()
+    }
+
+    /// Up to `limit` launches, newest first, after skipping the `offset` newest.
+    pub fn newest(&self, offset: usize, limit: usize) -> impl Iterator<Item = &Launch> {
+        self.launches.iter().rev().skip(offset).take(limit)
+    }
+
+    pub fn by_token(&self, token: Address) -> Option<&Launch> {
+        self.by_token.get(&token.to_bytes()).map(|&index| &self.launches[index])
+    }
+
+    pub fn has_curve(&self, curve: Address) -> bool {
+        self.by_curve.contains_key(&curve.to_bytes())
+    }
+
+    fn add(&mut self, launch: Launch) {
+        let curve = launch.announced.curve.to_bytes();
+        if self.by_curve.contains_key(&curve) {
+            return;
+        }
+        let index = self.launches.len();
+        self.by_token.insert(launch.announced.token.to_bytes(), index);
+        self.by_curve.insert(curve, index);
+        self.launches.push(launch);
+    }
+
+    /// An event from an address that is not a known curve is not ours, and is dropped.
+    fn record(&mut self, event: CurveEvent) {
+        match event {
+            CurveEvent::Traded { curve, trade } => {
+                if let Some(launch) = self.by_curve_mut(curve) {
+                    launch.record(trade);
+                }
+            }
+            CurveEvent::Graduated { curve, pair } => {
+                if let Some(launch) = self.by_curve_mut(curve) {
+                    launch.graduate(pair);
+                }
+            }
+        }
+    }
+
+    fn by_curve_mut(&mut self, curve: Address) -> Option<&mut Launch> {
+        let index = *self.by_curve.get(&curve.to_bytes())?;
+        self.launches.get_mut(index)
+    }
+}
