@@ -1,0 +1,24 @@
+// SPDX-License-Identifier: Apache-2.0
+
+//! The Ethereum ABI as contracts and the kit use it. It makes no system call, so it builds for any target.
+
+#![total]
+
+mod word;
+
+pub use word::{Address, U256, Word};
+
+/// Why an ABI value was refused where it entered.
+#[derive(Clone, Copy, PartialEq, Eq)]
+pub enum DecodeError {
+    /// The input ended before the value did.
+    TooShort,
+    /// An address's word had a byte that was not zero among its first 12.
+    AddressNotClean,
+    /// A bool's word was neither 0 nor 1.
+    BoolNotClean,
+    /// A number was too large for the type asked for.
+    TooLarge,
+    /// A dynamic value's offset or length pointed outside the input.
+    OutOfRange,
+}

@@ -1,0 +1,158 @@
+// SPDX-License-Identifier: Apache-2.0
+
+//! Values as the ABI lays them out. A word is 32 bytes, most significant first, as the EVM's stack, memory and
+//! storage hold it.
+
+use core::marker::Model;
+
+/// 32 bytes, most significant first: one stack item, storage key, storage value or event topic.
+pub type Word = [u8; 32];
+
+/// The 20 bytes of an account's address. A clause sees the list of its bytes.
+#[derive(Clone, Copy, PartialEq, Eq)]
+pub struct Address {
+    bytes: [u8; 20],
+}
+
+impl Model for Address {
+    ghost Value = { List ℕ };
+    ghost Address = { λ bytes. bytes };
+}
+
+impl Address {
+    /// The address with these bytes.
+    #[inline]
+    pub const fn from_bytes(bytes: [u8; 20]) -> Address
+        ensures { result ≡ bytes }
+    {
+        Address { bytes }
+    }
+
+    /// The zero address, which no key controls.
+    #[inline]
+    pub const fn zero() -> Address
+        ensures { result ≡ replicate 20 0 }
+    {
+        Address { bytes: [0; 20] }
+    }
+
+    /// Its 20 bytes.
+    #[inline]
+    pub const fn to_bytes(self) -> [u8; 20]
+        ensures { result ≡ self }
+    {
+        self.bytes
+    }
+
+    /// The word that holds it: 12 zero bytes, then its own.
+    pub fn to_word(self) -> Word
+        ensures { result ≡ specs.address_word self }
+    {
+        let mut word = [0u8; 32];
+        for i in 0..20 {
+            word[12 + i] = self.bytes[i];
+        }
+        word
+    }
+
+    /// The address that a word holds, or `AddressNotClean` if any of the word's first 12 bytes is not zero.
+    pub fn from_word(word: &Word) -> Result<Address, crate::DecodeError>
+        ensures { result ≡ specs.address_of word.now }
+    {
+        for i in 0..12 {
+            if word[i] != 0 {
+                return Err(crate::DecodeError::AddressNotClean);
+            }
+        }
+        let mut bytes = [0u8; 20];
+        for i in 0..20 {
+            bytes[i] = word[12 + i];
+        }
+        Ok(Address { bytes })
+    }
+}
+
+/// A whole number below 2^256, kept as its word. A clause sees the number.
+#[derive(Clone, Copy, PartialEq, Eq)]
+pub struct U256 {
+    word: Word,
+}
+
+impl Model for U256 {
+    ghost Value = { ℕ };
+    ghost U256 = { λ word. specs.number_of word };
+}
+
+impl U256 {
+    /// The number 0.
+    #[inline]
+    pub const fn zero() -> U256
+        ensures { result ≡ 0 }
+    {
+        U256 { word: [0; 32] }
+    }
+
+    /// 2^256 - 1, the largest number a word holds. An allowance this large is never spent down.
+    #[inline]
+    pub const fn max() -> U256
+        ensures { result ≡ 2 ^ 256 - 1 }
+    {
+        U256 { word: [0xff; 32] }
+    }
+
+    /// The number that a word holds.
+    #[inline]
+    pub const fn from_word(word: Word) -> U256
+        ensures { result ≡ specs.number_of word }
+    {
+        U256 { word }
+    }
+
+    /// Its word.
+    #[inline]
+    pub const fn to_word(self) -> Word
+        ensures { result ≡ specs.word_of self }
+    {
+        self.word
+    }
+
+    /// The same number, widened from 128 bits.
+    pub fn from_u128(amount: u128) -> U256
+        ensures { result ≡ amount }
+    {
+        let low = amount.to_be_bytes();
+        let mut word = [0u8; 32];
+        for i in 0..16 {
+            word[16 + i] = low[i];
+        }
+        U256 { word }
+    }
+
+    /// The same number in 128 bits, or `None` if it is 2^128 or more.
+    pub fn to_u128(self) -> Option<u128>
+        ensures { specs.int.SomeIf result (self < 2 ^ 128) self }
+    {
+        let mut low = [0u8; 16];
+        for i in 0..16 {
+            if self.word[i] != 0 {
+                return None;
+            }
+            low[i] = self.word[16 + i];
+        }
+        Some(u128::from_be_bytes(low))
+    }
+
+    /// Whether it is 0.
+    pub fn is_zero(self) -> bool
+        ensures { result ≡ eqb self 0 }
+    {
+        self.word == [0u8; 32]
+    }
+
+    /// Whether it is 2^256 - 1.
+    pub fn is_max(self) -> bool
+        ensures { result ≡ eqb self (2 ^ 256 - 1) }
+    {
+        self.word == [0xffu8; 32]
+    }
+}

@@ -1,0 +1,23 @@
+-- SPDX-License-Identifier: Apache-2.0
+
+-- What the ABI's contracts say of words and the values they hold.
+
+from RattleGenerated.Prelude use Err, List, Ok, Result, cond, drop, eqb, take, ℕ, ◌++◌
+from Rattle.core.specs.Numbers.Bits use big_endian, of_big_endian
+from Rattle.abi.types use AddressNotClean, DecodeError
+from native.List use replicate
+
+-- A number's word: its low 256 bits, the most significant byte first.
+abbrev pub word_of : ℕ → List ℕ
+word_of n = big_endian 32 n
+
+abbrev pub number_of : List ℕ → ℕ
+number_of word = of_big_endian word
+
+-- An address's word: 12 zero bytes, then its 20.
+abbrev pub address_word : List ℕ → List ℕ
+address_word bytes = replicate 12 0 ++ bytes
+
+-- The address a word holds, if its first 12 bytes are zero.
+abbrev pub address_of : List ℕ → Result (List ℕ) DecodeError
+address_of word = cond (eqb (of_big_endian (take 12 word)) 0) (Ok (drop 12 word)) (Err AddressNotClean)

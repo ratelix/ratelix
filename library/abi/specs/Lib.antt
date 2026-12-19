@@ -1,0 +1,9 @@
+-- SPDX-License-Identifier: Apache-2.0
+
+-- What the ABI's contracts say. A clause names each definition as `specs.NAME`.
+
+pub mod Words
+
+pub use Rattle.core.specs.Numbers.Bits as bits
+pub use Rattle.core.specs.Numbers.Int as int
+pub from Rattle.abi.specs.Words use *
