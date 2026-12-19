@@ -84,6 +84,16 @@ StaticCalled to input result =
     (succeeded : Bool) × Made (request "staticcall" [ length input, 0 ] [ to, input ]) [ [] ] (flag succeeded)
     × (data : List ℕ) × ReadBack data × (result ≡ cond succeeded (Ok data) (Err data))
 
+-- A contract was deployed by CREATE2: `result` holds its address, or what its constructor reverted with.
+abbrev pub Created : (value salt code : List ℕ) → Result (List ℕ) (List ℕ) → Type 0
+Created value salt code result =
+    (created : Bool) × (received : List (List ℕ))
+    × Made (request "create2" [ length code ] [ value, salt, code ]) received (flag created)
+    × elim result [
+    | Ok address ↦ (created ≡ true) × (received ≡ [ address ])
+    | Err data ↦ (created ≡ false) × ReadBack data
+    ]
+
 -- CREATE2's address (EIP-1014): the last 20 bytes of keccak(0xff ++ deployer ++ salt ++ init code hash).
 abbrev pub Create2Address : (deployer salt code_hash address : List ℕ) → Type 0
 Create2Address deployer salt code_hash address =

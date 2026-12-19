@@ -5,7 +5,7 @@
 use abi::selectors::{CREATE_PAIR, GET_PAIR, GET_RESERVES, MINT, SYNC};
 use abi::{Address, DecodeError, Reader, U256, Word, Writer};
 use alloc::vec::Vec;
-use crate::call::{call, static_call};
+use crate::call::{call, create2_address, static_call};
 use crate::raw;
 use crate::wbnb;
 
@@ -43,7 +43,6 @@ pub struct Reserves {
     pub block_timestamp_last: u32,
 }
 
-const CREATE2_PREFIX: u8 = 0xff;
 const NO_VALUE: u128 = 0;
 
 // pancakeswap/pancake-swap-sdk at 38b00a59d8ff04bac61d0d12fa9b94af80808392: src/constants.ts lines 22, 27, 29 and 34
@@ -197,22 +196,6 @@ impl From<DecodeError> for PancakeError {
     fn from(problem: DecodeError) -> PancakeError {
         PancakeError::Malformed(problem)
     }
-}
-
-/// The address CREATE2 gives: the last 20 bytes of keccak(0xff ++ deployer ++ salt ++ init code hash), per EIP-1014.
-#[partial]
-#[unconfined]
-fn create2_address(deployer: Address, salt: &Word, init_code_hash: &Word) -> Address
-    ensures { specs.Create2Address deployer salt.now init_code_hash.now result }
-    panics_only_if { ⊥ }
-    spec { λ run. limited_to (λ _ _ _ _. call_named "keccak" ∪ call_named "exit") this-clauses run }
-{
-    let mut packed = Vec::new();
-    packed.push(CREATE2_PREFIX);
-    packed.extend_from_slice(&deployer.to_bytes());
-    packed.extend_from_slice(salt);
-    packed.extend_from_slice(init_code_hash);
-    Address::from_word_end(&raw::keccak(&packed))
 }
 
 #[total]

@@ -11,7 +11,7 @@ taken for success: the wrapper reverts, and `call` and `static_call` count it as
 | `storage` | `Slot`, `Map` and `PairMap`, laid out as Solidity lays out storage, and `StorageValue` |
 | `transient` | `Lock`, held for every outgoing call, so a callback into a state-changing entry is refused |
 | `event` | `emit`, and BEP-20's `Transfer` and `Approval` |
-| `call` | `call` and `static_call`, which give the callee's return or revert data |
+| `call` | `call` and `static_call`, which give the callee's return or revert data; `create2`, which deploys a contract, and the address it will have |
 | `bep20` | A fixed-supply token core: no mint after `init`, no owner, no pause, no blacklist |
 | `pancake` | PancakeSwap V2's factory and pair calls, and a pair's address by CREATE2 |
 | `wbnb` | WBNB's `deposit` and `withdraw`, and its address on mainnet and Chapel |

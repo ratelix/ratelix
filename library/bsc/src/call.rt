@@ -1,11 +1,14 @@
 // SPDX-License-Identifier: Apache-2.0
 
-//! Calls to other contracts. A callee may run any code, call back into this contract, and fail.
+//! Calls to other contracts, and deploying them by CREATE2. A callee, or a new contract's constructor, may run any
+//! code, call back into this contract, and fail.
 
-use abi::{Address, U256};
+use abi::{Address, U256, Word};
 use alloc::vec::Vec;
 use crate::raw;
 use crate::transient::Lock;
+
+const CREATE2_PREFIX: u8 = 0xff;
 
 /// Calls `to` with `value` wei and `input`, holding the re-entry lock throughout. `Ok` holds what it returned, and
 /// `Err` what it reverted with.
@@ -43,6 +46,42 @@ pub fn static_call(to: Address, input: &[u8]) -> Result<Vec<u8>, Vec<u8>>
 {
     let succeeded = raw::static_call(to, input);
     answer(succeeded, raw::return_data())
+}
+
+/// Deploys `code` by CREATE2 with `value` wei and `salt`, holding the re-entry lock throughout. `Ok` holds the new
+/// contract's address, and `Err` what its constructor reverted with.
+#[partial]
+#[unconfined]
+pub fn create2(value: u128, salt: &Word, code: &[u8]) -> Result<Address, Vec<u8>>
+    ensures { specs.Created (specs.abi.word_of value) salt.now code.now result }
+    panics_only_if { ⊥ }
+    spec {
+        λ run. limited_to
+            (λ _ _ _ _. call_named "tstore" ∪ call_named "create2" ∪ call_named "returndatasize"
+                ∪ call_named "returndatacopy" ∪ call_named "exit")
+            this-clauses run
+    }
+{
+    Lock::hold();
+    let (address, created) = raw::create2(&U256::from_u128(value).to_word(), salt, code);
+    Lock::release();
+    if created { Ok(address) } else { Err(raw::return_data()) }
+}
+
+/// The address CREATE2 gives: the last 20 bytes of keccak(0xff ++ deployer ++ salt ++ init code hash), per EIP-1014.
+#[partial]
+#[unconfined]
+pub fn create2_address(deployer: Address, salt: &Word, init_code_hash: &Word) -> Address
+    ensures { specs.Create2Address deployer salt.now init_code_hash.now result }
+    panics_only_if { ⊥ }
+    spec { λ run. limited_to (λ _ _ _ _. call_named "keccak" ∪ call_named "exit") this-clauses run }
+{
+    let mut packed = Vec::new();
+    packed.push(CREATE2_PREFIX);
+    packed.extend_from_slice(&deployer.to_bytes());
+    packed.extend_from_slice(salt);
+    packed.extend_from_slice(init_code_hash);
+    Address::from_word_end(&raw::keccak(&packed))
 }
 
 #[total]

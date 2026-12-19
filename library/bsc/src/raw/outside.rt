@@ -1,8 +1,9 @@
 // SPDX-License-Identifier: Apache-2.0
 
-//! Calls to other contracts, logs, and what a call gave back. A callee may run any code, this contract's included.
+//! Calls to other contracts, deploying them by CREATE2, logs, and what a call gave back. A callee may run any code,
+//! this contract's included.
 
-use abi::{Address, Word};
+use abi::{ADDRESS_BYTES, Address, Word};
 use alloc::vec::Vec;
 
 const NO_BYTES: usize = 0;
@@ -49,6 +50,29 @@ pub fn static_call(to: Address, input: &[u8]) -> bool
         super::table::staticcall(&raw const account, input.as_ptr(), input.len(), 0 as *mut u8, NO_BYTES)
     };
     status == 1
+}
+
+/// Deploys `code` by CREATE2 with `value` wei and `salt`: the new contract's address, and whether it was created; -1
+/// counts as failure.
+#[partial]
+#[unconfined]
+pub fn create2(value: &Word, salt: &Word, code: &[u8]) -> (Address, bool)
+    ensures {
+        (received : List (List ℕ))
+        × specs.Made (specs.request "create2" [ length code.now ] [ value.now, salt.now, code.now ]) received
+            (specs.flag result.1)
+        × (result.1 ≡ true → received ≡ [ result.0 ])
+    }
+    panics_only_if { ⊥ }
+    spec { λ run. limited_to (λ _ _ _ _. call_named "create2") this-clauses run }
+{
+    let mut out = [0u8; ADDRESS_BYTES];
+    // Safety: `value` and `salt` point to 32-byte arrays, `code` covers its length and `out` 20 bytes; all live across
+    // the call, which writes only `out`.
+    let status = unsafe {
+        super::table::create2(value as *const Word, salt as *const Word, code.as_ptr(), code.len(), &raw mut out)
+    };
+    (Address::from_bytes(out), status == 1)
 }
 
 /// What the last call returned, or reverted with.
