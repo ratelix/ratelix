@@ -69,7 +69,7 @@ counts_after_store load store stored value later asked got decoded grown stored_
       ap (λ (test : Bool). cond test [ sent_word load 1 ] [] ++ []) not_store in
     let is_store : is_store_of count_slot store ≡ true = ap stores_count stored_as in
     let not_load : is_load_of count_slot store ≡ false = ap loads_count stored_as in
-    let fits : later < word_modulus = omega only (read.1, grown) in
+    let fits : later < word_modulus = omega only (read.0, read.1, grown) in
     let next : value + 1 ≡ suc value = omega only in
     let written : sent_word store 1 ≡ suc value =
       ap (λ (asked_for : SystemRequest). request_word asked_for 1) stored_as
